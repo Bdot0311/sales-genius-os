@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
+import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches } from "@/lib/sequence-from-touches";
 
 interface Touch {
@@ -45,6 +46,7 @@ interface LeadOption {
 export const AiSequenceBuilder = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { features, isAdmin } = usePlanFeatures();
   const [leads, setLeads] = useState<LeadOption[]>([]);
   /*
    * A set, like Outreach Studio's.
@@ -187,6 +189,29 @@ export const AiSequenceBuilder = () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Not signed in");
+
+      // Each prospect becomes its own active sequence, so the plan's
+      // active-sequence allowance must cover all of them before any are written.
+      const maxActive = features.activeSequences;
+      if (!isAdmin && maxActive !== -1) {
+        const { count, error: countError } = await supabase
+          .from("email_sequences")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("status", "active");
+        if (countError) throw countError;
+        const remaining = Math.max(0, maxActive - (count ?? 0));
+        if (leadIds.length > remaining) {
+          toast({
+            title: "Active sequence limit reached",
+            description: remaining === 0
+              ? `Your plan allows ${maxActive} active sequence${maxActive === 1 ? "" : "s"}. Pause one or upgrade to add more.`
+              : `Your plan has room for ${remaining} more active sequence${remaining === 1 ? "" : "s"}. Select ${remaining} prospect${remaining === 1 ? "" : "s"} or fewer, or upgrade.`,
+            variant: "destructive",
+          });
+          return;
+        }
+      }
 
       const nameFor = (leadId: string) => {
         const lead = leads.find((l) => l.id === leadId);
