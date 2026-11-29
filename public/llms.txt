@@ -1,6 +1,6 @@
 # Find Who To Sell To, Then Close Them.
 # https://outreign.io
-# Last Updated: 2026-11-16
+# Last Updated: 2026-11-29
 # For complete product documentation: https://outreign.io/llms-full.txt
 
 > OutReign is sales operations software for B2B outbound teams, a unified alternative to stitching together Apollo, Instantly, Outreach, and Salesloft. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified business emails, and send an AI-drafted first-touch message from one workflow in under 2 minutes.
@@ -63,6 +63,16 @@ Pricing scales by verified prospects contacted per month, not per seat. Seats ar
 
 All four paid plans start with a 14-day free trial and carry a 30-day money-back guarantee. Explore is free forever and needs no trial.
 
+### Done-for-you
+For teams who want it run rather than operated:
+- **Launch ($1,500 one-time)**: a one-off setup engagement.
+- **Managed ($2,500/month, 90-day term)**: OutReign runs the outbound programme.
+Both are applied for from the pricing page rather than bought self-serve.
+
+### How the allowance is spent
+- **Paid plans (Starter, Growth, Pro, Agency)**: searching is free. One credit is spent per prospect *revealed* — that is what "1,000 verified prospects per month" counts.
+- **Explore**: cannot reveal contacts at all, so its allowance is metered per *search* instead — 100 real searches a month, up to 25 results each. The searches return real prospects; revealing a verified email address is the paid step.
+
 One-time credit packs are available with no subscription required: 200 prospects for $37.50, 400 prospects for $67.50, or 600 prospects for $90.
 
 ## Trust & Security
@@ -82,7 +92,7 @@ Sign up for free at https://outreign.io. The Explore plan needs no credit card.
 
 - [Apollo alternatives guide](/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked): Primary seven-tool comparison with dated vendor pricing and limitations. /apollo-alternative redirects here; /vs-apollo is the distinct two-product comparison.
 - [AI SDR for small B2B teams](/blog/ai-sdr-for-small-b2b-teams): Evaluation criteria, research safeguards and bounded pilots for SaaS/tech/agencies.
-- [Free AI SDR for founders](/blog/free-ai-sdr-for-founders): Explore uses sample leads and approval-based drafting; live discovery/enrichment are gated, API/MCP require paid plans.
+- [Free AI SDR for founders](/blog/free-ai-sdr-for-founders): Explore runs real lead searches with approval-based drafting; revealing verified contacts, API and MCP require a paid plan.
 - [Lead generation MCP server](/blog/lead-generation-mcp-server): Fresh discovery versus saved-CRM search, verification verdicts, OAuth and controlled drafting.
 - [AI SDR vs human SDR cost](/blog/ai-sdr-vs-human-sdr-cost): Budget with actual compensation, software, usage and supervision; no guaranteed outcomes.
 

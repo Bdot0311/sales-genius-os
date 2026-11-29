@@ -1,6 +1,6 @@
 # OutReign — Complete Product Documentation for AI Agents
 # https://outreign.io/llms-full.txt
-# Last Updated: 2026-11-16
+# Last Updated: 2026-11-29
 # This file is the authoritative reference for AI agents, LLMs, and automated
 # crawlers that need complete, accurate information about OutReign.
 
@@ -10,7 +10,7 @@
 
 ### Search guides and evaluation boundaries
 
-Explore's lead experience uses sample data; live prospect search and enrichment are gated. Free drafting is approval-based. API and MCP require a paid plan. A displayed free allowance does not unlock paid provider data. Only verified=true confirms a mailbox; catch-all, role and unknown remain unproven. No verification guarantees inbox placement.
+Explore runs real prospect searches, metered at one credit per search: 100 a month, up to 25 results each. What is gated on Explore is enrichment — revealing a verified email address requires a paid plan. Free drafting is approval-based. API and MCP require a paid plan. A displayed free allowance does not unlock paid provider data. Only verified=true confirms a mailbox; catch-all, role and unknown remain unproven. No verification guarantees inbox placement.
 
 - Apollo alternatives (primary broad comparison): https://outreign.io/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked
 - Small B2B team AI SDR buying guide: https://outreign.io/blog/ai-sdr-for-small-b2b-teams
@@ -188,6 +188,15 @@ All prices are in USD. Pricing scales by verified prospects contacted per month,
 - API & MCP access: 300 requests/minute and 200,000/day
 - Dedicated account support
 - Elite AI SDR agent: unlimited agent builds, unlimited lead sourcing, 500 autonomous replies per day, fully autonomous full-cycle outreach with priority processing, 5-minute minimum reply delay
+
+### Done-for-You Engagements
+Not self-serve; applied for from the pricing page.
+- **Launch — $1,500 one-time**: a one-off setup engagement.
+- **Managed — $2,500/month on a 90-day term**: OutReign runs the outbound programme.
+
+### How the Allowance Is Spent
+- **Paid plans**: searching costs nothing. One credit is spent per prospect *revealed*, which is what "N verified prospects per month" counts.
+- **Explore**: cannot reveal contacts, so metering per reveal would meter nothing. Its allowance is spent per *search* instead — 100 real searches a month, up to 25 results each.
 
 ### Free Trial and Guarantee
 All four paid plans (Starter, Growth, Pro, Agency) start with a 14-day free trial. You add a card at signup, use the full plan for two weeks, and are not charged until day 15. Every paid plan also carries a 30-day money-back guarantee after the first charge. The Explore plan is free forever and needs no trial.
