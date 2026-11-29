@@ -418,10 +418,14 @@ function renderRouteHtml(baseHtml: string, meta: RouteMeta): string {
 
   let html = baseHtml;
   for (const [pattern, value] of replacements) {
-    html = html.replace(pattern, value);
+    // Replacer functions, so a "$" in a title or description is never read as
+    // a pattern. "$&", "$`" and "$'" are special in a replacement string even
+    // when the regex has no capture groups, and these values are page copy --
+    // a description quoting a price is ordinary.
+    html = html.replace(pattern, () => value);
   }
   if (meta.path === "/apollo-alternative") {
-    html = html.replace("</head>", `<meta http-equiv="refresh" content="0;url=${APOLLO_GUIDE_PATH}"></head>`);
+    html = html.replace("</head>", () => `<meta http-equiv="refresh" content="0;url=${APOLLO_GUIDE_PATH}"></head>`);
   }
   if (meta.path.startsWith("/blog/")) {
     const post = publicBlogPosts.find((p) => `/blog/${p.slug}` === meta.path);
@@ -431,7 +435,7 @@ function renderRouteHtml(baseHtml: string, meta: RouteMeta): string {
         author: { "@type": "Person", name: "Brandon Yakubov" },
         publisher: { "@type": "Organization", name: "OutReign" }, mainEntityOfPage: canonicalFor(meta.path),
       }).replace(/</g, "\\u003c");
-      html = html.replace("</head>", `<meta property="og:type" content="article"><script type="application/ld+json">${schema}</script></head>`)
+      html = html.replace("</head>", () => `<meta property="og:type" content="article"><script type="application/ld+json">${schema}</script></head>`)
         .replace(/<meta property="og:type" content="website"\s*\/?>/, "");
     }
   }
@@ -440,7 +444,7 @@ function renderRouteHtml(baseHtml: string, meta: RouteMeta): string {
   // this never reaches a rendered page.
   html = html.replace(
     /<div id="root"><\/div>/,
-    `<div id="root">${renderLinkIndex(meta.path)}</div>`,
+    () => `<div id="root">${renderLinkIndex(meta.path)}</div>`,
   );
 
   return html;
