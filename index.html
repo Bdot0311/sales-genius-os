@@ -365,39 +365,17 @@ gtag("consent", "default", {
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WMG9PP55"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
-    <noscript>
-      <article style="max-width:800px;margin:0 auto;padding:2rem;font-family:system-ui,sans-serif">
-        <h2>Your Next 100 B2B Prospects, Already Qualified</h2>
-        <p>Know exactly who's ready to buy. OutReign scores every prospect by fit and intent, verifies their inbox, and drafts the opener, so your team focuses on closing.</p>
-        <h3>Features</h3>
-        <ul>
-          <li><strong>Plain-English lead search</strong>: no boolean syntax or filter UI.</li>
-          <li><strong>ICP Builder</strong>: fit and intent scoring on every prospect.</li>
-          <li><strong>SMTP-verified email enrichment</strong>: verified contacts from public records and licensed data partnerships, validated by SMTP handshake before delivery.</li>
-          <li><strong>AI email drafting</strong>: openers written from the prospect's role, company news, and growth signals.</li>
-          <li><strong>Email Quality Checker</strong>: pre-send scoring on spam triggers, readability, and personalization.</li>
-          <li><strong>Sequence automation</strong>: send-time optimization, branching, and A/B testing.</li>
-          <li><strong>Unified reply inbox</strong>: AI-drafted responses with automatic reply classification.</li>
-          <li><strong>Deliverability suite</strong>: deliverability dashboard, mailbox warmup, and DNS health checks.</li>
-          <li><strong>ICP lookalike discovery</strong>: find more accounts that resemble your best-fit customers.</li>
-          <li><strong>AI SDR agent</strong>: sources leads, sends first touch, classifies replies, handles objections, and books meetings via Calendly. Growth 10 per day, Pro 50 per day, Agency 200 per day.</li>
-        </ul>
-        <h3>Pricing</h3>
-        <p>Pricing scales by prospects contacted per month, not per seat. Seats are unlimited on paid plans.</p>
-        <ul>
-          <li><strong>Explore, $0</strong>: 100 lead searches per month, up to 25 results per search, 100 emails per month.</li>
-          <li><strong>Starter, $39/mo</strong>: 1,000 prospects per month.</li>
-          <li><strong>Growth, $89/mo</strong>: 2,500 prospects per month.</li>
-          <li><strong>Pro, $179/mo</strong>: 5,000 prospects per month.</li>
-          <li><strong>Agency, $249/mo</strong>: 15,000 prospects per month.</li>
-        </ul>
-        <p>All four paid plans include a 14-day free trial and a 30-day money-back guarantee. Save 20% with yearly billing. One-time credit packs are available: 200 prospects for $37.50, 400 prospects for $67.50, and 600 prospects for $90.</p>
-        <p><a href="https://outreign.io/pricing">View full pricing</a> · <a href="https://outreign.io/help">Help Center</a> · <a href="https://outreign.io/privacy">Privacy</a> · <a href="https://outreign.io/terms">Terms</a></p>
-        <footer>
-          <p>© 2026 BDØT Industries LLC. All rights reserved.</p>
-        </footer>
-      </article>
-    </noscript>
+    <!--
+      A <noscript> article used to sit here with a second copy of the
+      homepage's selling points. It was written when index.html was the only
+      HTML a crawler could get; the build prerenders real markup for every
+      route now (scripts/prerender.mjs), so this was a stale duplicate of the
+      page -- it still led with "Your Next 100 B2B Prospects, Already
+      Qualified", which the page itself stopped saying.
+
+      The GTM <noscript> iframe above stays: it is the tag manager's own
+      no-JS fallback, not copy written for crawlers.
+    -->
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

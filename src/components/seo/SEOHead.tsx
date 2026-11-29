@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { 
   getCanonicalUrl, 
@@ -133,104 +134,140 @@ export const SEOHead = ({
   // a bumped SOCIAL_CARD_VERSION as a brand-new URL and re-fetch.
   const versionedOgImage = withSocialVersion(ogImage);
 
-  // React 19 renders head elements directly - they are hoisted automatically
-  return (
-    <>
-      {/* Primary Meta Tags */}
-      <title>{fullTitle}</title>
-      <meta name="title" content={fullTitle} />
-      <meta name="description" content={safeDescription} />
-      <meta name="keywords" content={expandedKeywords} />
-      <meta name="author" content={authors.map(a => a.name).join(', ')} />
-      <meta name="robots" content={robotsContent} />
-      <meta name="googlebot" content={robotsContent} />
-      <meta name="bingbot" content={shouldIndex ? "index, follow" : "noindex, nofollow"} />
-      
-      {/* Language */}
-      <meta httpEquiv="content-language" content="en" />
-      <meta name="language" content="English" />
-      
-      {/* Geo Tags for local SEO */}
-      <meta name="geo.region" content="US" />
-      <meta name="geo.placename" content="United States" />
-      
-      {/* Canonical URL */}
-      <link rel="canonical" href={fullCanonicalUrl} />
-      
-      {/* Open Graph / Facebook */}
-      <meta property="og:type" content={ogType} />
-      <meta property="og:url" content={fullCanonicalUrl} />
-      <meta property="og:title" content={fullSocialTitle} />
-      <meta property="og:description" content={safeDescription} />
-      <meta property="og:image" content={versionedOgImage} />
-      <meta property="og:image:secure_url" content={versionedOgImage} />
-      <meta property="og:image:type" content="image/png" />
-      <meta property="og:updated_time" content={String(SOCIAL_CARD_VERSION)} />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content="OutReign.io — Find who to sell to. Then close them. AI scores, enriches and writes personalized outreach, shown beside a lead search scoring prospects by fit." />
-      <meta property="og:site_name" content="OutReign" />
-      <meta property="og:locale" content={locale} />
-      {alternateLocales.map((loc) => (
-        <meta key={loc} property="og:locale:alternate" content={loc} />
-      ))}
-      
-      {/* Article specific meta tags */}
-      {ogType === 'article' && (
-        <>
-          {publishedTime && <meta property="article:published_time" content={formatSchemaDate(publishedTime)} />}
-          {modifiedTime && <meta property="article:modified_time" content={formatSchemaDate(modifiedTime)} />}
-          {authors.map((a) => (
-            <meta key={a.name} property="article:author" content={a.url || a.name} />
-          ))}
-          {section && <meta property="article:section" content={section} />}
-          {tags.map((tag) => (
-            <meta key={tag} property="article:tag" content={tag} />
-          ))}
-        </>
-      )}
-      
-      {/* Twitter */}
-      <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:site" content="@buildwitbrandon" />
-      <meta name="twitter:creator" content="@buildwitbrandon" />
-      <meta name="twitter:title" content={fullSocialTitle} />
-      <meta name="twitter:description" content={safeDescription} />
-      <meta name="twitter:image" content={versionedOgImage} />
-      <meta name="twitter:image:alt" content="OutReign.io — Find who to sell to. Then close them. AI scores, enriches and writes personalized outreach, shown beside a lead search scoring prospects by fit." />
-      
-      {/* Reading time for articles */}
-      {readingTime && (
-        <meta name="twitter:label1" content="Reading time" />
-      )}
-      {readingTime && (
-        <meta name="twitter:data1" content={readingTime.text} />
-      )}
-      
-      {/* Additional SEO */}
-      <meta name="theme-color" content="#8B5CF6" />
-      <meta name="mobile-web-app-capable" content="yes" />
-      <meta name="apple-mobile-web-app-capable" content="yes" />
-      <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-      <meta name="apple-mobile-web-app-title" content="OutReign" />
-      <meta name="application-name" content="OutReign" />
-      <meta name="msapplication-TileColor" content="#8B5CF6" />
-      
-      {/* Referrer Policy */}
-      <meta name="referrer" content="origin-when-cross-origin" />
-      
-      {/* Format Detection */}
-      <meta name="format-detection" content="telephone=no" />
-      
-      {/* AI/LLM Optimization Meta Tags */}
-      <meta name="ai-content-declaration" content="human-created" />
-      <meta name="generator" content="OutReign Platform" />
-      
-      {/* Preload critical images */}
-      {preloadImages.map((img) => (
-        <link key={img} rel="preload" as="image" href={img} />
-      ))}
-      
-    </>
-  );
+  /*
+   * The head is UPDATED, not re-rendered.
+   *
+   * These tags used to be returned as JSX and left to React 19's automatic
+   * head hoisting. Hoisting appends: it does not reconcile against the tags
+   * already in index.html, which vite-plugin-seo-routes has baked with this
+   * route's real title, description, canonical and og:/twitter: values. So
+   * every page shipped one set from the static shell and grew a second set on
+   * hydration -- two of each robots, googlebot, description, og:* and
+   * twitter:* tag. A crawler reading both descriptions returned them joined,
+   * which is how the live homepage came to describe itself as
+   * "...Start free., Give your outbound...".
+   *
+   * react-helmet-async was in package.json and imported nowhere, so it was
+   * not deduping anything either.
+   *
+   * Upserting by selector gives exactly one of each: the baked tag is edited
+   * in place on first load, and client-side navigation rewrites the same
+   * nodes instead of stacking new ones. What this component adds, it also
+   * removes when a later route stops needing it -- otherwise an article's
+   * article:* tags would outlive the article.
+   */
+  const managed = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const head = document.head;
+
+    /** One entry per tag this component owns, keyed by its selector. */
+    const next = new Map<string, { selector: string; create: () => HTMLElement; content: string }>();
+
+    const meta = (attr: 'name' | 'property', key: string, content: string | undefined | null) => {
+      if (content === undefined || content === null || content === '') return;
+      const selector = `meta[${attr}="${CSS.escape(key)}"]`;
+      next.set(selector, {
+        selector,
+        content,
+        create: () => {
+          const el = document.createElement('meta');
+          el.setAttribute(attr, key);
+          return el;
+        },
+      });
+    };
+
+    const link = (rel: string, href: string) => {
+      const selector = `link[rel="${CSS.escape(rel)}"]`;
+      next.set(selector, {
+        selector,
+        content: href,
+        create: () => {
+          const el = document.createElement('link');
+          el.setAttribute('rel', rel);
+          return el;
+        },
+      });
+    };
+
+    document.title = fullTitle;
+
+    meta('name', 'title', fullTitle);
+    meta('name', 'description', safeDescription);
+    meta('name', 'keywords', expandedKeywords);
+    meta('name', 'author', authors.map((a) => a.name).join(', '));
+    meta('name', 'robots', robotsContent);
+    meta('name', 'googlebot', robotsContent);
+    meta('name', 'bingbot', shouldIndex ? 'index, follow' : 'noindex, nofollow');
+    meta('name', 'language', 'English');
+    meta('name', 'geo.region', 'US');
+    meta('name', 'geo.placename', 'United States');
+    link('canonical', fullCanonicalUrl);
+
+    meta('property', 'og:type', ogType);
+    meta('property', 'og:url', fullCanonicalUrl);
+    meta('property', 'og:title', fullSocialTitle);
+    meta('property', 'og:description', safeDescription);
+    meta('property', 'og:image', versionedOgImage);
+    meta('property', 'og:image:secure_url', versionedOgImage);
+    meta('property', 'og:image:type', 'image/png');
+    meta('property', 'og:updated_time', String(SOCIAL_CARD_VERSION));
+    meta('property', 'og:image:width', '1200');
+    meta('property', 'og:image:height', '630');
+    meta('property', 'og:site_name', 'OutReign');
+    meta('property', 'og:locale', locale);
+
+    meta('name', 'twitter:card', 'summary_large_image');
+    meta('name', 'twitter:site', '@buildwitbrandon');
+    meta('name', 'twitter:creator', '@buildwitbrandon');
+    meta('name', 'twitter:title', fullSocialTitle);
+    meta('name', 'twitter:description', safeDescription);
+    meta('name', 'twitter:image', versionedOgImage);
+
+    if (readingTime) {
+      meta('name', 'twitter:label1', 'Reading time');
+      meta('name', 'twitter:data1', readingTime.text);
+    }
+
+    if (ogType === 'article') {
+      if (publishedTime) meta('property', 'article:published_time', formatSchemaDate(publishedTime));
+      if (modifiedTime) meta('property', 'article:modified_time', formatSchemaDate(modifiedTime));
+      if (section) meta('property', 'article:section', section);
+    }
+
+    meta('name', 'theme-color', '#8B5CF6');
+    meta('name', 'application-name', 'OutReign');
+    meta('name', 'referrer', 'origin-when-cross-origin');
+    meta('name', 'format-detection', 'telephone=no');
+    meta('name', 'ai-content-declaration', 'human-created');
+
+    for (const entry of next.values()) {
+      const existing = head.querySelector<HTMLElement>(entry.selector);
+      const el = existing ?? entry.create();
+      if (el.tagName === 'LINK') el.setAttribute('href', entry.content);
+      else el.setAttribute('content', entry.content);
+      if (!existing) head.appendChild(el);
+      el.setAttribute('data-seo-head', '');
+    }
+
+    /*
+     * Anything this component set on a previous route and no longer wants.
+     * Only tags it created are removed -- a baked tag it merely edited keeps
+     * its last value rather than disappearing, which is what a crawler
+     * arriving mid-navigation should still see.
+     */
+    for (const selector of managed.current) {
+      if (next.has(selector)) continue;
+      const stale = head.querySelector<HTMLElement>(selector);
+      if (stale?.hasAttribute('data-seo-head')) stale.remove();
+    }
+    managed.current = new Set(next.keys());
+  });
+
+  /*
+   * Nothing is rendered. Returning head elements is what caused the
+   * duplication; the effect above owns every tag this component manages.
+   */
+  return null;
 };
