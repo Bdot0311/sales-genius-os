@@ -31,7 +31,24 @@ const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
-  <DialogPortal container={document.body}>
+  /*
+   * `container` is only read in the browser.
+   *
+   * This was `container={document.body}`, evaluated on every render of
+   * DialogContent -- including a closed dialog, because the component body
+   * runs before Radix decides whether to portal anything. Server-side there
+   * is no `document`, so the expression threw ReferenceError, React caught it
+   * and switched the whole page to client rendering, and the prerender shipped
+   * a 2.7KB stub instead of the page.
+   *
+   * /pricing and /security were the two commercial pages it hit -- the ones
+   * the prerender list exists for, because the AI crawlers robots.txt invites
+   * mostly do not run JavaScript. The build still reported them prerendered.
+   *
+   * undefined is Radix's own default, which is document.body, so the browser
+   * behaves exactly as before.
+   */
+  <DialogPortal container={typeof document === "undefined" ? undefined : document.body}>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}

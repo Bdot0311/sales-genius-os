@@ -117,6 +117,37 @@ for (const route of prerenderablePaths) {
   // A page that renders almost nothing is a page whose tree did not mount the
   // way it does in the browser. Shipping that would replace real markup with a
   // stub, so it is left alone and reported.
+  /*
+   * React does not throw when a page errors during SSR: it catches, emits a
+   * `<!--$!-->` marker with the reason in a <template>, and tells the client
+   * to render that subtree itself. The output is still several KB, so a
+   * length floor alone called it a success -- /pricing shipped 2,640 bytes of
+   * stub for "document is not defined" and /security 1,994 for
+   * "purify.sanitize is not a function", and the build reported 130/130.
+   *
+   * The marker is the real signal, so it is checked first and the reason is
+   * reported rather than the size.
+   */
+  /*
+   * Only a thrown exception counts. React uses the same marker for two very
+   * different things:
+   *
+   *   "...aborted due to: The server used renderToString which does not
+   *    support Suspense"   -- a lazy child (the footer) fell back. The rest
+   *                           of the page rendered; /vs-apollo is 24KB with
+   *                           its schemas intact. Benign.
+   *
+   *   "...errored: document is not defined"  -- the page threw. Everything
+   *                                             above it is gone.
+   *
+   * Flagging both failed 125 of 130 healthy pages the first time this guard
+   * ran, so it matches the word React uses for an exception.
+   */
+  const bailed = appHtml?.match(/data-msg="([^"]*)"/);
+  if (bailed && appHtml.includes("<!--$!-->") && /server rendering errored/.test(bailed[1])) {
+    failures.push(`${route}: server render errored, React fell back to the client — ${bailed[1].replace(/\s+/g, " ").trim()}`);
+    continue;
+  }
   if (!appHtml || appHtml.length < 500) {
     failures.push(`${route}: rendered ${appHtml?.length ?? 0} bytes, expected at least 500`);
     continue;

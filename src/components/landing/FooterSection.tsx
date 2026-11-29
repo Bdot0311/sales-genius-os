@@ -270,7 +270,22 @@ export const FooterSection = () => {
                 if ("html" in b) {
                   // b.html is a complete <a> pill — render it standalone so we
                   // never nest an anchor inside an anchor.
-                  // SECURITY: Sanitize HTML to prevent XSS from badge providers
+                  /*
+                   * SECURITY: sanitised to prevent XSS from badge providers.
+                   *
+                   * DOMPurify needs a DOM. Server-side it has none, so
+                   * `sanitize` is not a function and the call threw -- React
+                   * caught it, switched the page to client rendering, and the
+                   * prerender shipped a 2KB stub of /security instead of the
+                   * page. Rendering the badge unsanitised on the server is not
+                   * the alternative: it would put the one thing this call
+                   * exists to stop into the HTML every crawler reads.
+                   *
+                   * So the badge is skipped server-side and appears on
+                   * hydration, sanitised as before. It is a third-party badge,
+                   * not content a crawler needs.
+                   */
+                  if (typeof window === "undefined") return null;
                   const sanitizedHtml = DOMPurify.sanitize(b.html, {
                     ALLOWED_TAGS: ['a', 'span'],
                     ALLOWED_ATTR: ['href', 'class', 'style', 'target', 'rel'],
