@@ -8,7 +8,7 @@ const SITE_NAME = 'OutReign'
 const FOUNDER_NAME = 'Brandon'
 const SUPPORT_EMAIL = 'support@bdotindustries.com'
 const APP_URL = 'https://outreign.io'
-const GRANT_URL = `${APP_URL}/dashboard/settings?tab=support-access`
+const GRANT_URL = `${APP_URL}/settings?tab=support-access`
 
 interface Props {
   name?: string

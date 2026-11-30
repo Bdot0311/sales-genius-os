@@ -45,7 +45,7 @@ interface Lead {
   id: string;
   company_name: string;
   contact_name: string;
-  contact_email: string;
+  contact_email: string | null;
   contact_phone?: string;
   /** 'mobile' | 'office', or null/absent when the provider did not say which. */
   contact_phone_type?: string | null;

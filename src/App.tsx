@@ -8,6 +8,7 @@ import { isPostHogEnabled, posthog } from "@/lib/posthog";
 import { capturePageview } from "@/lib/analytics-events";
 import { analytics as heycatch } from "@/lib/heycatch";
 import { isChunkLoadErrorMessage, recoverFromStaleChunk } from "@/lib/chunk-reload";
+import { settingsLocationFromLegacy } from "@/lib/legacy-settings-route";
 
 
 import Index from "./pages/Index";
@@ -100,11 +101,12 @@ const PageLoader = () => (
 const isChunkLoadError = (error: unknown) =>
   isChunkLoadErrorMessage(String(error instanceof Error ? error.message : error));
 
-class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; chunkError: boolean }> {
-  state = { hasError: false, chunkError: false };
+class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; chunkError: boolean; message: string }> {
+  state = { hasError: false, chunkError: false, message: "" };
 
   static getDerivedStateFromError(error: unknown) {
-    return { hasError: true, chunkError: isChunkLoadError(error) };
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    return { hasError: true, chunkError: isChunkLoadError(error), message };
   }
 
   componentDidCatch(error: unknown, errorInfo: ErrorInfo) {
@@ -128,9 +130,12 @@ class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
           <p className="text-muted-foreground">
             {chunkError ? "A new version is available. Refresh to continue." : "This page hit an unexpected problem. Try loading it again."}
           </p>
+          {!chunkError && this.state.message ? (
+            <p className="font-mono text-xs text-muted-foreground">{this.state.message}</p>
+          ) : null}
           <button
             type="button"
-            onClick={() => chunkError ? window.location.reload() : this.setState({ hasError: false, chunkError: false })}
+            onClick={() => chunkError ? window.location.reload() : this.setState({ hasError: false, chunkError: false, message: "" })}
             aria-label={chunkError ? "Refresh the page to load the new version" : "Try loading the page again"}
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
@@ -140,6 +145,12 @@ class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
       </main>
     );
   }
+}
+
+/** Old emails link /dashboard/settings?tab=support-access. Keep the query. */
+function LegacySettingsRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={settingsLocationFromLegacy(search, hash)} replace />;
 }
 
 /**
@@ -565,6 +576,7 @@ const App = () => {
               <Route path="/dashboard/deliverability" element={<MaintenanceGuard><Deliverability /></MaintenanceGuard>} />
               <Route path="/integrations" element={<MaintenanceGuard><DashboardIntegrations /></MaintenanceGuard>} />
               <Route path="/settings" element={<MaintenanceGuard><Settings /></MaintenanceGuard>} />
+              <Route path="/dashboard/settings" element={<LegacySettingsRedirect />} />
               <Route path="/onboarding-status" element={<MaintenanceGuard><OnboardingStatus /></MaintenanceGuard>} />
               <Route path="/dashboard/onboarding-status" element={<MaintenanceGuard><OnboardingStatus /></MaintenanceGuard>} />
               <Route path="/dashboard/agent" element={<MaintenanceGuard><Agent /></MaintenanceGuard>} />
