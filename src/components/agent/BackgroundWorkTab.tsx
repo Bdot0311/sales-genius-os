@@ -60,7 +60,7 @@ export function BackgroundWorkTab() {
       <div className="space-y-4">
         <Panel>
           <PanelHeader>
-            <PanelTitle>What background work does</PanelTitle>
+            <PanelTitle>What bulk runs do</PanelTitle>
             <PanelDescription>
               A run on this tab researches and drafts saved leads. A mission, on Configuration, can also queue a send. Both stop at the limits already in the product.
             </PanelDescription>
@@ -110,7 +110,7 @@ export function BackgroundWorkTab() {
         </Panel>
 
         {runs.length === 0 ? (
-          <EmptyState title="No background work yet" body="Create a run above. It waits for your approval before any research or drafting starts." />
+          <EmptyState title="No bulk runs yet" body="Create a run above. It waits for your approval before any research or drafting starts." />
         ) : runs.map((r) => {
           const target = r.max_leads ?? r.matched_count;
           const finished = r.drafted + r.skipped + r.failed + (r.do_draft ? 0 : r.researched);

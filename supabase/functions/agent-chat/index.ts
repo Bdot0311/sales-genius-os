@@ -403,7 +403,7 @@ const TOOLS = [
     function: {
       name: "start_bulk_run",
       description:
-        "For any group ask bigger than a normal batch (hundreds to millions of leads): set up a background run that researches and/or drafts for EVERY lead matching a filter. It pages the whole list itself, retries, slows down on rate limits and tracks progress. It does NOT start until the user approves the estimate in AI Agent → Background work — tell them that and quote the returned counts exactly. Never claim drafts exist from this call.",
+        "For any group ask bigger than a normal batch (hundreds to millions of leads): set up a background run that researches and/or drafts for EVERY lead matching a filter. It pages the whole list itself, retries, slows down on rate limits and tracks progress. It does NOT start until the user approves the estimate in AI Agent → Bulk runs — tell them that and quote the returned counts exactly. Never claim drafts exist from this call.",
       parameters: {
         type: "object",
         properties: {
@@ -431,7 +431,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "control_bulk_run",
-      description: "Pause, resume or cancel a bulk run. Cannot approve one — only the user can, in AI Agent → Background work.",
+      description: "Pause, resume or cancel a bulk run. Cannot approve one — only the user can, in AI Agent → Bulk runs.",
       parameters: {
         type: "object",
         properties: { run_id: { type: "string" }, action: { type: "string", enum: ["pause", "resume", "cancel"] } },
@@ -2704,7 +2704,9 @@ serve(async (req) => {
             if (!["pause", "resume", "cancel"].includes(action)) return { error: "action must be pause, resume or cancel" };
             const r = await invokeBulk({ action, run_id: String(args.run_id ?? "") });
             if (r.error) return { error: r.error };
-            toolEvents.push({ name, label: `Bulk run ${action}d`, status: "ok", detail: r.run?.name ?? "" });
+            // "cancel" + "d" spelled the step "canceld".
+            const pastTense: Record<string, string> = { pause: "paused", resume: "resumed", cancel: "cancelled" };
+            toolEvents.push({ name, label: `Bulk run ${pastTense[action] ?? action}`, status: "ok", detail: r.run?.name ?? "" });
             return { status: r.run?.status };
           }
           const filters: Record<string, unknown> = {};
@@ -2717,10 +2719,16 @@ serve(async (req) => {
             name: `Agent: ${Object.entries(filters).map(([k, v]) => `${k}=${v}`).join(", ") || "all leads"}`,
           });
           if (r.error) return { error: r.error, matched: r.matched };
-          toolEvents.push({ name, label: "Bulk run ready for your approval", status: "ok", detail: `${r.matched} leads` });
+          const matchedCount = Number(r.matched ?? 0);
+          toolEvents.push({
+            name,
+            label: "Bulk run ready for your approval",
+            status: "ok",
+            detail: `${matchedCount} ${matchedCount === 1 ? "lead" : "leads"}`,
+          });
           return {
             run_id: r.run?.id, status: "awaiting_approval", matched: r.matched, estimate: r.estimate,
-            note: "Nothing has started. The user must approve this estimate in AI Agent → Background work (/dashboard/agent?tab=background). Quote matched and the estimate exactly; do not say any research or drafts exist yet.",
+            note: "Nothing has started. The user must approve this estimate in AI Agent → Bulk runs (/dashboard/agent?tab=bulk-runs). Quote matched and the estimate exactly; do not say any research or drafts exist yet.",
           };
         }
 

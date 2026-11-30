@@ -38,6 +38,7 @@ const KIND_LABEL: Record<string, { one: string; many: string }> = {
   score: { one: "lead to score", many: "leads to score" },
   research: { one: "lead to research", many: "leads to research" },
   search: { one: "search", many: "searches" },
+  mission: { one: "mission", many: "missions" },
 };
 
 export const labelForKind = (kind: string, count: number): string => {
