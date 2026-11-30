@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Check, ArrowRight } from "lucide-react";
 import { SEOHead } from "@/components/seo/SEOHead";
+import { ComparisonPageFooter } from "@/components/seo/ComparisonPageFooter";
 import { Navbar } from "@/components/Navbar";
 import { lazy, Suspense } from "react";
 
@@ -274,6 +275,7 @@ export default function VsZoomInfo() {
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
+      <ComparisonPageFooter related={[{ href: "/vs-apollo", label: "OutReign vs Apollo" }, { href: "/vs-lusha", label: "OutReign vs Lusha" }, { href: "/alternatives/clay", label: "Clay alternatives" }]} />
         <Suspense fallback={<SectionLoader />}>
           <FooterSection />
         </Suspense>

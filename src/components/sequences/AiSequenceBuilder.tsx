@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
-import { activeSequenceLimitCopy, activeSequenceLimitFromError } from "@/lib/active-sequence-limit";
+import { UNDEFINED_COLUMN, activeSequenceLimitCopy, activeSequenceLimitFromError } from "@/lib/active-sequence-limit";
 import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches } from "@/lib/sequence-from-touches";
 
 interface Touch {
@@ -195,12 +195,30 @@ export const AiSequenceBuilder = () => {
       // active-sequence allowance must cover all of them before any are written.
       const maxActive = features.activeSequences;
       if (!isAdmin && maxActive !== -1) {
-        const { count, error: countError } = await supabase
-          .from("email_sequences")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .eq("status", "active")
-          .eq("is_agent_followup", false);
+        const countActive = (excludeAgentFollowUps: boolean) => {
+          const query = supabase
+            .from("email_sequences")
+            .select("id", { count: "exact", head: true })
+            .eq("user_id", user.id)
+            .eq("status", "active");
+          return excludeAgentFollowUps ? query.eq("is_agent_followup", false) : query;
+        };
+        /*
+         * The browser bundle and the database ship on different schedules:
+         * Netlify publishes this file the moment the branch merges, and
+         * is_agent_followup only exists once the migration stream is
+         * published. For the window in between, filtering on the column
+         * answers 42703 (undefined_column), and throwing there refused every
+         * enrolment -- the page could not count sequences, so it would not
+         * write any. Counting the agent's own follow-ups toward the
+         * allowance is the behaviour from before the column existed, and a
+         * cap that is briefly one sequence too strict beats a button that
+         * does nothing.
+         */
+        let { count, error: countError } = await countActive(true);
+        if (countError?.code === UNDEFINED_COLUMN) {
+          ({ count, error: countError } = await countActive(false));
+        }
         if (countError) throw countError;
         const remaining = Math.max(0, maxActive - (count ?? 0));
         if (leadIds.length > remaining) {

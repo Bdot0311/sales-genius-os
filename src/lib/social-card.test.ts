@@ -33,8 +33,13 @@ describe("one social card URL, not twelve", () => {
   });
 
   it("declares the type it actually is", () => {
+    /*
+     * SEOHead sets the head imperatively now -- it returned these as JSX and
+     * relied on React 19 hoisting, which appended a second copy of every tag
+     * already in index.html. The assertion follows the call that sets it.
+     */
     const head = readFileSync("src/components/seo/SEOHead.tsx", "utf8");
-    expect(head).toContain('content="image/png"');
+    expect(head).toContain(`meta('property', 'og:image:type', 'image/png')`);
     expect(head).not.toContain('content="image/jpeg"');
   });
 
@@ -57,7 +62,9 @@ describe("search title and social title are separate", () => {
 
   it("social tags read a title of their own", () => {
     expect(HEAD).toContain("socialTitle");
-    expect(HEAD).toContain('content={fullSocialTitle}');
+    // Set through the upsert helper rather than rendered as JSX; see above.
+    expect(HEAD).toContain("meta('property', 'og:title', fullSocialTitle)");
+    expect(HEAD).toContain("meta('name', 'twitter:title', fullSocialTitle)");
   });
 
   it("falls back to the page title when a page does not care", () => {

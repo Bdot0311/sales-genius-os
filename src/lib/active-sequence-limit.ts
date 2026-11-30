@@ -7,6 +7,15 @@
 export const ACTIVE_SEQUENCE_LIMIT_CODE = "P0401";
 export const ACTIVE_SEQUENCE_LIMIT_MARK = "ACTIVE_SEQUENCE_LIMIT";
 
+/**
+ * PostgreSQL undefined_column. The browser bundle and the database are
+ * published separately, so a column a new bundle filters on can be absent
+ * for as long as it takes to publish the migration stream. Callers that can
+ * still answer without the column use this to tell that case apart from a
+ * real failure, rather than refusing the whole action.
+ */
+export const UNDEFINED_COLUMN = "42703";
+
 export function activeSequenceLimitCopy(limit: number): string {
   return `Your plan allows ${limit} active sequence${limit === 1 ? "" : "s"}. Pause one or upgrade to add more.`;
 }

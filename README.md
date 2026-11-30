@@ -103,3 +103,4 @@ These live in [`docs/`](docs/) and were not linked from anywhere until now.
 | [mailchimp-blog-newsletter.md](docs/mailchimp-blog-newsletter.md) | Owner-review record of the full-article Mailchimp newsletter: the BDØT layout, the article, and which tests were sent |
 | [mailchimp-welcome-email.md](docs/mailchimp-welcome-email.md) | The November 21 welcome email: the revised body, the owner test, and the audience send |
 | [mailchimp-black-friday-email.md](docs/mailchimp-black-friday-email.md) | The November 28 Black Friday Mailchimp draft: first month free, the owner test, and the audience send still waiting approval |
+| [mailchimp-black-friday-reminder.md](docs/mailchimp-black-friday-reminder.md) | The November 30 last-call draft: the same free month, the December 1 deadline the site shows, and the send still waiting approval |

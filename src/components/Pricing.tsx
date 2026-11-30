@@ -248,7 +248,7 @@ const comparisonCategories = [
   {
     name: "AI SDR Agent",
     features: [
-      { name: "Agent tier", free: "Explore", starter: "Starter", growth: "Growth", pro: "Pro", agency: "Elite" },
+      { name: "Agent tier", free: "Explore", starter: "Starter", growth: "Growth", pro: "Pro", agency: "Elite Agent" },
       { name: "Agent builds", free: "1", starter: "1", growth: "3", pro: "5", agency: "Unlimited" },
       { name: "Daily autonomous replies", free: "3 drafts/day", starter: "15/day", growth: "50/day", pro: "150/day", agency: "500/day" },
       { name: "Daily agent lead sourcing", free: "25", starter: "100", growth: "300", pro: "750", agency: "Unlimited" },
@@ -303,7 +303,7 @@ const creditFAQs = [
   { question: "What is the AI SDR Agent?", answer: "The AI SDR Agent is an autonomous sales rep built into OutReign. It sources leads that match your ICP, writes and sends the first-touch email from your Gmail, then monitors threads, classifies prospect replies (interested, objection, meeting request, etc.), and replies in your voice. Every plan includes the AI SDR — higher tiers unlock more agent builds, more daily volume, and more the agent can do on its own." },
   { question: "What is the AI Sales Coach?", answer: "The AI Sales Coach is a coaching chat that reads your actual pipeline — deals, lead scores, stalled threads, close rate — and tells you what to do next. Ask it how to unstick a deal, how to handle an objection, or what to prioritise today, and it answers using your own numbers, not generic advice." },
   { question: "How many AI Sales Coach messages do I get?", answer: "Every plan includes the coach: Explore 5 messages per month, Starter 50, Growth 200, Pro 750, and Agency unlimited. Limits reset on the 1st of each month. Pro and Agency also unlock live call coaching and custom sales playbooks." },
-  { question: "How does the AI SDR differ by plan?", answer: "Explore: 1 agent that sources 25 leads/day and drafts outreach and up to 3 replies/day for your approval. Starter: 1 agent that sends autonomously with 15 replies/day and 100 leads/day. Growth: 3 agent builds, 300 leads/day, 50 replies/day, why-now research and objection handling. Pro: 5 agent builds, 750 leads/day, 150 replies/day, automatic meeting booking and committee mapping. Agency (Elite): unlimited agent builds, unlimited sourcing, 500 replies/day, fully autonomous with priority processing." },
+  { question: "How does the AI SDR differ by plan?", answer: "Explore: 1 agent that sources 25 leads/day and drafts outreach and up to 3 replies/day for your approval. Starter: 1 agent that sends autonomously with 15 replies/day and 100 leads/day. Growth: 3 agent builds, 300 leads/day, 50 replies/day, why-now research and objection handling. Pro: 5 agent builds, 750 leads/day, 150 replies/day, automatic meeting booking and committee mapping. Agency (Elite Agent): unlimited agent builds, unlimited sourcing, 500 replies/day, fully autonomous with priority processing." },
   { question: "Does the AI SDR Agent pass a spam/deliverability check?", answer: "Yes. Every reply the agent generates is scanned for spam trigger words before it's sent. If a reply fails the check, it's blocked and logged — your sender reputation is never put at risk by the agent." },
 ];
 

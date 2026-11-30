@@ -6,6 +6,7 @@ import { PG_ROLE_BOOTSTRAP_SQL } from "./test-support/pg-bootstrap";
 import {
   ACTIVE_SEQUENCE_LIMIT_CODE,
   ACTIVE_SEQUENCE_LIMIT_MARK,
+  UNDEFINED_COLUMN,
   activeSequenceLimitCopy,
   activeSequenceLimitFromError,
 } from "./active-sequence-limit";
@@ -14,6 +15,15 @@ const SUPABASE_MIGRATION = "supabase/migrations/20261130183000_active_sequence_l
 const DRIZZLE_MIGRATION = "drizzle/migrations/0087_active_sequence_limit.sql";
 const SQL = readFileSync(SUPABASE_MIGRATION, "utf8");
 const DRIZZLE = readFileSync(DRIZZLE_MIGRATION, "utf8");
+
+// is_agent_followup and its guard, in both streams.
+const EXEMPT_SUPABASE = "supabase/migrations/20261130230000_agent_followups_exempt_from_sequence_cap.sql";
+const EXEMPT_SQL = readFileSync(EXEMPT_SUPABASE, "utf8");
+const EXEMPT_DRIZZLE = readFileSync(
+  "drizzle/migrations/0086_agent_followups_exempt_from_sequence_cap.sql",
+  "utf8",
+);
+const GUARD_DRIZZLE = readFileSync("drizzle/migrations/0087_guard_agent_followup_flag.sql", "utf8");
 
 function limitFunction(sql: string): string {
   const start = sql.indexOf("FUNCTION public.active_sequence_limit");
@@ -102,6 +112,47 @@ describe("the page says what the database refused", () => {
   });
 });
 
+describe("the AI SDR's own follow-ups reach the live database too", () => {
+  it("adds the column and the guard in both migration streams", () => {
+    // The Drizzle stream had both and the Supabase stream had neither, which
+    // is the one arrangement that can leave the live table without the
+    // column while the bundle already filters on it.
+    for (const sql of [EXEMPT_SQL, EXEMPT_DRIZZLE]) {
+      expect(sql).toContain("ADD COLUMN IF NOT EXISTS is_agent_followup boolean NOT NULL DEFAULT false");
+      expect(sql).toContain("SET is_agent_followup = true");
+    }
+    for (const sql of [EXEMPT_SQL, GUARD_DRIZZLE]) {
+      expect(sql).toContain("FUNCTION public.guard_agent_followup_flag()");
+      // Sorts before enforce_active_sequence_limit, which is how the cap
+      // reads a flag the guard has already blanked.
+      expect(sql).toContain("TRIGGER a_guard_agent_followup_flag");
+      // The two streams space the list differently; the roles are the point.
+      expect(sql.replace(/\s+/g, "")).toContain(
+        "current_user NOT IN ('service_role','postgres','supabase_admin')".replace(/\s+/g, ""),
+      );
+      // Not SECURITY DEFINER: current_user has to be the caller's role.
+      expect(sql.slice(sql.indexOf("guard_agent_followup_flag()"), sql.indexOf("RETURN NEW"))).not.toContain("SECURITY DEFINER");
+    }
+  });
+
+  it("exempts the flag in the cap, in both streams", () => {
+    for (const sql of [SQL, DRIZZLE]) {
+      const trigger = sql.slice(sql.indexOf("FUNCTION public.enforce_active_sequence_limit"));
+      expect(trigger).toContain("is_agent_followup");
+      expect(trigger).toMatch(/is_agent_followup[^;]*THEN\s*\n?\s*RETURN NEW/);
+    }
+  });
+
+  it("still counts sequences when the column has not been published yet", () => {
+    const builder = readFileSync("src/components/sequences/AiSequenceBuilder.tsx", "utf8");
+    // Netlify ships this file on merge; the column arrives with the migration
+    // stream. Throwing on 42703 in between refused every enrolment.
+    expect(builder).toContain("countError?.code === UNDEFINED_COLUMN");
+    expect(builder).toContain("countActive(false)");
+    expect(UNDEFINED_COLUMN).toBe("42703");
+  });
+});
+
 const PG_URL = process.env.AUDIT_PG_URL ?? "postgresql://audit:audit@127.0.0.1/audit_test";
 type Pg = ReturnType<typeof postgres>;
 
@@ -115,6 +166,7 @@ CREATE TABLE public.email_sequences (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
   name text NOT NULL,
+  description text,
   status text NOT NULL DEFAULT 'draft'
 );
 `;
@@ -144,6 +196,7 @@ async function withPg(ctx: { skip: () => void }, run: (sql: Pg) => Promise<void>
     sql = postgres(url.toString(), { max: 4, connect_timeout: 5 });
     await sql.unsafe(STANDINS);
     await sql.unsafe(SQL);
+    await sql.unsafe(EXEMPT_SQL);
     await run(sql);
   } finally {
     if (sql) await sql.end({ timeout: 2 });
@@ -331,6 +384,67 @@ describe("postgres enforces the active sequence cap", () => {
       expect(await asRole("service_role", customer, "service one")).toBeNull();
       expectLimit(await asRole("service_role", customer, "service two"), 1);
       expectLimit(await asRole("authenticated", customer, "browser two"), 1);
+    });
+  });
+
+  it("lets the AI SDR's follow-ups past the cap and refuses the flag to a customer", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const user = crypto.randomUUID();
+      await sql`INSERT INTO public.subscriptions (user_id, plan) VALUES (${user}::uuid, 'starter')`;
+      await sql`GRANT USAGE ON SCHEMA public TO service_role, authenticated`;
+      await sql`GRANT SELECT, INSERT, UPDATE ON public.email_sequences TO service_role, authenticated`;
+
+      const insertAs = async (
+        role: "service_role" | "authenticated",
+        name: string,
+        flag: boolean,
+      ): Promise<DbError | null> => {
+        try {
+          await sql.begin(async (tx) => {
+            await tx.unsafe(`SET LOCAL ROLE ${role}`);
+            await tx`INSERT INTO public.email_sequences (user_id, name, status, is_agent_followup)
+              VALUES (${user}::uuid, ${name}, 'active', ${flag})`;
+          });
+          return null;
+        } catch (err) {
+          const error = err as DbError;
+          return { code: error.code, message: error.message };
+        }
+      };
+
+      // Starter has one slot. The owner's own sequence takes it.
+      expect(await insertAs("authenticated", "the owner's campaign", false)).toBeNull();
+      expectLimit(await insertAs("authenticated", "a second campaign", false), 1);
+
+      // The agent's per-lead follow-ups are not campaigns: three of them go
+      // in with the single slot already full, and none of them take it.
+      for (const n of [1, 2, 3]) {
+        expect(await insertAs("service_role", `AI SDR follow-ups — lead ${n}`, true)).toBeNull();
+      }
+      const [counted] = await sql`SELECT count(*)::int AS n FROM public.email_sequences
+        WHERE user_id = ${user}::uuid AND status = 'active' AND is_agent_followup`;
+      expect(counted.n).toBe(3);
+
+      // A customer claiming the flag does not get it, so it is not a way
+      // around the cap: the row is written as an ordinary sequence and the
+      // cap refuses it on the way in.
+      expectLimit(await insertAs("authenticated", "sneaky", true), 1);
+      await sql`UPDATE public.email_sequences SET status = 'paused'
+        WHERE user_id = ${user}::uuid AND NOT is_agent_followup`;
+      expect(await insertAs("authenticated", "claims the flag", true)).toBeNull();
+      const [claimed] = await sql`SELECT is_agent_followup AS flag FROM public.email_sequences
+        WHERE user_id = ${user}::uuid AND name = 'claims the flag'`;
+      expect(claimed.flag).toBe(false);
+
+      // Nor by editing the row afterwards.
+      await sql.begin(async (tx) => {
+        await tx.unsafe("SET LOCAL ROLE authenticated");
+        await tx`UPDATE public.email_sequences SET is_agent_followup = true
+          WHERE user_id = ${user}::uuid AND name = 'claims the flag'`;
+      });
+      const [edited] = await sql`SELECT is_agent_followup AS flag FROM public.email_sequences
+        WHERE user_id = ${user}::uuid AND name = 'claims the flag'`;
+      expect(edited.flag).toBe(false);
     });
   });
 });

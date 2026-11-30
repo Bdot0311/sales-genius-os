@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Check, ArrowRight } from "lucide-react";
 import { SEOHead } from "@/components/seo/SEOHead";
+import { ComparisonPageFooter } from "@/components/seo/ComparisonPageFooter";
 import { Navbar } from "@/components/Navbar";
 import { lazy, Suspense } from "react";
 
@@ -268,6 +269,7 @@ export default function VsLusha() {
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
+      <ComparisonPageFooter related={[{ href: "/vs-apollo", label: "OutReign vs Apollo" }, { href: "/vs-rocketreach", label: "OutReign vs RocketReach" }, { href: "/alternatives/hunter", label: "Hunter alternatives" }]} />
         <Suspense fallback={<SectionLoader />}>
           <FooterSection />
         </Suspense>

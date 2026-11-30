@@ -3,7 +3,8 @@ import { lazy, Suspense } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { SEOHead, BreadcrumbSchema, FAQSchema } from "@/components/seo";
-import { competitorBySlug } from "@/data/competitors";
+import { ComparisonPageFooter } from "@/components/seo/ComparisonPageFooter";
+import { COMPETITORS, competitorBySlug } from "@/data/competitors";
 
 const FooterSection = lazy(() =>
   import("@/components/landing/FooterSection").then((m) => ({ default: m.FooterSection })),
@@ -230,6 +231,25 @@ const AlternativeTo = () => {
             </div>
           </section>
         </main>
+        {/*
+          * The review date these pages were missing, plus two sibling
+          * comparisons.
+          *
+          * tool.related is contextual reading -- a blog post, a solution page
+          * -- so on their own these pages pointed a reader at everything
+          * except another comparison. The siblings come from COMPETITORS
+          * itself, so a tool added there appears here without being listed
+          * twice.
+          */}
+        <ComparisonPageFooter
+          related={[
+            ...COMPETITORS.filter((c) => c.slug !== tool.slug)
+              .slice(0, 2)
+              .map((c) => ({ href: `/alternatives/${c.slug}`, label: `${c.name} alternatives` })),
+            ...tool.related.slice(0, 1),
+          ]}
+        />
+
 
         <Suspense fallback={null}>
           <FooterSection />
