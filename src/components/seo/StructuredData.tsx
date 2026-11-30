@@ -96,8 +96,24 @@ export const OrganizationSchema = ({
       "height": 512
     },
     "image": logo,
+    /*
+     * sameAs is an identity claim: these are the profiles that are the same
+     * entity as this Organization. It listed only the founder's personal X
+     * and LinkedIn, so nothing tied the company to the pages that actually
+     * carry its name.
+     *
+     * The X account is the founder's because the company has no handle of its
+     * own yet -- it is still the account OutReign speaks from.
+     *
+     * TODO(source): the LinkedIn company slug reads "outregin-io", a typo in
+     * the page itself. It is the URL that resolves today, so it belongs here
+     * today; when the slug is corrected in LinkedIn's admin this and every
+     * other reference change together in one commit.
+     */
     "sameAs": [
       "https://x.com/buildwitbrandon",
+      "https://www.linkedin.com/company/outregin-io",
+      "https://www.producthunt.com/products/outreign-io",
       "https://www.linkedin.com/in/buildwitbrandon"
     ],
     "contactPoint": [

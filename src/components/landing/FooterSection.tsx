@@ -6,7 +6,6 @@ import { Analytics } from "@/lib/analytics-events";
 import { helpCategories, helpArticles } from "@/components/help/helpArticles";
 import { blogPostsMeta } from "@/data/blog-index";
 import { ALL_BADGES } from "@/lib/directory-badges";
-import DOMPurify from 'dompurify';
 import { PUBLIC_DOCS_URL } from "@/lib/public-api";
 
 // Guides and support links are generated from the same content data the pages
@@ -268,33 +267,30 @@ export const FooterSection = () => {
                   onMouseLeave: (e: React.MouseEvent<HTMLAnchorElement>) => { (e.currentTarget as HTMLElement).style.borderColor = "hsl(261 75% 50% / 0.18)"; },
                 };
                 if ("html" in b) {
-                  // b.html is a complete <a> pill — render it standalone so we
-                  // never nest an anchor inside an anchor.
                   /*
-                   * SECURITY: sanitised to prevent XSS from badge providers.
+                   * b.html is a complete <a> pill -- rendered standalone so we
+                   * never nest an anchor inside an anchor.
                    *
-                   * DOMPurify needs a DOM. Server-side it has none, so
-                   * `sanitize` is not a function and the call threw -- React
-                   * caught it, switched the page to client rendering, and the
-                   * prerender shipped a 2KB stub of /security instead of the
-                   * page. Rendering the badge unsanitised on the server is not
-                   * the alternative: it would put the one thing this call
-                   * exists to stop into the HTML every crawler reads.
+                   * Not sanitised, because there is nothing here to sanitise.
+                   * These two strings are literals in this file, concatenated
+                   * onto ALL_BADGES a few lines up; no provider supplies them
+                   * at runtime. DOMPurify was being run over our own source
+                   * constants, and it needs a DOM -- so server-side the call
+                   * threw "purify.sanitize is not a function", React switched
+                   * the page to client rendering, and /security prerendered to
+                   * 1,994 bytes instead of 48,361.
                    *
-                   * So the badge is skipped server-side and appears on
-                   * hydration, sanitised as before. It is a third-party badge,
-                   * not content a crawler needs.
+                   * Skipping the badge on the server would have fixed that and
+                   * cost the two reciprocal backlinks it exists for: a crawler
+                   * would never see them. If a badge ever does arrive from a
+                   * provider at runtime, it needs sanitising again -- in a way
+                   * that works without a DOM.
                    */
-                  if (typeof window === "undefined") return null;
-                  const sanitizedHtml = DOMPurify.sanitize(b.html, {
-                    ALLOWED_TAGS: ['a', 'span'],
-                    ALLOWED_ATTR: ['href', 'class', 'style', 'target', 'rel'],
-                  });
                   return (
                     <span
                       key={b.href}
                       className="inline-flex"
-                      dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
+                      dangerouslySetInnerHTML={{ __html: b.html }}
                     />
                   );
                 }
