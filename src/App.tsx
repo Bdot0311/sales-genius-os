@@ -9,6 +9,8 @@ import { capturePageview } from "@/lib/analytics-events";
 import { analytics as heycatch } from "@/lib/heycatch";
 import { isChunkLoadErrorMessage, recoverFromStaleChunk } from "@/lib/chunk-reload";
 import { settingsLocationFromLegacy } from "@/lib/legacy-settings-route";
+import { crashReference, crashScreenCopy, revealCrashDetail } from "@/lib/render-error";
+import { supabase } from "@/integrations/supabase/client";
 
 
 import Index from "./pages/Index";
@@ -101,41 +103,77 @@ const PageLoader = () => (
 const isChunkLoadError = (error: unknown) =>
   isChunkLoadErrorMessage(String(error instanceof Error ? error.message : error));
 
-class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; chunkError: boolean; message: string }> {
-  state = { hasError: false, chunkError: false, message: "" };
+async function lookupCrashViewerIsAdmin(): Promise<boolean> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const userId = session?.user?.id;
+  if (!userId) return false;
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (error || !data) return false;
+  return true;
+}
+
+class ChunkErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; chunkError: boolean; message: string; reference: string; revealDetail: boolean }
+> {
+  state = { hasError: false, chunkError: false, message: "", reference: "", revealDetail: false };
 
   static getDerivedStateFromError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error ?? "");
-    return { hasError: true, chunkError: isChunkLoadError(error), message };
+    return {
+      hasError: true,
+      chunkError: isChunkLoadError(error),
+      message,
+      reference: crashReference(error),
+      revealDetail: import.meta.env.DEV === true,
+    };
   }
 
   componentDidCatch(error: unknown, errorInfo: ErrorInfo) {
-    if (!isChunkLoadError(error)) {
-      console.error("App render error:", error, errorInfo);
+    const reference = this.state.reference || crashReference(error);
+    console.error(`App render error ${reference}:`, error, errorInfo);
+    if (isChunkLoadError(error)) {
+      recoverFromStaleChunk();
       return;
     }
-
-    recoverFromStaleChunk();
+    if (this.state.revealDetail) return;
+    void revealCrashDetail({ dev: import.meta.env.DEV === true, lookupAdmin: lookupCrashViewerIsAdmin }).then((reveal) => {
+      if (reveal) this.setState((current) => (current.hasError ? { ...current, revealDetail: true } : current));
+    });
   }
 
   render() {
     if (!this.state.hasError) return this.props.children;
 
     const chunkError = this.state.chunkError;
+    const copy = crashScreenCopy({
+      error: new Error(this.state.message),
+      dev: this.state.revealDetail,
+      admin: false,
+      now: new Date(),
+    });
 
     return (
       <main className="min-h-screen flex items-center justify-center bg-background px-6 text-foreground">
         <div className="max-w-md space-y-4 text-center">
           <h1 className="text-2xl font-semibold">{chunkError ? "Refresh required" : "Something went wrong"}</h1>
           <p className="text-muted-foreground">
-            {chunkError ? "A new version is available. Refresh to continue." : "This page hit an unexpected problem. Try loading it again."}
+            {chunkError ? "A new version is available. Refresh to continue." : copy.body}
           </p>
-          {!chunkError && this.state.message ? (
-            <p className="font-mono text-xs text-muted-foreground">{this.state.message}</p>
+          {!chunkError && this.state.reference ? (
+            <p className="font-mono text-xs text-muted-foreground">Reference {this.state.reference}</p>
+          ) : null}
+          {!chunkError && this.state.revealDetail && copy.rawMessage ? (
+            <p className="font-mono text-xs text-muted-foreground">{copy.rawMessage}</p>
           ) : null}
           <button
             type="button"
-            onClick={() => chunkError ? window.location.reload() : this.setState({ hasError: false, chunkError: false, message: "" })}
+            onClick={() => chunkError ? window.location.reload() : this.setState({ hasError: false, chunkError: false, message: "", reference: "", revealDetail: false })}
             aria-label={chunkError ? "Refresh the page to load the new version" : "Try loading the page again"}
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
