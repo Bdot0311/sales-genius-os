@@ -7,7 +7,8 @@
  * spends anything or schedules anything.
  */
 
-import { draftForLead, type DraftResult } from "./draft-one.ts";
+import { draftForLead, toDraftSettings, type DraftResult } from "./draft-one.ts";
+import { loadDraftWorkspace } from "./draft-context.ts";
 import { contentHash, gatePromptHash, rubricPromptHash } from "./prompt-versions.ts";
 import {
   AGENT_MISSIONS_FLAG,
@@ -320,22 +321,14 @@ export async function runMissionItem(deps: {
       }
     }
     const { data: freshLead } = await admin.from("leads").select("*").eq("id", leadId).eq("user_id", userId).maybeSingle();
-    const { data: config } = await admin.from("agent_configs").select("tone, company_context, value_props").eq("id", mission.agent_config_id).eq("user_id", userId).maybeSingle();
-    const { data: profile } = await admin.from("profiles").select("full_name, company_name").eq("id", userId).maybeSingle();
-    const { data: mailboxes } = await admin.from("sending_accounts").select("email, integration_id").eq("user_id", userId).order("created_at", { ascending: true });
-    const senderEmail = String(((mailboxes ?? []) as Record<string, unknown>[]).find((row) => row.integration_id && row.email)?.email ?? "");
+    const workspace = await loadDraftWorkspace(admin, userId, mission.agent_config_id ? String(mission.agent_config_id) : null);
     const drafted: DraftResult = await writeDraft(
       { admin, userId, invokeFn: deps.invokeFn },
       freshLead ?? lead,
-      {
+      toDraftSettings(workspace, {
         goal: "introduction",
-        tone: String(config?.tone ?? "professional"),
-        senderName: String(profile?.full_name ?? ""),
-        senderEmail,
-        senderCompany: String(profile?.company_name ?? config?.company_context ?? ""),
-        businessDescription: [config?.company_context ?? "", ...(Array.isArray(config?.value_props) ? config.value_props : [])].filter(Boolean).join(" ").slice(0, 600),
         triggerContext: `Agent mission — ${mission.name}`,
-      },
+      }),
     );
     if (drafted.skipped || !drafted.draft_id || !drafted.subject || !drafted.body) {
       cursor.skipped.push({
@@ -349,7 +342,7 @@ export async function runMissionItem(deps: {
     cursor.drafts += 1;
     const sources = [
       ...researchSourceText(freshLead ?? lead),
-      String(config?.company_context ?? ""),
+      workspace.companyContext,
     ].filter(Boolean);
     const hash = await contentHash(drafted.subject, drafted.body);
     const promptHash = await gatePromptHash();

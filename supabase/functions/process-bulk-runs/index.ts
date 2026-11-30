@@ -12,7 +12,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { requireServiceRole } from "../_shared/internal-auth.ts";
 import { DRAFT_TIER_HEADER } from "../_shared/draft-tier.ts";
-import { draftForLead, goalForLead, leadThreads, leadsWithDrafts, sentSubjectsFor } from "../_shared/draft-one.ts";
+import { draftForLead, goalForLead, leadThreads, leadsWithDrafts, sentSubjectsFor, toDraftSettings } from "../_shared/draft-one.ts";
+import { applyJobContext, loadDraftWorkspace, workspaceCopy } from "../_shared/draft-context.ts";
 import {
   applyBulkFilters, classifyFailure, feedSize, itemBackoffSeconds, keysetOr, MAX_ATTEMPTS,
   normalizeFilters, RATE_LIMIT_PAUSE_AFTER, runCooloffSeconds,
@@ -106,25 +107,14 @@ serve(async (req) => {
       }).eq("id", runId);
     }
 
-    // ── Draft context, read once per pass ──
-    let draftCtx: Record<string, any> | null = null;
+    // ── Draft context, read once per pass, copied per lead ──
+    let draftWorkspace = null as Awaited<ReturnType<typeof loadDraftWorkspace>> | null;
     if (run.do_draft) {
-      const [{ data: config }, { data: profile }, { data: boxes }] = await Promise.all([
-        run.agent_config_id
-          ? admin.from("agent_configs").select("tone, company_context, value_props").eq("id", run.agent_config_id).eq("user_id", userId).maybeSingle()
-          : Promise.resolve({ data: null }),
-        admin.from("profiles").select("full_name, company_name").eq("id", userId).maybeSingle(),
-        admin.from("sending_accounts").select("email, integration_id").eq("user_id", userId).order("created_at", { ascending: true }),
-      ]);
-      draftCtx = {
-        tone: String((config as any)?.tone ?? "professional"),
-        senderName: String((profile as any)?.full_name ?? ""),
-        senderEmail: String(((boxes ?? []) as any[]).find((a) => a.integration_id && a.email)?.email ?? ""),
-        // Generated emails sign with the user's own company only.
-        senderCompany: String((profile as any)?.company_name ?? (config as any)?.company_context ?? ""),
-        businessDescription: [(config as any)?.company_context ?? "", ((config as any)?.value_props ?? []).join("; ")]
-          .filter(Boolean).join(" — ").slice(0, 600),
-      };
+      draftWorkspace = applyJobContext(
+        await loadDraftWorkspace(admin, userId, run.agent_config_id ? String(run.agent_config_id) : null),
+        null,
+        run.feedback ? String(run.feedback) : null,
+      );
     }
 
     // ── Claim and work a bounded batch ──
@@ -182,11 +172,16 @@ serve(async (req) => {
       const thread = (await leadThreads(admin, userId, [String(item.lead_id)])).get(String(item.lead_id));
       const goal = goalForLead(String(run.goal ?? "introduction"), thread?.state ?? "never_contacted");
       const avoid = await sentSubjectsFor(admin, userId, [String(item.lead_id)]);
-      const result = await draftForLead({ admin, userId, invokeFn }, (fresh ?? lead) as any, {
-        goal, thread, ...draftCtx!,
-        ...(run.feedback ? { customInstruction: String(run.feedback), variantNum: 1 } : {}),
-        triggerContext: `Bulk run — ${goal}`,
-      } as any, avoid.get(String(item.lead_id)) ?? []);
+      const result = await draftForLead(
+        { admin, userId, invokeFn },
+        (fresh ?? lead) as any,
+        toDraftSettings(workspaceCopy(draftWorkspace!), {
+          goal,
+          thread,
+          triggerContext: `Bulk run — ${goal}`,
+        }),
+        avoid.get(String(item.lead_id)) ?? [],
+      );
       if (result.skipped) {
         await admin.from("bulk_run_items").update({ stage: "skipped", error: result.skipped, finished_at: now() }).eq("id", item.id);
         tally.skipped++;

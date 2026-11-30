@@ -14,6 +14,7 @@
  */
 
 import { realValue } from "./email-rules.ts";
+import { isGarbageEmail, offerText, reviewTrigger, writingInstructions, type DraftWorkspace } from "./draft-context.ts";
 
 export interface DraftLead {
   id: string;
@@ -33,6 +34,15 @@ export interface DraftSettings {
   /** A redraft: what the user rejected, and why. */
   customInstruction?: string;
   variantNum?: number;
+  /**
+   * Voice, operator instructions and the user's words for this batch.
+   * Kept off customInstruction, which generate-email reads as "the last draft
+   * was rejected".
+   */
+  writingInstructions?: string;
+  templateValue?: string;
+  openerWord?: string;
+  use4SentenceFramework?: boolean;
   /** What the drafts row is labelled with, so its origin is readable later. */
   triggerContext: string;
   /**
@@ -504,6 +514,73 @@ export async function sentSubjectsFor(
   return map;
 }
 
+/** The generate-email settings for one lead, from a workspace that is not shared. */
+export function toDraftSettings(
+  ws: DraftWorkspace,
+  extra: { goal: string; triggerContext: string; thread?: LeadThread },
+): DraftSettings {
+  const copy = { ...ws };
+  return {
+    goal: extra.goal,
+    tone: copy.tone || "professional",
+    senderName: copy.senderName,
+    senderEmail: copy.senderEmail,
+    senderCompany: copy.senderCompany,
+    businessDescription: offerText(copy),
+    writingInstructions: writingInstructions(copy),
+    templateValue: copy.templateValue,
+    openerWord: copy.openerWord,
+    use4SentenceFramework: copy.use4SentenceFramework,
+    triggerContext: extra.triggerContext,
+    thread: extra.thread,
+    ...(copy.redraft && copy.batchInstruction
+      ? { customInstruction: copy.batchInstruction, variantNum: 1 }
+      : {}),
+  };
+}
+
+/** A response that must not be stored as a finished email. */
+function draftAttemptFailed(r: any): "stop" | "retry" | "review" | "ok" {
+  const code = String(r?.error_code ?? "");
+  const err = String(r?.error ?? "");
+  if (/rate.?limit|429|credit|402/i.test(err) || code === "rate_limit") return "stop";
+  if (["research_too_thin", "research_required", "research_in_flight", "no_sender_name", "strategy_unavailable"].includes(code)) {
+    return "stop";
+  }
+  const email = typeof r?.email === "string" ? r.email : "";
+  if (!email || isGarbageEmail(email) || code === "truncated_output" || r?.finish_reason === "length") return "retry";
+  if (r?.quality_status === "needs_review" || r?.quality_weak === true) return "review";
+  return "ok";
+}
+
+/**
+ * Several leads, one draft each.
+ *
+ * Bounded concurrency, and a fresh settings object per lead. One shared
+ * prompt object is how a later lead's company replaced an earlier one's
+ * mid-flight.
+ */
+export async function draftLeads(
+  deps: { admin: any; userId: string; invokeFn: (name: string, body: unknown) => Promise<any> },
+  leads: DraftLead[],
+  settingsFor: (lead: DraftLead) => DraftSettings,
+  opts: { concurrency?: number } = {},
+): Promise<DraftResult[]> {
+  const concurrency = Math.min(Math.max(opts.concurrency ?? 3, 1), 4);
+  const results = new Array<DraftResult>(leads.length);
+  let cursor = 0;
+  const run = async () => {
+    for (;;) {
+      const index = cursor++;
+      if (index >= leads.length) return;
+      const lead = leads[index];
+      results[index] = await draftForLead(deps, { ...lead }, { ...settingsFor(lead) });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, leads.length) }, () => run()));
+  return results;
+}
+
 /** One lead in, one saved draft out. */
 export async function draftForLead(
   deps: { admin: any; userId: string; invokeFn: (name: string, body: unknown) => Promise<any> },
@@ -541,15 +618,22 @@ export async function draftForLead(
   };
   }
 
+  // Copied before the first await. Callers reuse one workspace across a batch,
+  // and a later mutation must not rewrite a lead that is already in flight.
+  const leadCopy: DraftLead = { ...lead };
   const payload = {
-    lead,
+    lead: leadCopy,
     goal: settings.goal,
     tone: settings.tone,
     senderName: settings.senderName,
     senderEmail: settings.senderEmail,
     senderCompany: settings.senderCompany,
     businessDescription: settings.businessDescription,
-    avoidSubjects,
+    writingInstructions: settings.writingInstructions ?? "",
+    templateValue: settings.templateValue ?? "",
+    openerWord: settings.openerWord ?? "",
+    use4SentenceFramework: settings.use4SentenceFramework === true,
+    avoidSubjects: [...avoidSubjects],
     // A first touch with nothing researched is a guess about the company.
     // generate-email already knows how to refuse that; the batch path was
     // the caller that never asked it to. Follow-ups are about the thread,
@@ -564,16 +648,28 @@ export async function draftForLead(
     // one have to look different to the generator, or a first touch would be
     // told it is continuing a conversation that never started.
     ...(settings.thread && settings.thread.state !== "never_contacted"
-      ? { thread: settings.thread }
+      ? { thread: { ...settings.thread } }
       : {}),
   };
 
   // generate-email runs (or reuses) the per-lead website research brief
   // internally, so drafts are grounded in real findings. A throttled call is
   // retried inside the provider and, if it is still throttled, by the worker
-  // after a backoff. A second full generation here was another burst on top
-  // of the one that was already refused.
-  const r = await deps.invokeFn("generate-email", payload);
+  // after a backoff. A second full generation here is only for a draft that
+  // failed its own audit, and it happens once.
+  const ask = (repairNote?: string) => deps.invokeFn("generate-email", repairNote
+    ? {
+        ...payload,
+        writingInstructions: `${payload.writingInstructions}\n\n${repairNote}`.trim(),
+      }
+    : payload);
+  let r = await ask();
+  const first = draftAttemptFailed(r);
+  if (first === "retry" || first === "review") {
+    r = await ask(
+      "The previous attempt was not usable: it was cut off, echoed instructions, or failed the quality check. Write one complete email for this lead only. Do not return JSON, an outline, or the instructions themselves.",
+    );
+  }
 
   if (!r?.email && r?.error_code === "research_too_thin") {
     return {
@@ -600,6 +696,12 @@ export async function draftForLead(
   }
 
   const raw: string = typeof r?.email === "string" ? r.email : "";
+  const verdict = draftAttemptFailed(r);
+  // A cut-off JSON blob, a prompt echo, or a second failure of the same kind
+  // is not a draft. Saving it is how a batch of fifty came back as gibberish
+  // marked finished.
+  const usable = Boolean(raw) && !isGarbageEmail(raw) && verdict !== "retry" && verdict !== "stop";
+  const needsReview = usable && verdict === "review";
   const split = splitSubject(raw);
   /*
    * Where the subject comes from, in order.
@@ -614,14 +716,14 @@ export async function draftForLead(
     || fallbackSubject(lead.company_name, avoidSubjects);
 
   let draftId: string | null = null;
-  if (raw) {
+  if (usable) {
     draftId = await saveDraft(deps.admin, {
       userId: deps.userId,
       leadId: lead.id,
       subject,
       body: split.body,
       tone: settings.tone,
-      triggerContext: settings.triggerContext,
+      triggerContext: reviewTrigger(settings.triggerContext, needsReview),
     });
   }
 
@@ -631,17 +733,17 @@ export async function draftForLead(
     company: (lead.company_name as string) ?? null,
     contact: (lead.contact_name as string) ?? null,
     contact_email: (lead.contact_email as string) ?? null,
-    subject: raw ? subject : null,
-    body: raw ? split.body : null,
-    email: r?.email ?? null,
+    subject: usable ? subject : null,
+    body: usable ? split.body : null,
+    email: usable ? raw : null,
     research: r?.research ?? null,
     skills_used: Array.isArray(r?.skills_used) ? r.skills_used : [],
     style_warnings: Array.isArray(r?.style_warnings) ? r.style_warnings : [],
     name_warnings: Array.isArray(r?.name_warnings) ? r.name_warnings : [],
     name_repairs: Array.isArray(r?.name_repairs) ? r.name_repairs : [],
-    quality_status: r?.quality_status ?? null,
-    quality_weak: r?.quality_weak === true,
+    quality_status: needsReview ? "needs_review" : (usable ? (r?.quality_status ?? "clear") : null),
+    quality_weak: needsReview || r?.quality_weak === true,
     rubric_availability: r?.rubric_availability ?? null,
-    error: r?.email ? undefined : (r?.error ?? "Draft failed"),
+    error: usable ? undefined : (r?.error ?? "The draft was unusable after a retry, so it was not saved."),
   };
 }

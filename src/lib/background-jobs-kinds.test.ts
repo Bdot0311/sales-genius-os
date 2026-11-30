@@ -57,7 +57,10 @@ describe("the worker runs each kind", () => {
     // The agent config, sender profile, mailbox and subject history are
     // drafting's; running them for an enrich is wasted queries.
     const kindBranch = W.indexOf("const leadFunction = LEAD_FUNCTION[String(job.kind)];");
-    const draftSetup = W.indexOf('.from("agent_configs")');
+    // The profile, offer, voice and mailbox load moved into the shared
+    // workspace helper. It is still drafting's setup, and it still runs
+    // after enrich, score and research have returned.
+    const draftSetup = W.indexOf("loadDraftWorkspace(admin");
     expect(kindBranch).toBeGreaterThan(-1);
     expect(kindBranch).toBeLessThan(draftSetup);
   });
