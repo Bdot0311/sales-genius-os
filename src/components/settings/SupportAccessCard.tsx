@@ -148,6 +148,9 @@ export const SupportAccessCard = () => {
           </div>
         ) : isActive && grant ? (
           <>
+            <p className="text-sm text-foreground">
+              Access granted. The team can work in this account until the date below, and you can revoke it here any time.
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="bg-green-500/15 text-green-400 border-green-500/30" variant="outline">
                 <ShieldCheck className="h-3.5 w-3.5 mr-1" />

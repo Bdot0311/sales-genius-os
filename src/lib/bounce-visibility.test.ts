@@ -20,6 +20,12 @@ describe("bounce ownership and current address", () => {
     expect(leadHasBounce({ id: "lead-1", contact_email: "fixed@example.com" }, sends)).toBe(false);
     expect(leadHasBounce({ id: "lead-2", contact_email: "old@example.com" }, sends)).toBe(false);
   });
+  it("a lead with no email still renders, and a blank bounce address does not match", () => {
+    expect(leadHasBounce({ id: "lead-1", contact_email: null }, [])).toBe(false);
+    expect(leadHasBounce({ id: "lead-1", contact_email: undefined }, [{ lead_id: "lead-1", to_email: "a@example.com" }])).toBe(false);
+    expect(leadHasBounce({ id: "lead-1", contact_email: "a@example.com" }, [{ lead_id: "lead-1", to_email: null }])).toBe(false);
+    expect(leadHasBounce({ id: "lead-1", contact_email: "  " }, [{ lead_id: "lead-1", to_email: "  " }])).toBe(false);
+  });
   it("the leased scheduled sweep runs both readers independently", () => {
     const source = readFileSync("supabase/functions/sync-inboxes/index.ts", "utf8");
     expect(source).toContain('Promise.allSettled(["inbox-sync", "sync-bounces"]');
