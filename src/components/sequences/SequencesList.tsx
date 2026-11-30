@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSequences } from "@/hooks/use-sequences";
 import { useSequenceUsage } from "@/hooks/use-email-usage";
+import { useToast } from "@/hooks/use-toast";
+import { activeSequenceLimitCopy } from "@/lib/active-sequence-limit";
 
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { cheapestPlanRaising } from "@/lib/plan-features";
@@ -155,6 +157,7 @@ export function SequencesList() {
   const { sequences, isLoading, createSequence, updateSequence, deleteSequence } = useSequences();
   const { data: sequenceUsage } = useSequenceUsage();
 
+  const { toast } = useToast();
   const { features, getLimit, isAdmin, currentPlan } = usePlanFeatures();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createMode, setCreateMode] = useState<"choose" | "scratch" | "template">("choose");
@@ -204,6 +207,11 @@ export function SequencesList() {
     const newStatus = sequence.status === 'active' ? 'paused' : 'active';
     
     if (newStatus === 'active' && !canCreateMore) {
+      toast({
+        title: "Active sequence limit reached",
+        description: activeSequenceLimitCopy(maxSequences),
+        variant: "destructive",
+      });
       return;
     }
     

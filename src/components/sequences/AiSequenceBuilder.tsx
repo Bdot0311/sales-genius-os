@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
+import { activeSequenceLimitCopy, activeSequenceLimitFromError } from "@/lib/active-sequence-limit";
 import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches } from "@/lib/sequence-from-touches";
 
 interface Touch {
@@ -205,7 +206,7 @@ export const AiSequenceBuilder = () => {
           toast({
             title: "Active sequence limit reached",
             description: remaining === 0
-              ? `Your plan allows ${maxActive} active sequence${maxActive === 1 ? "" : "s"}. Pause one or upgrade to add more.`
+              ? activeSequenceLimitCopy(maxActive)
               : `Your plan has room for ${remaining} more active sequence${remaining === 1 ? "" : "s"}. Select ${remaining} prospect${remaining === 1 ? "" : "s"} or fewer, or upgrade.`,
             variant: "destructive",
           });
@@ -231,7 +232,14 @@ export const AiSequenceBuilder = () => {
           status: "active",
         })))
         .select("id");
-      if (seqError || !created?.length) throw new Error(seqError?.message || "Could not save the sequences");
+      if (seqError || !created?.length) {
+        const limit = activeSequenceLimitFromError(seqError);
+        if (limit) {
+          toast({ title: "Active sequence limit reached", description: limit, variant: "destructive" });
+          return;
+        }
+        throw new Error(seqError?.message || "Could not save the sequences");
+      }
 
       /*
        * Remember which brief these were written from, so the send can apply
@@ -293,9 +301,10 @@ export const AiSequenceBuilder = () => {
       });
       navigate(count === 1 ? `/dashboard/sequences/${sequenceIds[0]}` : "/dashboard/sequences");
     } catch (e: any) {
+      const limit = activeSequenceLimitFromError(e);
       toast({
-        title: "Could not enrol",
-        description: e?.message || "Try again",
+        title: limit ? "Active sequence limit reached" : "Could not enrol",
+        description: limit || e?.message || "Try again",
         variant: "destructive",
       });
     } finally {
