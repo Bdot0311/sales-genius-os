@@ -60,11 +60,13 @@ describe("a queued draft is the same email as an inline one", () => {
   it("the worker resolves the sender's mailbox", () => {
     // It passed senderEmail: "" — and with no name and no address the model is
     // told the sender is called "Sender", which is where "[Sender Name]" in a
-    // finished draft came from.
+    // finished draft came from. The lookup now lives in the shared workspace
+    // loader, which is what every bulk path calls.
     expect(WORK).not.toContain('senderEmail: "",');
-    expect(WORK).toContain("senderEmail,");
-    expect(WORK).toContain('.from("sending_accounts")');
-    expect(WORK).toContain("(a) => a.integration_id && a.email");
+    expect(WORK).toContain("loadDraftWorkspace");
+    const ctx = readFileSync("supabase/functions/_shared/draft-context.ts", "utf8");
+    expect(ctx).toContain('.from("sending_accounts")');
+    expect(ctx).toContain("row.integration_id && row.email");
   });
 
   it("both paths go through the one shared draft helper", () => {

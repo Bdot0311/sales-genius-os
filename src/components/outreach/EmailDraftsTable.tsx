@@ -241,6 +241,9 @@ export const EmailDraftsTable = ({ onLoadDraft, onChanged }: EmailDraftsTablePro
                   <span className="truncate max-w-[250px] block text-muted-foreground">
                     {draft.subject || 'No subject'}
                   </span>
+                  {draft.trigger_context?.startsWith("Needs review") && (
+                    <span className="text-xs text-destructive">Needs review</span>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {formatDistanceToNow(new Date(draft.updated_at), { addSuffix: true })}

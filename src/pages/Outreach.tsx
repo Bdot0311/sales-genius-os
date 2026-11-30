@@ -1218,6 +1218,14 @@ const Outreach = () => {
           lead_ids: selectedLeadIds,
           goal: template?.goal || "introduction",
           request_text: `Outreach Studio — ${selectedLeadIds.length} leads`,
+          // The one-lead path sends these on the generate-email call. The queue
+          // used to keep only the goal, so a batch was written without the
+          // offer, template, tone or opener the composer was showing.
+          templateValue: template?.value || "",
+          tone: emailTone,
+          openerWord: openerWord === "auto" ? "" : openerWord,
+          use4SentenceFramework,
+          businessDescription,
         },
       });
       if (error) throw error;

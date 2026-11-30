@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { corsHeaders, resolveCaller } from "../_shared/internal-auth.ts";
+import { packDraftRequest } from "../_shared/draft-context.ts";
 
 /**
  * Drafting for many leads from Outreach Studio.
@@ -132,7 +133,14 @@ Deno.serve(async (req) => {
       .insert({
         user_id: userId,
         kind: "draft",
-        request_text: String(body.request_text ?? "Outreach Studio batch").slice(0, 500),
+        request_text: packDraftRequest(String(body.request_text ?? "Outreach Studio batch"), {
+          templateValue: body.templateValue,
+          openerWord: body.openerWord,
+          use4SentenceFramework: body.use4SentenceFramework === true,
+          tone: body.tone,
+          businessDescription: body.businessDescription,
+          batchInstruction: body.batchInstruction ?? body.request_text,
+        }),
         autonomy,
         goal,
         feedback,

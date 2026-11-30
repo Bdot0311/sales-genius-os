@@ -68,6 +68,18 @@ export function playbookEnforcementRules(): string {
   return PLAYBOOK_SYSTEM_RULES;
 }
 
+/**
+ * The constraints, without the 4-touch JSON output contract.
+ *
+ * That contract tells a model to emit four emails in one response. It belongs
+ * on the sequence writer. On a one-email call it is how a batch comes back as
+ * truncated JSON, which then gets stored as the body.
+ */
+export function playbookConstraints(): string {
+  const cut = PLAYBOOK_SYSTEM_RULES.indexOf("\nOUTPUT:");
+  return (cut === -1 ? PLAYBOOK_SYSTEM_RULES : PLAYBOOK_SYSTEM_RULES.slice(0, cut)).trim();
+}
+
 export type Touch = { day: number; purpose: string; subject: string; body: string };
 
 export function parseTouches(raw: string): Touch[] {
