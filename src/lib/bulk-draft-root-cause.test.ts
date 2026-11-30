@@ -147,8 +147,11 @@ describe("rate limits were retried immediately, and only on the gateway that pro
       retry: true,
       delaySeconds: 30,
     });
-    expect(agentJobRetry("The reply rubric did not return a score, so this draft was not saved.", 2, () => 0.5).retry).toBe(true);
-    expect(agentJobRetry("AI is rate limited right now.", 3, () => 0.5)).toEqual({ retry: false, delaySeconds: 0 });
+    expect(agentJobRetry("The reply rubric did not return a score, so this draft was not saved.", 1, () => 0.5).retry).toBe(true);
+    expect(agentJobRetry("The reply rubric did not return a score, so this draft was not saved.", 2, () => 0.5).retry).toBe(false);
+    expect(agentJobRetry("AI is rate limited right now.", 3, () => 0.5).retry).toBe(true);
+    expect(agentJobRetry("AI is rate limited right now.", 6, () => 0.5)).toEqual({ retry: false, delaySeconds: 0 });
+    expect(agentJobRetry("AI is rate limited right now.", 1, () => 0.5, 90).delaySeconds).toBe(90);
     expect(agentJobRetry("The research supported only a copied line from their site.", 1, () => 0.5).retry).toBe(false);
   });
 

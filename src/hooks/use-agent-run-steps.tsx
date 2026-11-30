@@ -94,6 +94,12 @@ export const TOOL_LABELS: Record<string, string> = {
   list_scheduled_emails: "Checking what is queued",
   cancel_scheduled_email: "Cancelling the scheduled send",
   list_recent_replies: "Reading recent replies",
+  list_sent_emails: "Reading mail you've already sent",
+  get_email_thread: "Reading the email thread",
+  verify_email: "Checking an email address",
+  start_bulk_run: "Setting up a bulk run",
+  list_bulk_runs: "Checking bulk runs",
+  control_bulk_run: "Updating a bulk run",
   list_sequences: "Looking up your sequences",
   enroll_lead_in_sequence: "Enrolling the lead",
   update_lead: "Updating the lead",
@@ -103,5 +109,5 @@ export const TOOL_LABELS: Record<string, string> = {
   run_full_agent: "Running the full cycle",
 };
 
-export const labelForTool = (toolName: string) =>
-  TOOL_LABELS[toolName] ?? toolName.replace(/_/g, " ");
+export const labelForTool = (toolName: string, opts?: { admin?: boolean }) =>
+  TOOL_LABELS[toolName] ?? (opts?.admin ? toolName.replace(/_/g, " ") : "Working");

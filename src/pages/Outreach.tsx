@@ -46,6 +46,7 @@ import { applyEmailQualityFix } from "@/lib/email-quality-fixes";
 import { bodyViolations, evaluateStoredSnapshots, repairToApprovedFacts } from "../../supabase/functions/_shared/evidence-contract";
 import { repairShouting, shoutingTokens } from "../../supabase/functions/_shared/email-deliverability";
 import { LeadResearchPanel, type LeadResearch } from "@/components/outreach/LeadResearchPanel";
+import { useAdmin } from "@/hooks/use-admin";
 import { SequencesList, MessageBlocksList } from "@/components/sequences";
 import { AiSequenceBuilder } from "@/components/sequences/AiSequenceBuilder";
 import { generateComplianceFooter, validateSenderDomain, checkSendTimeCompliance, parseSpintax } from "@/lib/compliance";
@@ -333,6 +334,8 @@ function applyPersonalizationFixLocally(email: string, lead?: any) {
 
 const Outreach = () => {
   const { toast } = useToast();
+  const { isAdmin, loading: adminLoading } = useAdmin();
+  const showResearchInternals = isAdmin && !adminLoading;
   const location = useLocation();
   const [activeTab, setActiveTab] = useState(() => {
     const tab = new URLSearchParams(location.search).get("tab");
@@ -2787,6 +2790,7 @@ For logos, use HTML:
                       <LeadResearchPanel
                         className="mt-2"
                         research={leadResearch}
+                        showInternals={showResearchInternals}
                         loading={researchLoading}
                         refreshing={researchRefreshing}
                         onRefresh={() => runLeadResearch(true)}

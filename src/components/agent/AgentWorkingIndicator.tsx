@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Bot, Check, Loader2, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { labelForTool, type AgentRunStep } from "@/hooks/use-agent-run-steps";
+import { useAdmin } from "@/hooks/use-admin";
+import { customerFacingDetail } from "../../../supabase/functions/_shared/customer-facing";
 
 /**
  * A heading and a footer note per kind of request. The first matching rule
@@ -91,6 +93,8 @@ export const AgentWorkingIndicator = ({
   pass = 0,
   steps = [],
 }: AgentWorkingIndicatorProps) => {
+  const { isAdmin, loading: adminLoading } = useAdmin();
+  const admin = isAdmin && !adminLoading;
   const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
@@ -165,11 +169,11 @@ export const AgentWorkingIndicator = ({
                       )}
                       <span className="min-w-0">
                         <span className={failed ? "text-destructive" : "text-foreground"}>
-                          {labelForTool(step.toolName)}
+                          {labelForTool(step.toolName, { admin })}
                         </span>
-                        {step.detail && (
+                        {customerFacingDetail(step.detail, admin) && (
                           <span className="block truncate text-muted-foreground/70">
-                            {step.detail}
+                            {customerFacingDetail(step.detail, admin)}
                           </span>
                         )}
                       </span>

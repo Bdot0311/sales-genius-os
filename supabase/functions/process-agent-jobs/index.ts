@@ -33,7 +33,8 @@ import {
   leadsWithDrafts,
   sentSubjectsFor,
 } from "../_shared/draft-one.ts";
-import { agentJobRetry } from "../_shared/bulk-run-logic.ts";
+import { agentJobRetry, draftsToStart } from "../_shared/bulk-run-logic.ts";
+import { draftUsageKey, isReachingOutFallback, LOW_RESEARCH_REVIEW_REASON, providerNotConfigured } from "../_shared/research-personalization.ts";
 import { runMissionItem } from "../_shared/agent-mission-runner.ts";
 import { notifyMissionDigest } from "../_shared/notify-events.ts";
 import { sendAppEmail } from "../_shared/transactional-email-templates/send-app-email.ts";
@@ -261,10 +262,21 @@ serve(async (req) => {
       body: JSON.stringify(body ?? {}),
     });
     const text = await res.text();
+    const retryAfter = Number(res.headers.get("retry-after"));
     try {
-      return JSON.parse(text);
+      const parsed = JSON.parse(text);
+      return {
+        ...parsed,
+        http_status: res.status,
+        retry_after: parsed?.retry_after ?? (Number.isFinite(retryAfter) ? retryAfter : null),
+      };
     } catch {
-      return { error: text.slice(0, 300) || `${name} returned ${res.status}` };
+      return {
+        error: text.slice(0, 300) || `${name} returned ${res.status}`,
+        http_status: res.status,
+        error_code: res.status === 429 ? "rate_limit" : undefined,
+        retry_after: Number.isFinite(retryAfter) ? retryAfter : null,
+      };
     }
   };
 
@@ -358,11 +370,39 @@ serve(async (req) => {
       }
     };
 
-    const settleFailure = async (item: Record<string, any>, message: unknown): Promise<void> => {
+    const releaseDraftCharge = async (item: Record<string, any>) => {
+      const job = jobs.get(String(item.job_id));
+      const userId = String(job?.user_id ?? "");
+      const leadId = String(item.lead_id ?? "");
+      if (!userId || !leadId) return;
+      const { error } = await admin.rpc("release_ai_usage", {
+        p_user_id: userId,
+        p_idempotency_key: draftUsageKey(userId, leadId),
+      });
+      if (error) console.warn("[process-agent-jobs] usage release failed:", error.message);
+    };
+
+    let throttled = false;
+
+    const settleFailure = async (item: Record<string, any>, message: unknown, retryAfterSeconds?: number | null): Promise<void> => {
       const text = String(message ?? "Draft failed").slice(0, 400);
-      const plan = agentJobRetry(text, Number(item.attempts ?? 0));
+      if (providerNotConfigured(text) || text === LOW_RESEARCH_REVIEW_REASON) {
+        console.error(`[process-agent-jobs] needs review ${item.lead_id}: ${text}`);
+        await admin.from("agent_job_items")
+          .update({
+            status: "skipped",
+            error: LOW_RESEARCH_REVIEW_REASON,
+            finished_at: new Date().toISOString(),
+          })
+          .eq("id", item.id);
+        return;
+      }
+      const header = Number(retryAfterSeconds);
+      const plan = agentJobRetry(text, Number(item.attempts ?? 0), Math.random, Number.isFinite(header) ? header : null);
       if (plan.retry) {
+        throttled = /rate.?limit|429|throttl/i.test(text);
         console.warn(`[process-agent-jobs] transient, retry in ${plan.delaySeconds}s: ${text}`);
+        await releaseDraftCharge(item);
         await park(String(item.id), {
           status: "pending",
           claimed_at: null,
@@ -692,6 +732,19 @@ serve(async (req) => {
          * and nothing is wrong except the date. Same bucket as "already
          * drafted", which is the other way an item finishes without writing.
          */
+        if (result.needs_review) {
+          console.error(`[process-agent-jobs] needs review ${item.lead_id}: ${result.review_reason ?? result.error ?? ""}`);
+          await admin.from("agent_job_items")
+            .update({
+              status: "skipped",
+              error: result.review_reason || LOW_RESEARCH_REVIEW_REASON,
+              finished_at: new Date().toISOString(),
+            })
+            .eq("id", item.id);
+          skipped++;
+          return;
+        }
+
         if (result.skipped) {
           await admin.from("agent_job_items")
             .update({
@@ -705,10 +758,20 @@ serve(async (req) => {
         }
 
         if (result.draft_id) {
-          // Autonomous jobs hand the draft to the outbox. Approval jobs stop
-          // here, and the draft is the deliverable.
+          // Autonomous jobs hand a clear draft to the outbox. Approval jobs
+          // stop here. A generic subject or a needs-review draft is saved and
+          // never scheduled.
+          const maySchedule = result.quality_status === "clear"
+            && !result.needs_review
+            && !isReachingOutFallback(result.subject);
           const outbox = job.autonomy === "autonomous"
-            ? await scheduleDraft(admin, job, leadForDraft as Record<string, unknown>, result, outboxSlots)
+            ? await scheduleDraft(
+              admin,
+              job,
+              leadForDraft as Record<string, unknown>,
+              maySchedule ? result : { ...result, subject: null, body: null },
+              outboxSlots,
+            )
             : null;
 
           await admin.from("agent_job_items")
@@ -724,7 +787,7 @@ serve(async (req) => {
             .eq("id", item.id);
           processed++;
         } else {
-          await settleFailure(item, result.error ?? "Draft failed");
+          await settleFailure(item, result.error ?? "Draft failed", result.retry_after);
         }
       } catch (e) {
         console.error("[process-agent-jobs] item failed:", e instanceof Error ? e.message : e);
@@ -737,7 +800,7 @@ serve(async (req) => {
      * and a draft that starts while its own research row is still in the queue
      * is the race researchStillOpen puts back.
      */
-    const queue = [...items].sort((a, b) => {
+    const ranked = [...items].sort((a, b) => {
       const rank = (row: Record<string, any>) => {
         const kind = String(jobs.get(String(row.job_id))?.kind ?? "");
         if (kind === "research") return 0;
@@ -746,8 +809,20 @@ serve(async (req) => {
       };
       return rank(a) - rank(b);
     });
+    const draftRows = ranked.filter((row) => String(jobs.get(String(row.job_id))?.kind ?? "") === "draft");
+    const otherRows = ranked.filter((row) => String(jobs.get(String(row.job_id))?.kind ?? "") !== "draft");
+    const { start, defer } = draftsToStart(draftRows);
+    const queue = [...otherRows, ...start];
+    if (defer.length) {
+      const extraIds = defer.map((row) => String(row.id));
+      const { error: releaseError } = await admin.rpc("release_agent_job_items", { p_ids: extraIds });
+      if (releaseError) {
+        await admin.from("agent_job_items").update({ status: "pending", claimed_at: null }).in("id", extraIds);
+      }
+    }
     const drain = async (): Promise<void> => {
       for (;;) {
+        if (throttled) return;
         const item = queue.shift();
         if (!item) return;
         // Checked per item rather than per pass: once the budget is gone the
@@ -762,6 +837,9 @@ serve(async (req) => {
     await Promise.all(
       Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => drain()),
     );
+    if (queue.length) {
+      for (const row of queue) deferred.push(String(row.id));
+    }
 
     /*
      * A row nobody touched gets its attempt back.
@@ -783,6 +861,11 @@ serve(async (req) => {
         await admin.from("agent_job_items")
           .update({ status: "pending", claimed_at: null })
           .in("id", deferred);
+      }
+      if (throttled) {
+        await admin.from("agent_job_items").update({
+          not_before: new Date(Date.now() + 30_000).toISOString(),
+        }).in("id", deferred);
       }
     }
 

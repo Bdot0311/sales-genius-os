@@ -1,7 +1,12 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { useBackgroundWork } from "@/hooks/use-background-work";
 import { describeFailures } from "@/lib/draft-failures";
+import { useAdmin } from "@/hooks/use-admin";
+import { backgroundBarMessage } from "../../../supabase/functions/_shared/customer-facing";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 /**
  * What is still running, wherever you have navigated to.
@@ -13,9 +18,14 @@ import { describeFailures } from "@/lib/draft-failures";
  *
  * It renders nothing when nothing is open — a permanent status strip that
  * reads "idle" trains people to stop looking at it.
+ *
+ * Customers see the count and, when something is really stuck, how many
+ * couldn't be drafted. The provider reasons stay with admins.
  */
 export const BackgroundWorkBar = () => {
-  const { jobs, summary, failures, failedCount } = useBackgroundWork();
+  const { jobs, summary, failures, failedCount, pausing, refresh } = useBackgroundWork();
+  const { isAdmin, loading: adminLoading } = useAdmin();
+  const [retrying, setRetrying] = useState(false);
   if (!summary || jobs.length === 0) return null;
 
   /*
@@ -30,7 +40,28 @@ export const BackgroundWorkBar = () => {
   const failed = failures.length > 0
     ? failedCount
     : jobs.reduce((n, j) => n + (j.failed ?? 0), 0);
-  const why = describeFailures(failures);
+  const admin = isAdmin && !adminLoading;
+  const copy = backgroundBarMessage({
+    summary,
+    pausing,
+    failed,
+    admin,
+    failureDetail: describeFailures(failures),
+  });
+
+  const retry = async () => {
+    setRetrying(true);
+    const { error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ error: { message: string } | null }>)(
+      "retry_failed_agent_drafts",
+    );
+    setRetrying(false);
+    if (error) {
+      toast.error("Couldn't retry those drafts. Try again from the agent.");
+      return;
+    }
+    toast.success("Retrying the drafts that didn't go through.");
+    await refresh();
+  };
 
   return (
     <div
@@ -39,22 +70,21 @@ export const BackgroundWorkBar = () => {
       className="border-b border-border/60 bg-muted/30 px-4 sm:px-6 lg:px-8 py-2 text-sm flex items-center gap-2 flex-wrap"
     >
       <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground shrink-0" aria-hidden />
-      {/* Named, never a bare count. Three screens from where it started,
-          "still working" without saying on what is worse than silence. */}
       <span className="text-muted-foreground">Still working — {summary}.</span>
-      {failed > 0 && (
-        /*
-         * The count said "3 failed" and nothing else, which is the same
-         * report that made a batch of twelve unexplainable for hours. Most of
-         * these are refusals rather than crashes -- generate-email declines to
-         * save a draft that invents a figure or dates something the research
-         * cannot support -- and the reason decides what to do about it: a thin
-         * research brief is fixed by enriching the lead, a rate limit by
-         * waiting. The reason was on the row the whole time.
-         */
-        <span className="text-destructive">
-          {failed} failed{why ? <span className="text-destructive/80"> — {why}</span> : null}.
+      {copy.note && (
+        <span className={copy.retry ? "text-destructive" : "text-muted-foreground"}>
+          {copy.note}.
         </span>
+      )}
+      {copy.retry && (
+        <button
+          type="button"
+          className="underline underline-offset-2 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          onClick={() => void retry()}
+          disabled={retrying}
+        >
+          Retry
+        </button>
       )}
       <Link
         to="/dashboard/agent/chat"

@@ -73,6 +73,7 @@ export const useBackgroundWork = () => {
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [failures, setFailures] = useState<FailureSummary[]>([]);
   const [failedCount, setFailedCount] = useState(0);
+  const [pausing, setPausing] = useState(false);
 
   const load = useCallback(async () => {
     const { data: auth } = await supabase.auth.getUser();
@@ -80,6 +81,7 @@ export const useBackgroundWork = () => {
       setJobs([]);
       setFailures([]);
       setFailedCount(0);
+      setPausing(false);
       return;
     }
     const { data } = await supabase
@@ -105,6 +107,21 @@ export const useBackgroundWork = () => {
      * cost with no reader.
      */
     const withFailures = rows.filter((j) => (j.failed ?? 0) > 0).map((j) => j.id);
+    const jobIds = rows.map((j) => j.id);
+    if (jobIds.length === 0) {
+      setFailures([]);
+      setFailedCount(0);
+      setPausing(false);
+      return;
+    }
+    const { count: pausingCount } = await supabase
+      .from("agent_job_items" as any)
+      .select("id", { count: "exact", head: true })
+      .in("job_id", jobIds)
+      .eq("status", "pending")
+      .gt("not_before", new Date().toISOString());
+    setPausing((pausingCount ?? 0) > 0);
+
     if (withFailures.length === 0) {
       setFailures([]);
       setFailedCount(0);
@@ -162,5 +179,5 @@ export const useBackgroundWork = () => {
     };
   }, [load]);
 
-  return { jobs, summary: describeWork(jobs), failures, failedCount, refresh: load };
+  return { jobs, summary: describeWork(jobs), failures, failedCount, pausing, refresh: load };
 };

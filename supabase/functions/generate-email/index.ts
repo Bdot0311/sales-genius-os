@@ -15,6 +15,8 @@ import { stripInstructionLines, unsupportedClaims } from "../_shared/evidence.ts
 import { POLICY_VERSION, evaluateStoredSnapshots, subjectAllowed, subjectGrounded, type ApprovedFact } from "../_shared/evidence-contract.ts";
 import { fallbackSubjectFrom, repairDraftVoice, thinLeadDraft, usableFallbackFact, usableSubject, voiceSafeObservation } from "../_shared/first-touch-fallback.ts";
 import { holdReason, researchStep, type RetrievalReceipt } from "../_shared/research-orchestration.ts";
+import { draftUsageKey, mayPayForResearchRetry, LOW_RESEARCH_REVIEW_REASON } from "../_shared/research-personalization.ts";
+import { researchForViewer } from "../_shared/customer-facing.ts";
 import { reviseUntilClear } from "../_shared/quality-gate.ts";
 import { sequenceContextPrompt, type PayoffEntry } from "../_shared/sequence-context.ts";
 // The writing rules live in one module so the three copies that used to exist
@@ -1089,6 +1091,7 @@ STRICT RULES:
     let evidenceId = "";
     let researchSources: string[] = [];
     let researchedAt: string | null = null;
+    let fetchedResearchThisRequest = false;
     let websiteResearchBlock = '';
     let leadIntent: {
       icp_score: number | null;
@@ -1188,6 +1191,7 @@ STRICT RULES:
           now: new Date().toISOString(),
         });
         if (step === "fetch") {
+          fetchedResearchThisRequest = true;
           const res = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/research-lead`, {
             method: 'POST',
             headers: {
@@ -1265,9 +1269,57 @@ STRICT RULES:
     }
 
     // Research completeness gate: warn always, hard-block when the caller asks.
-    const researchQuality: ResearchQuality = scoreResearchQuality(researchBrief, researchSources);
+    let researchQuality: ResearchQuality = scoreResearchQuality(researchBrief, researchSources);
     if (researchBrief) researchBrief = { ...researchBrief, quality: researchQuality };
+    /*
+     * One more look, and only one, when the stored brief is too thin.
+     *
+     * A fetch that just ran in this request is not run again. A plan with no
+     * credits left is not charged a second scrape. record_ai_usage still
+     * meters the call research-lead actually makes.
+     */
+    if (
+      !isPrecisionEditPre && lead.id && !researchQuality.safe_to_personalize && !fetchedResearchThisRequest
+    ) {
+      const [{ data: sub }, { data: role }] = await Promise.all([
+        serviceClient.from("subscriptions").select("search_credits_remaining, billing_exempt, account_status").eq("user_id", userId).maybeSingle(),
+        serviceClient.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin").maybeSingle(),
+      ]);
+      const allowRetry = mayPayForResearchRetry({
+        creditsRemaining: (sub?.search_credits_remaining as number | null) ?? 0,
+        billingExempt: sub?.billing_exempt === true,
+        isAdmin: role?.role === "admin",
+        accountLocked: sub?.account_status === "locked",
+        alreadyFetchedThisRequest: fetchedResearchThisRequest,
+      });
+      if (allowRetry) {
+        fetchedResearchThisRequest = true;
+        try {
+          const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/research-lead`, {
+            method: "POST",
+            headers: {
+              Authorization: authHeader!,
+              apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ leadId: lead.id, force: true }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          const rj = await res.json().catch(() => ({}));
+          if (rj?.brief) {
+            researchBrief = rj.brief as LeadResearchBrief;
+            researchSources = Array.isArray(rj.sources) ? rj.sources : researchSources;
+            researchedAt = typeof rj.researched_at === "string" ? rj.researched_at : researchedAt;
+            researchQuality = scoreResearchQuality(researchBrief, researchSources);
+            researchBrief = { ...researchBrief, quality: researchQuality };
+          }
+        } catch (err) {
+          console.warn("[generate-email] bounded re-research failed:", err instanceof Error ? err.message : err);
+        }
+      }
+    }
     const blockOnThinResearch = requestData.blockOnThinResearch === true;
+    const isFollowUpGoal = /follow/i.test(String(goal ?? ""));
     /*
      * This used to shunt every lead whose LABEL was "thin" or worse straight
      * to the no-research template -- so anything under 60/100 never reached
@@ -1281,7 +1333,7 @@ STRICT RULES:
      * write about. Everything else goes through the writer under the CAUTION
      * block, and falls back to the template only if grounding fails.
      */
-    if (!isPrecisionEditPre && goal !== "subject_only" && !researchQuality.safe_to_personalize && !blockOnThinResearch && resolvedSenderName) {
+    if (!isPrecisionEditPre && goal !== "subject_only" && !isFollowUpGoal && !researchQuality.safe_to_personalize && !blockOnThinResearch && resolvedSenderName) {
       const thin = thinLeadDraft({
         firstName,
         senderName: resolvedSenderName,
@@ -1297,13 +1349,13 @@ STRICT RULES:
         fact_ids: approvedFacts.map((fact) => fact.id),
         evidence_id: evidenceId,
         policy_version: POLICY_VERSION,
-        research: researchBrief ? {
+        research: researchForViewer(researchBrief ? {
           ...researchBrief,
           sources: researchSources,
           researched_at: researchedAt,
           quality: researchQuality,
           thin_research: true,
-        } : { thin_research: true, quality: researchQuality },
+        } : { thin_research: true, quality: researchQuality }, false),
         research_quality: researchQuality,
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
@@ -1351,20 +1403,20 @@ STRICT RULES:
         fact_ids: approvedFacts.map((fact) => fact.id),
         evidence_id: evidenceId,
         policy_version: POLICY_VERSION,
-        research: researchBrief
+        research: researchForViewer(researchBrief
           ? { ...researchBrief, sources: researchSources, researched_at: researchedAt, quality: researchQuality }
-          : { quality: researchQuality },
+          : { quality: researchQuality }, false),
         research_quality: researchQuality,
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     };
 
     if (!isPrecisionEditPre && blockOnThinResearch && !researchQuality.safe_to_personalize) {
       return new Response(JSON.stringify({
-        error: researchBrief
-          ? `Research on this lead is too thin to personalize safely (${researchQuality.score}/100). Refresh the research or generate anyway without site-specific claims.`
-          : "We have no usable research on this lead yet, so a personalized email would be guesswork. Refresh the research or generate anyway.",
-        error_code: 'research_too_thin',
-        research: researchBrief ? { ...researchBrief, sources: researchSources, researched_at: researchedAt, quality: researchQuality } : null,
+        error: LOW_RESEARCH_REVIEW_REASON,
+        error_code: "research_too_thin",
+        quality_status: "needs_review",
+        review_reason: LOW_RESEARCH_REVIEW_REASON,
+        research: researchForViewer(researchBrief ? { ...researchBrief, sources: researchSources, researched_at: researchedAt, quality: researchQuality } : null, false),
         research_quality: researchQuality,
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
@@ -1743,6 +1795,10 @@ conversation that is already going, not as someone chasing silence.`}`;
         ],
         temperature,
       }),
+    }, {
+      fn: "generate-email",
+      userId,
+      idempotencyKey: lead?.id ? draftUsageKey(userId, String(lead.id)) : undefined,
     });
 
     if (!response.ok) {
@@ -1750,8 +1806,18 @@ conversation that is already going, not as someone chasing silence.`}`;
       console.error("AI gateway error:", response.status, errorText);
       // Surface actionable gateway failures instead of a generic 500.
       if (response.status === 429) {
-        return new Response(JSON.stringify({ error: 'AI is rate limited right now. Wait a moment and try again.' }), {
-          status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        const retryAfter = response.headers.get("retry-after");
+        return new Response(JSON.stringify({
+          error: 'AI is rate limited right now. Wait a moment and try again.',
+          error_code: 'rate_limit',
+          retry_after: retryAfter,
+        }), {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json',
+            ...(retryAfter ? { "Retry-After": retryAfter } : {}),
+          },
         });
       }
       if (isAiCreditError(response.status, errorText)) {
@@ -2803,7 +2869,7 @@ conversation that is already going, not as someone chasing silence.`}`;
       policy_version: POLICY_VERSION,
       // Warnings that survived the rewrite. The studio paints those rows red
       // and will not send until they are gone. This is not a pass.
-      quality_status: checkerFailures.length ? "needs_review" : "clear",
+      quality_status: usedThinResearch || checkerFailures.length ? "needs_review" : "clear",
       quality_findings: checkerFailures.map((f) => ({ rule: f.rule, evidence: f.evidence, fix: f.fix })),
       // Filler the retry could not shift is reported as weakness rather than
       // hidden: the caller decides whether to show it, but it never ships

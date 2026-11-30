@@ -25,6 +25,7 @@ import {
   researchStepCopy,
   sweepCopy,
 } from "../_shared/agent-step-present.ts";
+import { customerFacingDetail, customerResearchReason, researchForViewer } from "../_shared/customer-facing.ts";
 import { askedForWholeList, continuesListedBatch, explicitResearchCount, nextResearchSlice, researchContinueLine } from "../_shared/research-batch.ts";
 import {
   askedWork,
@@ -1669,6 +1670,7 @@ serve(async (req) => {
       queued: Number(carriedDraft.queued) || 0,
       skippedAlreadyDrafted: Number(carriedDraft.skippedAlreadyDrafted) || 0,
       failed: Number(carriedDraft.failed) || 0,
+      needsReview: Number(carriedDraft.needsReview) || 0,
     };
     const carriedResearch = payload.researchTally && typeof payload.researchTally === "object"
       ? payload.researchTally as Record<string, unknown>
@@ -1964,7 +1966,7 @@ serve(async (req) => {
       if (queued > 0) {
         toolEvents.push({
           name: toolName,
-          label: "Queued the rest",
+          label: "Finishing the rest in the background",
           status: "ok",
           detail: `${queued} more ran past this turn's budget and were queued — they finish in the background.`,
         });
@@ -2973,7 +2975,9 @@ serve(async (req) => {
               name,
               label: "Only their own website was read",
               status: "error",
-              detail: String(externalOff.external_research.note),
+              detail: showsInternals
+              ? String(externalOff.external_research.note)
+              : "Outside sources weren't available, so this only uses the company's own site.",
             });
           }
           const handover = await queueSkipped("research", skipped, name, force ? { force: true } : null);
@@ -2981,7 +2985,9 @@ serve(async (req) => {
             ok: okCount,
             total: ids.length,
             thin: thinCount,
-            reason: typeof firstResearchError === "string" ? firstResearchError : null,
+            reason: typeof firstResearchError === "string"
+              ? customerResearchReason(firstResearchError, showsInternals)
+              : null,
           });
           toolEvents.push({
             name,
@@ -3180,7 +3186,7 @@ serve(async (req) => {
           if (queuedCount > 0) {
             toolEvents.push({
               name,
-              label: "Queued the rest",
+              label: "Finishing the rest in the background",
               status: "ok",
               detail: `${queuedCount} more lead(s) queued — they draft in the background and appear as they finish.`,
             });
@@ -3281,17 +3287,16 @@ serve(async (req) => {
           const { results: drafts, skipped } = await mapLimit(ids, DRAFT_CONCURRENCY, genOne);
 
 
-          const okCount = drafts.filter((d) => d.email).length;
+          const needsReviewDrafts = drafts.filter((d: any) => d.needs_review);
+          const okCount = drafts.filter((d) => d.draft_id).length;
           const researchedCount = drafts.filter((d: any) => d.research?.observations?.length).length;
-          const thinResearchCount = drafts.filter(
-            (d: any) => d.email && d.research?.quality?.safe_to_personalize === false,
-          ).length;
+          const thinResearchCount = needsReviewDrafts.length;
           if (thinResearchCount > 0) {
             toolEvents.push({
               name,
-              label: "Thin research warning",
+              label: "Needs more research",
               status: "ok",
-              detail: `${thinResearchCount} draft(s) had too little site research to personalize safely — review before sending, or ask me to re-research those leads.`,
+              detail: `${thinResearchCount} need review because there isn't enough research to personalize.`,
             });
           }
           // Copy problems the generator found and shipped anyway.
@@ -3396,16 +3401,16 @@ serve(async (req) => {
            * failure, and the obvious reading of "89 failed" is that the
            * product is broken.
            */
-          const tooSoon = drafts.filter((d: any) => d.skipped);
+          const tooSoon = drafts.filter((d: any) => d.skipped && !d.needs_review);
+          const failedDrafts = drafts.filter((d: any) => !d.draft_id && !d.skipped && !d.needs_review);
           const failureReasons = [
             ...new Set(
-              drafts
-                .filter((d: any) => !d.email && !d.skipped)
-                .map((d: any) => String(d.error ?? "Draft failed").slice(0, 160)),
+              failedDrafts.map((d: any) => String(d.error ?? "Draft failed").slice(0, 160)),
             ),
           ] as string[];
           draftTally.written += okCount;
-          draftTally.failed += drafts.length - okCount - tooSoon.length;
+          draftTally.needsReview += needsReviewDrafts.length;
+          draftTally.failed += failedDrafts.length;
           if (okCount === 0 && ids.length > 0) draftingProducedNothing = true;
           for (const d of drafts) if (d.draft_id) handledLeadIds.add(String(d.lead_id));
           outstandingGoal = goal;
@@ -3418,11 +3423,11 @@ serve(async (req) => {
           if (ids.length > 0) toolEvents.push({
             name,
             label: "Drafted emails",
-            status: okCount === 0 ? "error" : "ok",
+            status: okCount === 0 && needsReviewDrafts.length === 0 ? "error" : "ok",
             detail:
               ids.length === 1 && okCount === 1
                 ? (drafts[0]?.company ?? "lead")
-                : `${okCount}/${ids.length} drafted${skipped.length ? ` (${skipped.length} left — ask me to continue)` : ""}${overflow.length ? `, ${overflow.length} queued` : ""}${
+                : `${okCount} drafted, ${needsReviewDrafts.length} need review because there isn't enough research to personalize, ${failedDrafts.length} failed${skipped.length ? ` (${skipped.length} left — ask me to continue)` : ""}${overflow.length ? `, ${overflow.length} queued` : ""}${
                   okCount === 0 && failureReasons.length
                     ? ` — ${failureReasons.slice(0, 2).join("; ")}`
                     : ""
@@ -3438,7 +3443,7 @@ serve(async (req) => {
                 contact_email: d.contact_email,
                 subject: d.subject as string,
                 body: d.body as string,
-                research: (d as any).research ?? null,
+                research: researchForViewer((d as any).research ?? null, showsInternals),
               })),
           });
           /*
@@ -3448,7 +3453,7 @@ serve(async (req) => {
            * added the eight to a running total it was keeping itself, and
            * announced twenty-eight drafts on a turn that produced none.
            */
-          if (okCount === 0 && ids.length > 0) {
+          if (okCount === 0 && needsReviewDrafts.length === 0 && ids.length > 0) {
             return {
               error: "nothing_was_drafted",
               attempted: ids.length,
@@ -3505,13 +3510,21 @@ serve(async (req) => {
                   },
                 }
               : {}),
-            ...(drafts.length > okCount + tooSoon.length
+            ...(needsReviewDrafts.length
+              ? {
+                  needs_review: {
+                    count: needsReviewDrafts.length,
+                    reason: "Not enough research to personalize",
+                  },
+                }
+              : {}),
+            ...(failedDrafts.length
               ? {
                   failed: {
-                    count: drafts.length - okCount - tooSoon.length,
+                    count: failedDrafts.length,
                     reasons: failureReasons,
                     note:
-                      `${drafts.length - okCount - tooSoon.length} lead(s) got no draft. Say that plainly and say why, ` +
+                      `${failedDrafts.length} lead(s) got no draft. Say that plainly and say why, ` +
                       "using reasons. Nothing retries them: there is no next batch for a failed lead, so " +
                       "never say one will regenerate, be picked up later, or be covered by the queue. If " +
                       "the user wants another attempt they have to ask for it, and most of these reasons " +
@@ -6121,6 +6134,7 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         .eq("user_id", userId);
       let draftFailed = 0;
       let draftPending = 0;
+      let heldForResearch = 0;
       let researchFailed = 0;
       let scoreFailed = 0;
       let jobError: string | null = null;
@@ -6142,7 +6156,9 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
           const failed = item.status === "failed";
           const waiting = item.status === "pending" || item.status === "claimed";
           if (kind === "draft") {
-            if (failed) {
+            if (item.status === "skipped" && /not enough research to personalize/i.test(String(item.error ?? ""))) {
+              heldForResearch += 1;
+            } else if (failed) {
               draftFailed += 1;
               if (!jobError && item.error) jobError = String(item.error).slice(0, 180);
             } else if (waiting) draftPending += 1;
@@ -6170,6 +6186,7 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         folder: draftsNow ?? 0,
         draftFailed,
         draftPending,
+        needsReview: draftTally.needsReview + heldForResearch,
         jobError,
         swept: sweptQueued,
         stillWaiting: sweptBeyondLimit,
@@ -6230,7 +6247,15 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         user_id: userId,
         role: "assistant",
         content: finalText,
-        tool_events: toolEvents,
+        tool_events: showsInternals
+          ? toolEvents
+          : toolEvents.map((event) => ({
+            ...event,
+            detail: customerFacingDetail(event.detail, false) ?? "",
+            drafts: Array.isArray(event.drafts)
+              ? event.drafts.map((draft) => ({ ...draft, research: researchForViewer(draft.research, false) }))
+              : event.drafts,
+          })),
       })
       .select("id, role, content, tool_events, created_at")
       .single();

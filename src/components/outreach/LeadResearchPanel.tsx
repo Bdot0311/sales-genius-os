@@ -105,6 +105,11 @@ interface LeadResearchPanelProps {
   defaultOpen?: boolean;
   className?: string;
   compact?: boolean;
+  /**
+   * Provider status, raw errors and score mechanics. Off unless the viewer
+   * is an admin. Defaults closed so a missing check hides them.
+   */
+  showInternals?: boolean;
 }
 
 export const LeadResearchPanel = ({
@@ -116,6 +121,7 @@ export const LeadResearchPanel = ({
   defaultOpen = false,
   className,
   compact = false,
+  showInternals = false,
 }: LeadResearchPanelProps) => {
   const [open, setOpen] = useState(defaultOpen);
 
@@ -228,7 +234,7 @@ export const LeadResearchPanel = ({
               <p className="text-xs text-muted-foreground">{emptyMessage}</p>
             )}
 
-            {!loading && providers.some(([, provider]) => provider) && (
+            {!loading && showInternals && providers.some(([, provider]) => provider) && (
               <ul className="flex flex-wrap gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
                 {providers.map(([name, provider]) => (
                   <li key={name} className="rounded border border-border px-1.5 py-0.5">
@@ -250,11 +256,9 @@ export const LeadResearchPanel = ({
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <div className="space-y-1">
                   <p className="font-medium">
-                    {research?.thin_research
-                      ? "Thin research — this draft uses only the role, company, and industry"
-                      : tooThin
-                        ? `Research completeness ${quality?.score}/100 — too thin to personalize safely`
-                        : `Research completeness ${quality?.score}/100 — thin`}
+                    {research?.thin_research || tooThin
+                      ? "Not enough research to personalize"
+                      : "Research is thin"}
                   </p>
                   <p>
                     {tooThin

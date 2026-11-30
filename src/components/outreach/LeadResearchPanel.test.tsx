@@ -19,11 +19,44 @@ describe("research status on the lead", () => {
     host.remove();
   });
 
-  it("shows thin research and each provider status", () => {
+  it("hides provider status from customers and keeps the research warning", () => {
     act(() => {
       root.render(
         <LeadResearchPanel
           defaultOpen
+          research={{
+            thin_research: true,
+            what_they_do: "Proxy voting software",
+            who_they_sell_to: "Funds",
+            observations: [],
+            quality: { score: 23, label: "insufficient", safe_to_personalize: false },
+            retrieval: {
+              firecrawl: { status: "ok", stored: 1 },
+              parallel: { status: "empty" },
+              context_dev: { status: "error", error: "timeout" },
+            },
+          }}
+        />,
+      );
+    });
+    const text = host.textContent ?? "";
+    expect(text).toContain("Not enough research to personalize");
+    expect(text).toContain("Proxy voting software");
+    expect(text).toContain("0 findings");
+    expect(text).toContain("23/100");
+    expect(text).toContain("insufficient");
+    expect(text).not.toContain("Firecrawl");
+    expect(text).not.toContain("Parallel");
+    expect(text).not.toContain("Context");
+    expect(text).not.toContain("timeout");
+  });
+
+  it("shows provider status to an admin", () => {
+    act(() => {
+      root.render(
+        <LeadResearchPanel
+          defaultOpen
+          showInternals
           research={{
             thin_research: true,
             what_they_do: "Proxy voting software",
@@ -37,7 +70,6 @@ describe("research status on the lead", () => {
       );
     });
     const text = host.textContent ?? "";
-    expect(text).toContain("Thin research — this draft uses only the role, company, and industry");
     expect(text).toContain("Firecrawl: ok");
     expect(text).toContain("Parallel: empty");
     expect(text).toContain("Context: error");

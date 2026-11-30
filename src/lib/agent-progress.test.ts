@@ -33,7 +33,7 @@ describe("the agent reports the work it actually did", () => {
 describe("the card prefers real steps", () => {
   it("renders what finished, with what it reported", () => {
     expect(CARD).toContain("steps.length > 0");
-    expect(CARD).toContain("labelForTool(step.toolName)");
+    expect(CARD).toContain("labelForTool(step.toolName, { admin })");
     expect(CARD).toContain("step.detail");
   });
 
@@ -58,8 +58,10 @@ describe("tool labels", () => {
     }
   });
 
-  it("falls back to the tool's own name rather than inventing one", () => {
-    expect(labelForTool("some_new_tool")).toBe("some new tool");
+  it("hides an unmapped tool name from customers and shows it to admins", () => {
+    expect(labelForTool("some_new_tool")).toBe("Working");
+    expect(labelForTool("list_sent_emails")).toBe("Reading mail you've already sent");
+    expect(labelForTool("some_new_tool", { admin: true })).toBe("some new tool");
   });
 
   it("reads only this run's rows", () => {

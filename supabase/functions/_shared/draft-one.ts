@@ -14,6 +14,11 @@
  */
 
 import { realValue } from "./email-rules.ts";
+import {
+  LOW_RESEARCH_REVIEW_REASON,
+  classifyGeneratedDraft,
+  isReachingOutFallback,
+} from "./research-personalization.ts";
 
 export interface DraftLead {
   id: string;
@@ -65,6 +70,9 @@ export interface DraftResult {
   quality_weak?: boolean;
   rubric_availability?: string | null;
   error?: string;
+  error_code?: string;
+  /** Provider Retry-After, in seconds, when the call was throttled. */
+  retry_after?: number | null;
   /**
    * Settled without writing anything, and not a failure.
    *
@@ -72,6 +80,12 @@ export interface DraftResult {
    * follow-up is due in 2 days".
    */
   skipped?: string;
+  /**
+   * Research was too thin to save a ready draft. Nothing was written, and
+   * autopilot must not send it.
+   */
+  needs_review?: boolean;
+  review_reason?: string;
 }
 
 /** generate-email returns "Subject: ...\n\n<body>". Split it, or treat it all as body. */
@@ -554,7 +568,10 @@ export async function draftForLead(
     // generate-email already knows how to refuse that; the batch path was
     // the caller that never asked it to. Follow-ups are about the thread,
     // which is a different kind of evidence, and are left alone.
-    ...(String(settings.goal ?? "").trim().toLowerCase() === "introduction"
+    // First touches and follow-ups both refuse a generic template. A follow-up
+    // may still be written from the thread; generate-email only hard-stops
+    // when this flag is set and the research cannot be personalized.
+    ...(!/follow/i.test(String(settings.goal ?? ""))
       ? { blockOnThinResearch: true }
       : {}),
     ...(settings.customInstruction
@@ -575,7 +592,30 @@ export async function draftForLead(
   // of the one that was already refused.
   const r = await deps.invokeFn("generate-email", payload);
 
-  if (!r?.email && r?.error_code === "research_too_thin") {
+  const raw: string = typeof r?.email === "string" ? r.email : "";
+  const split = splitSubject(raw);
+  /*
+   * Where the subject comes from, in order.
+   *
+   * The generator's own line first. Then the thread, so a follow-up lands
+   * under the message it follows up on rather than opening a second
+   * conversation about the same thing. Only then the fallback, which used to
+   * be the only one of the three that ever ran.
+   */
+  const subject = split.subject
+    || threadedSubject(settings.thread)
+    || fallbackSubject(lead.company_name, avoidSubjects);
+  const disposition = classifyGeneratedDraft({
+    email: raw || null,
+    error: typeof r?.error === "string" ? r.error : null,
+    errorCode: typeof r?.error_code === "string" ? r.error_code : null,
+    qualityStatus: typeof r?.quality_status === "string" ? r.quality_status : null,
+    thinResearch: r?.thin_research === true || r?.research?.thin_research === true,
+    subject,
+    safeToPersonalize: r?.research?.quality?.safe_to_personalize ?? r?.research_quality?.safe_to_personalize,
+  });
+  const retryAfter = Number(r?.retry_after);
+  if (disposition === "needs_review" || r?.error_code === "research_too_thin") {
     return {
       lead_id: lead.id,
       draft_id: null,
@@ -590,31 +630,16 @@ export async function draftForLead(
       style_warnings: [],
       name_warnings: [],
       name_repairs: [],
-      quality_status: r?.quality_status ?? null,
+      quality_status: "needs_review",
       quality_weak: r?.quality_weak === true,
       rubric_availability: r?.rubric_availability ?? null,
-      skipped: typeof r.error === "string" && r.error
-        ? r.error
-        : "Research on this lead is too thin to personalize safely.",
+      needs_review: true,
+      review_reason: LOW_RESEARCH_REVIEW_REASON,
+      error_code: typeof r?.error_code === "string" ? r.error_code : "research_too_thin",
     };
   }
-
-  const raw: string = typeof r?.email === "string" ? r.email : "";
-  const split = splitSubject(raw);
-  /*
-   * Where the subject comes from, in order.
-   *
-   * The generator's own line first. Then the thread, so a follow-up lands
-   * under the message it follows up on rather than opening a second
-   * conversation about the same thing. Only then the fallback, which used to
-   * be the only one of the three that ever ran.
-   */
-  const subject = split.subject
-    || threadedSubject(settings.thread)
-    || fallbackSubject(lead.company_name, avoidSubjects);
-
   let draftId: string | null = null;
-  if (raw) {
+  if (disposition === "ready" && raw && !isReachingOutFallback(subject)) {
     draftId = await saveDraft(deps.admin, {
       userId: deps.userId,
       leadId: lead.id,
@@ -642,6 +667,8 @@ export async function draftForLead(
     quality_status: r?.quality_status ?? null,
     quality_weak: r?.quality_weak === true,
     rubric_availability: r?.rubric_availability ?? null,
-    error: r?.email ? undefined : (r?.error ?? "Draft failed"),
+    error_code: typeof r?.error_code === "string" ? r.error_code : undefined,
+    retry_after: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+    error: draftId ? undefined : (r?.error ?? "Draft failed"),
   };
 }

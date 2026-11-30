@@ -2,6 +2,8 @@ import { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { presentSteps, type StepEvent } from "../../../supabase/functions/_shared/agent-step-present";
+import { useAdmin } from "@/hooks/use-admin";
+import { customerFacingDetail } from "../../../supabase/functions/_shared/customer-facing";
 
 /**
  * Finished tool steps for one assistant message.
@@ -11,7 +13,12 @@ import { presentSteps, type StepEvent } from "../../../supabase/functions/_share
  * quiet check.
  */
 export function AgentStepList({ events, pending = false }: { events: StepEvent[]; pending?: boolean }) {
-  const steps = presentSteps(events.filter((event) => event.label || event.detail));
+  const { isAdmin, loading: adminLoading } = useAdmin();
+  const admin = isAdmin && !adminLoading;
+  const visible = events
+    .map((event) => ({ ...event, detail: customerFacingDetail(event.detail, admin) }))
+    .filter((event) => event.label || event.detail);
+  const steps = presentSteps(visible);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!steps.length && !pending) return null;
 

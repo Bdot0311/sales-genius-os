@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ChevronDown, ChevronRight, Mail } from "lucide-react";
 import { LeadResearchPanel, type LeadResearch } from "@/components/outreach/LeadResearchPanel";
+import { useAdmin } from "@/hooks/use-admin";
 
 export interface ChatDraft {
   draft_id: string;
@@ -18,6 +19,8 @@ export interface ChatDraft {
 }
 
 export const ChatDraftCard = ({ draft }: { draft: ChatDraft }) => {
+  const { isAdmin, loading: adminLoading } = useAdmin();
+  const showInternals = isAdmin && !adminLoading;
   const [open, setOpen] = useState(false);
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
@@ -85,7 +88,9 @@ export const ChatDraftCard = ({ draft }: { draft: ChatDraft }) => {
 
       {open && (
         <div className="space-y-2 pt-1">
-          {draft.research && <LeadResearchPanel research={draft.research} compact />}
+          {draft.research && (
+            <LeadResearchPanel research={draft.research} compact showInternals={showInternals} />
+          )}
           <Input
             value={subject}
             onChange={(e) => setSubject(e.target.value)}

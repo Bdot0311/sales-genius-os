@@ -339,7 +339,7 @@ export async function runMissionItem(deps: {
     );
     if (drafted.skipped || !drafted.draft_id || !drafted.subject || !drafted.body) {
       cursor.skipped.push({
-        reason: drafted.skipped || drafted.error || "No draft was saved.",
+        reason: drafted.review_reason || drafted.skipped || drafted.error || "No draft was saved.",
         source: "email draft",
       });
       cursor.index += 1;

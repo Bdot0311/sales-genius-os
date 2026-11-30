@@ -436,8 +436,9 @@ describe("what concurrency broke, and did not", () => {
   });
 
   it("still gives up eventually rather than cycling forever", () => {
-    expect(agentJobRetry("Rate limit reached", 3, () => 0.5).retry).toBe(false);
-    expect(worker).toContain("agentJobRetry(text, Number(item.attempts ?? 0))");
+    expect(agentJobRetry("Rate limit reached", 6, () => 0.5).retry).toBe(false);
+    expect(agentJobRetry("Rate limit reached", 3, () => 0.5).retry).toBe(true);
+    expect(worker).toContain("agentJobRetry(text, Number(item.attempts ?? 0)");
   });
 
   it("settles every failure through the one decision", () => {

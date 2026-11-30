@@ -222,7 +222,8 @@ describe("the drafts total comes from the drafts table", () => {
     // off the failed count as well as off okCount — otherwise a batch that
     // correctly declined to email people contacted that morning reports every
     // one of them as broken.
-    expect(CODE).toContain("draftTally.failed += drafts.length - okCount - tooSoon.length;");
+    expect(CODE).toContain("draftTally.failed += failedDrafts.length;");
+    expect(CODE).toContain("!d.draft_id && !d.skipped && !d.needs_review");
   });
 
   it("tells the model not to do the arithmetic itself", () => {
@@ -421,7 +422,8 @@ describe("a failed draft is not quietly promised a retry", () => {
   );
 
   it("hands the model the failures on a call that mostly worked", () => {
-    expect(CODE).toContain("drafts.length > okCount");
+    expect(CODE).toContain("failedDrafts.length");
+    expect(CODE).toContain("needsReviewDrafts.length");
     expect(CODE).toContain("reasons: failureReasons,");
   });
 

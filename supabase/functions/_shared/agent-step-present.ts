@@ -158,6 +158,8 @@ export function confirmedClose(input: {
   folder: number;
   draftFailed: number;
   draftPending: number;
+  /** Leads held because research was too thin to personalize. */
+  needsReview?: number;
   jobError?: string | null;
   /** Leads the sweep queued after the model had already replied. */
   swept?: number;
@@ -181,6 +183,12 @@ export function confirmedClose(input: {
   }
   if (input.written > 0) {
     parts.push(`Saved ${input.written} ${input.written === 1 ? "draft" : "drafts"}.`);
+  }
+  const needsReview = input.needsReview ?? 0;
+  if (needsReview > 0) {
+    parts.push(
+      `${needsReview} need review because there isn't enough research to personalize.`,
+    );
   }
   if (input.queued > 0) {
     parts.push(`Queued ${input.queued} ${input.queued === 1 ? "draft" : "drafts"}.`);

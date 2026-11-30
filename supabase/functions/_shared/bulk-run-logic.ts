@@ -105,28 +105,59 @@ export function jitteredBackoffSeconds(attempts: number, random: () => number = 
 }
 
 /**
- * The agent worker's attempt cap. The stale-claim reaper gives up at the same
- * number, so a lead cannot bounce between pending and claimed past it.
+ * The agent worker's attempt cap for an ordinary transient failure. The
+ * stale-claim reaper gives up at the same number, so a lead cannot bounce
+ * between pending and claimed past it.
+ *
+ * A provider rate limit is the exception: three tries a minute apart are
+ * still inside one throttle window, which is how a batch of drafts was
+ * stored as "AI rate limited". Those get a longer budget. A scorer timeout
+ * is asked once more and then stops.
  */
 export const AGENT_JOB_ATTEMPT_CAP = 3;
+export const RATE_LIMIT_ATTEMPT_CAP = 6;
+export const SCORER_ATTEMPT_CAP = 2;
+
+/** How many draft items one workspace may have in flight on one pass. */
+export const WORKSPACE_DRAFT_CAP = 2;
+
+const SCORER_TIMEOUT = /did not return a score|scorer didn't respond|scorer did not/i;
+
+export function retryCap(message: string, kind: FailureKind): number {
+  if (kind === "rate_limit") return RATE_LIMIT_ATTEMPT_CAP;
+  if (SCORER_TIMEOUT.test(message)) return SCORER_ATTEMPT_CAP;
+  return AGENT_JOB_ATTEMPT_CAP;
+}
 
 /**
  * Whether the worker should run this item again, and how long to leave it.
  *
  * A rate limit and a scorer timeout are the provider saying not now. Parking
- * the row with no delay meant the next pass — often the next of the three
- * passes fired in the same minute — spent the remaining attempts inside the
- * same throttle window and then stored a permanent failure.
+ * the row with no delay meant the next pass — often the next of the passes
+ * fired in the same minute — spent the remaining attempts inside the same
+ * throttle window and then stored a permanent failure.
+ *
+ * Retry-After, when the provider sent one, is a lower bound on the wait.
+ * The curve still applies when the header is missing or shorter.
  */
 export function agentJobRetry(
   message: string,
   attempts: number,
   random: () => number = Math.random,
+  retryAfterSeconds?: number | null,
 ): { retry: boolean; delaySeconds: number } {
   const kind = classifyFailure(message);
-  const retry = (kind === "rate_limit" || kind === "transient") && attempts < AGENT_JOB_ATTEMPT_CAP;
+  const retry = (kind === "rate_limit" || kind === "transient") && attempts < retryCap(message, kind);
   if (!retry) return { retry: false, delaySeconds: 0 };
-  return { retry: true, delaySeconds: jitteredBackoffSeconds(attempts, random) };
+  const curve = jitteredBackoffSeconds(attempts, random);
+  const header = Number(retryAfterSeconds);
+  const honored = Number.isFinite(header) && header > 0 ? Math.min(Math.ceil(header), 1800) : 0;
+  return { retry: true, delaySeconds: Math.max(curve, honored) };
+}
+
+/** Draft rows this pass may start. The rest go back unattempted. */
+export function draftsToStart<T>(items: T[], cap = WORKSPACE_DRAFT_CAP): { start: T[]; defer: T[] } {
+  return { start: items.slice(0, Math.max(0, cap)), defer: items.slice(Math.max(0, cap)) };
 }
 
 /** Run-wide cool-off after consecutive rate limits: 1m, 2m, 4m … capped at 30m. */

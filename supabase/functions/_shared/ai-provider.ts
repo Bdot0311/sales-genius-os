@@ -157,6 +157,8 @@ async function meter(opts: {
   model: string;
   userId?: string | null;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
+  /** Same key on a retry records nothing and charges nothing. */
+  idempotencyKey?: string | null;
 }) {
   try {
     const url = Deno.env.get("SUPABASE_URL");
@@ -166,7 +168,7 @@ async function meter(opts: {
     const completionTokens = Number(opts.usage?.completion_tokens ?? 0) || 0;
     if (!promptTokens && !completionTokens) return;
     const admin = createClient(url, key, { auth: { persistSession: false } });
-    await admin.rpc("record_ai_usage", {
+    const args = {
       p_fn: opts.fn,
       p_provider: opts.provider,
       p_model: opts.model,
@@ -174,7 +176,12 @@ async function meter(opts: {
       p_completion_tokens: completionTokens,
       p_cost_usd: chargeUsd(opts.model, promptTokens, completionTokens),
       p_user_id: opts.userId ?? null,
-    });
+    };
+    if (opts.idempotencyKey) {
+      const keyed = await admin.rpc("record_ai_usage", { ...args, p_idempotency_key: opts.idempotencyKey });
+      if (!keyed.error) return;
+    }
+    await admin.rpc("record_ai_usage", args);
   } catch (err) {
     console.error("[ai-provider] metering failed", err instanceof Error ? err.message : err);
   }
@@ -185,6 +192,11 @@ export interface AiCallContext {
   fn?: string;
   /** The customer whose action triggered the call, when known. */
   userId?: string | null;
+  /**
+   * Stable for one lead's draft. A worker retry of the same draft does not
+   * charge again until release_ai_usage clears the key.
+   */
+  idempotencyKey?: string | null;
 }
 
 /**
@@ -236,6 +248,7 @@ export async function aiFetch(
         provider: "azure",
         model: route.model,
         userId: ctx.userId,
+        idempotencyKey: ctx.idempotencyKey,
         usage: parsed.usage as { prompt_tokens?: number; completion_tokens?: number },
       });
       /*
@@ -270,6 +283,7 @@ export async function aiFetch(
               provider: "bedrock",
               model: route.model,
               userId: ctx.userId,
+              idempotencyKey: ctx.idempotencyKey,
               usage,
             });
           }),
@@ -304,6 +318,7 @@ export async function aiFetch(
         provider: "bedrock",
         model: route.model,
         userId: ctx.userId,
+        idempotencyKey: ctx.idempotencyKey,
         usage: completion.usage,
       });
       if (!wantsStream) {
@@ -367,6 +382,7 @@ export async function aiFetch(
         provider: route.provider,
         model: route.model,
         userId: ctx.userId,
+        idempotencyKey: ctx.idempotencyKey,
         usage: parsed.usage,
       });
     } catch {

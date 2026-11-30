@@ -172,7 +172,7 @@ describe("a failure says why", () => {
 
   it("shows them in the shell", () => {
     expect(code(BAR)).toContain("describeFailures(failures)");
-    expect(code(BAR)).toContain("{failed} failed");
+    expect(code(BAR)).toContain("backgroundBarMessage");
   });
 
   it("separates a refusal from a crash", () => {

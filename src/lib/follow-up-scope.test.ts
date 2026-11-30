@@ -317,10 +317,11 @@ describe("too soon is reported as settled, not as a failure", () => {
 
   it("the turn does not count it against the drafts it wrote", () => {
     const a = code(AGENT);
-    expect(a).toContain("const tooSoon = drafts.filter((d: any) => d.skipped);");
-    expect(a).toContain("draftTally.failed += drafts.length - okCount - tooSoon.length;");
+    expect(a).toContain("const tooSoon = drafts.filter((d: any) => d.skipped && !d.needs_review);");
+    expect(a).toContain("draftTally.failed += failedDrafts.length;");
     // A reason that reads as a fault is how "89 failed" would have been read.
-    expect(a).toContain("!d.email && !d.skipped");
+    // Needs-review (thin research) is counted on its own, not as a failure.
+    expect(a).toContain("!d.draft_id && !d.skipped && !d.needs_review");
   });
 
   it("tells the model it is the product working, and not to retry for the count", () => {

@@ -7,6 +7,7 @@
  */
 
 import { checkGrounded } from "./grounding.ts";
+import { isReachingOutFallback, LOW_RESEARCH_REVIEW_REASON } from "./research-personalization.ts";
 import { evaluateSend, type StoredVerdict } from "./outbound-verdict.ts";
 import type { StepEvent } from "./agent-step-present.ts";
 
@@ -412,6 +413,9 @@ export interface MissionSendInput {
 export function missionDraftReady(input: Pick<MissionSendInput, "mode" | "subject" | "body" | "sources" | "qualityStatus" | "qualityWeak"> & { rubricAvailability?: string | null }): { ready: boolean; reason: string } {
   if (input.mode !== "autopilot") {
     return { ready: false, reason: "Approval mode. The draft is waiting for you." };
+  }
+  if (isReachingOutFallback(input.subject)) {
+    return { ready: false, reason: LOW_RESEARCH_REVIEW_REASON };
   }
   const grounding = checkGrounded(`${input.subject}\n${input.body}`, input.sources);
   if (!grounding.grounded) {

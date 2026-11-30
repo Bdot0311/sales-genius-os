@@ -23,7 +23,7 @@ const json = (body: unknown, status = 200) =>
 
 const BUDGET_MS = 110_000;
 const LEASE_SECONDS = 150;
-const CONCURRENCY = Math.min(Math.max(Number(Deno.env.get("BULK_RUN_CONCURRENCY")) || 6, 1), 12);
+const CONCURRENCY = Math.min(Math.max(Number(Deno.env.get("BULK_RUN_CONCURRENCY")) || 2, 1), 4);
 
 serve(async (req) => {
   const authFail = requireServiceRole(req);
@@ -187,6 +187,15 @@ serve(async (req) => {
         ...(run.feedback ? { customInstruction: String(run.feedback), variantNum: 1 } : {}),
         triggerContext: `Bulk run — ${goal}`,
       } as any, avoid.get(String(item.lead_id)) ?? []);
+      if (result.needs_review) {
+        await admin.from("bulk_run_items").update({
+          stage: "skipped",
+          error: result.review_reason || "Not enough research to personalize",
+          finished_at: now(),
+        }).eq("id", item.id);
+        tally.skipped++;
+        return;
+      }
       if (result.skipped) {
         await admin.from("bulk_run_items").update({ stage: "skipped", error: result.skipped, finished_at: now() }).eq("id", item.id);
         tally.skipped++;
