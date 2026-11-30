@@ -102,3 +102,4 @@ These live in [`docs/`](docs/) and were not linked from anywhere until now.
 | [black-friday-reengagement-2026.md](docs/black-friday-reengagement-2026.md) | The Black Friday re-engagement offer and the signup drop-off audit behind it. Not sent |
 | [mailchimp-blog-newsletter.md](docs/mailchimp-blog-newsletter.md) | Owner-review record of the full-article Mailchimp newsletter: the BDØT layout, the article, and which tests were sent |
 | [mailchimp-welcome-email.md](docs/mailchimp-welcome-email.md) | The November 21 welcome email: the revised body, the owner test, and the audience send |
+| [mailchimp-black-friday-email.md](docs/mailchimp-black-friday-email.md) | The November 28 Black Friday Mailchimp draft: first month free, the owner test, and the audience send still waiting approval |
