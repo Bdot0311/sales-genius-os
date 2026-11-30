@@ -1,4 +1,5 @@
 export { SEOHead } from './SEOHead';
+export { ComparisonPageFooter, COMPARISON_REVIEWED } from './ComparisonPageFooter';
 export { SEOBreadcrumb } from './SEOBreadcrumb';
 export { 
   OrganizationSchema, 
