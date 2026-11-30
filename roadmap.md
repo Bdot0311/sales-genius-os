@@ -1,3 +1,8 @@
+# Black Friday / Cyber Monday public offer — November 30, 2026
+
+- [x] Showcase first month free on any plan with checkout code BF26 on the homepage and pricing page; deadline Tuesday, December 1, 2026 at 11:59 PM ET.
+- [x] Verified both pages at desktop/390px phone widths, light/dark offer contrast, copy-code and plan links, and expired-offer removal; 36 tests passed and preview build OK. Default preview module URLs were stale, so browser verification used cache-bypassed current source. Checkout billing unchanged; Stripe code redemption and live publication were not performed.
+
 # Functional verification — November 25, 2026
 
 - [x] Full suite: 4,313 passed; three long file-scanning tests timed out only under the full-suite five-second limit, then all 32 checks in those files passed with a longer limit. All 10 live system-health checks pass.

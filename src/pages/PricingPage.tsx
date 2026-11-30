@@ -1,6 +1,7 @@
 import { PUBLIC_DOCS_URL } from "@/lib/public-api";
 import { Navbar } from "@/components/Navbar";
 import { Pricing } from "@/components/Pricing";
+import { SeasonalOffer } from "@/components/landing/SeasonalOffer";
 import { SEOHead, BreadcrumbSchema, FAQSchema, SoftwareApplicationSchema } from "@/components/seo";
 import { Link } from "react-router-dom";
 import { lazy, Suspense } from "react";
@@ -113,6 +114,7 @@ const PricingPage = () => {
 
             <div className="relative z-10 container mx-auto px-5 sm:px-6">
               <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+                <SeasonalOffer pricing />
                 <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-medium text-white/70 backdrop-blur-sm sm:text-xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
                   Pricing · 14-day free trial on paid plans · 30-day money-back guarantee

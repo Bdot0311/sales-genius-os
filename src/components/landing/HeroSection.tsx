@@ -6,6 +6,7 @@ import { useIsSignedIn } from "@/hooks/use-signed-in";
 import { Analytics } from "@/lib/analytics-events";
 import { FeaturedBadges } from "@/components/landing/FeaturedBadges";
 import { DemoVideoModal } from "@/components/landing/DemoVideoModal";
+import { SeasonalOffer } from "@/components/landing/SeasonalOffer";
 
 export const HeroSection = () => {
   const signedIn = useIsSignedIn();
@@ -18,6 +19,7 @@ export const HeroSection = () => {
       aria-labelledby="hero-heading"
     >
       <div className="relative z-20 mx-auto flex w-full max-w-[38rem] flex-col items-center px-5 text-center sm:max-w-5xl sm:px-6">
+        <SeasonalOffer />
 
         {/* Badge — paints immediately (no opacity-0 start) to protect LCP */}
         <div className="mb-6 max-w-full sm:mb-10">
