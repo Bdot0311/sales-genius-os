@@ -30,6 +30,7 @@ import { AgentTestDialog } from "@/components/agent/AgentTestDialog";
 import { AgentSwitcher } from "@/components/agent/AgentSwitcher";
 import { BackgroundWorkTab } from "@/components/agent/BackgroundWorkTab";
 import { roleLabel } from "@/components/agent/AgentRoles";
+import { resolveAgentTab } from "@/lib/agent-tab";
 
 
 export interface AgentConfig {
@@ -107,7 +108,10 @@ const Agent = () => {
   const [userId, setUserId] = useState<string | null>(null);
   // Controlled, so the "not configured yet" panel can send the reader to the
   // tab that fixes it instead of telling them to go and find it.
-  const tab = searchParams.get("tab") ?? "overview";
+  // `?tab=background` is the previous name of Bulk runs. It still selects the
+  // tab, then the address bar is rewritten so a shared link uses the new value.
+  const requestedTab = searchParams.get("tab");
+  const tab = resolveAgentTab(requestedTab);
   const setTab = (value: string) => {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -116,6 +120,14 @@ const Agent = () => {
       return next;
     }, { replace: true });
   };
+  useEffect(() => {
+    if (requestedTab !== "background") return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("tab", "bulk-runs");
+      return next;
+    }, { replace: true });
+  }, [requestedTab, setSearchParams]);
 
 
   const loadData = useCallback(async () => {
@@ -464,7 +476,7 @@ const Agent = () => {
             <TabsList className="inline-flex w-auto border border-border/50 bg-muted/30">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="inbox">Inbox</TabsTrigger>
-              <TabsTrigger value="background">Background work</TabsTrigger>
+              <TabsTrigger value="bulk-runs">Bulk runs</TabsTrigger>
               <TabsTrigger value="configuration">Configuration</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
               <TabsTrigger value="performance">Performance</TabsTrigger>
@@ -485,7 +497,7 @@ const Agent = () => {
             <InboxTab />
           </TabsContent>
 
-          <TabsContent value="background">
+          <TabsContent value="bulk-runs">
             <BackgroundWorkTab />
           </TabsContent>
 

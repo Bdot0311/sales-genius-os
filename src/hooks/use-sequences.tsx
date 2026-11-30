@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { activeSequenceLimitFromError } from "@/lib/active-sequence-limit";
 import { posthog } from "@/lib/posthog";
 
 export interface Sequence {
@@ -100,9 +101,10 @@ export function useSequences() {
       });
     },
     onError: (error) => {
+      const limit = activeSequenceLimitFromError(error);
       toast({
-        title: "Error",
-        description: error.message,
+        title: limit ? "Active sequence limit reached" : "Error",
+        description: limit ?? error.message,
         variant: "destructive",
       });
     },
@@ -124,9 +126,10 @@ export function useSequences() {
       queryClient.invalidateQueries({ queryKey: ['sequences'] });
     },
     onError: (error) => {
+      const limit = activeSequenceLimitFromError(error);
       toast({
-        title: "Error",
-        description: error.message,
+        title: limit ? "Active sequence limit reached" : "Error",
+        description: limit ?? error.message,
         variant: "destructive",
       });
     },

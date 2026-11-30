@@ -32,7 +32,9 @@ import {
   leadThreads,
   leadsWithDrafts,
   sentSubjectsFor,
+  toDraftSettings,
 } from "../_shared/draft-one.ts";
+import { applyJobContext, loadDraftWorkspace, workspaceCopy, type DraftWorkspace } from "../_shared/draft-context.ts";
 import { agentJobRetry } from "../_shared/bulk-run-logic.ts";
 import { runMissionItem } from "../_shared/agent-mission-runner.ts";
 import { notifyMissionDigest } from "../_shared/notify-events.ts";
@@ -289,14 +291,12 @@ serve(async (req) => {
     const jobIds = [...new Set(items.map((i) => String(i.job_id)))];
     const { data: jobRows } = await admin
       .from("agent_jobs")
-      .select("id, user_id, status, goal, feedback, agent_config_id, thread_id, total, done, failed, autonomy, kind")
+      .select("id, user_id, status, goal, feedback, agent_config_id, thread_id, total, done, failed, autonomy, kind, request_text")
       .in("id", jobIds);
     const jobs = new Map((jobRows ?? []).map((j: any) => [String(j.id), j]));
 
     // Batch-fetch all related data to eliminate N+1 queries
     const leadIds = [...new Set(items.map((i) => String(i.lead_id)).filter(Boolean))];
-    const userIds = [...new Set((jobRows ?? []).map((j: any) => String(j.user_id)))];
-    const configIds = [...new Set((jobRows ?? []).map((j: any) => String(j.agent_config_id)).filter(Boolean))];
 
     // Fetch all leads in one query
     const { data: leadRows } = await admin
@@ -324,6 +324,7 @@ serve(async (req) => {
     const deferred: string[] = [];
     // Outbox slots handed out in this pass, so concurrent drafts stagger.
     const outboxSlots = { taken: 0 };
+    const workspaceCache = new Map<string, Promise<DraftWorkspace>>();
 
     /*
      * One claimed row, start to finish.
@@ -612,43 +613,8 @@ serve(async (req) => {
           });
           return;
         }
-        const { data: configRows } = await admin
-          .from("agent_configs")
-          .select("id, tone, company_context, value_props")
-          .in("id", configIds.length > 0 ? configIds : ["00000000-0000-0000-0000-000000000000"]);
-        const configs = new Map((configRows ?? []).map((c: any) => [String(c.id), c]));
-
-        const { data: profileRows } = await admin
-          .from("profiles")
-          .select("id, full_name, company_name")
-          .in("id", userIds.length > 0 ? userIds : ["00000000-0000-0000-0000-000000000000"]);
-        const profiles = new Map((profileRows ?? []).map((p: any) => [String(p.id), p]));
-
-        const settingsRow = configs.get(String(job.agent_config_id ?? "00000000-0000-0000-0000-000000000000"));
-        const profile = profiles.get(String(job.user_id));
-
         const leadForDraft = lead || (leads.get(String(item.lead_id)) as Record<string, any>);
         const avoid = await sentSubjectsFor(admin, job.user_id, [String(item.lead_id)]);
-
-        /*
-         * The sender's own mailbox, exactly as the inline path resolves it.
-         *
-         * This passed senderEmail: "" — and generate-email, given no name and
-         * no address, tells the model the sender is called "Sender", which is
-         * where "[Sender Name]" placeholders in finished drafts came from. The
-         * inline tool fixed that by falling back to the connected mailbox; the
-         * worker never got the same fix, so a queued draft and an inline draft
-         * for the same lead were not the same email.
-         */
-        const { data: mailboxes } = await admin
-          .from("sending_accounts")
-          .select("email, integration_id")
-          .eq("user_id", job.user_id)
-          .order("created_at", { ascending: true });
-        const senderEmail = String(
-          ((mailboxes ?? []) as Record<string, unknown>[])
-            .find((a) => a.integration_id && a.email)?.email ?? "",
-        );
 
         /*
          * The job carries one goal for every item in it, which is how a batch
@@ -664,26 +630,25 @@ serve(async (req) => {
           String(job.goal ?? "introduction"),
           thread?.state ?? "never_contacted",
         );
+        // A copy per lead. The cached workspace is shared across the claim,
+        // and applyJobContext returns a new object so one item cannot rewrite
+        // another's offer or instructions.
+        const workspaceKey = `${job.user_id}:${job.agent_config_id ?? ""}`;
+        let workspaceBase = workspaceCache.get(workspaceKey);
+        if (!workspaceBase) {
+          workspaceBase = loadDraftWorkspace(admin, String(job.user_id), job.agent_config_id ? String(job.agent_config_id) : null);
+          workspaceCache.set(workspaceKey, workspaceBase);
+        }
+        const workspace = applyJobContext(workspaceCopy(await workspaceBase), job.request_text, job.feedback);
 
         const result = await draftForLead(
           { admin, userId: job.user_id, invokeFn },
           leadForDraft as any,
-          {
+          toDraftSettings(workspace, {
             goal: itemGoal,
             thread,
-            tone: String((settingsRow as any)?.tone ?? "professional"),
-            senderName: String((profile as any)?.full_name ?? ""),
-            senderEmail,
-            senderCompany: String(
-              (profile as any)?.company_name ?? (settingsRow as any)?.company_context ?? "",
-            ),
-            businessDescription: [
-              (settingsRow as any)?.company_context ?? "",
-              ((settingsRow as any)?.value_props ?? []).join("; "),
-            ].filter(Boolean).join(" — ").slice(0, 600),
-            ...(job.feedback ? { customInstruction: String(job.feedback), variantNum: 1 } : {}),
             triggerContext: `AI SDR batch — ${itemGoal}`,
-          },
+          }),
           avoid.get(String(item.lead_id)) ?? [],
         );
 

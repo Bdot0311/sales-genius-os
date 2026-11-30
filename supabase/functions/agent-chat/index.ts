@@ -2,10 +2,12 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { playbookEnforcementRules } from "../_shared/cold-email-playbook.ts";
+import { packDraftRequest, workspaceFromRows } from "../_shared/draft-context.ts";
 import {
   FOLLOW_UP_GOALS,
   draftForLead,
   goalForLead,
+  toDraftSettings,
   leadThreads,
   leadsAwaitingReply,
   leadsWithDrafts,
@@ -403,7 +405,7 @@ const TOOLS = [
     function: {
       name: "start_bulk_run",
       description:
-        "For any group ask bigger than a normal batch (hundreds to millions of leads): set up a background run that researches and/or drafts for EVERY lead matching a filter. It pages the whole list itself, retries, slows down on rate limits and tracks progress. It does NOT start until the user approves the estimate in AI Agent → Background work — tell them that and quote the returned counts exactly. Never claim drafts exist from this call.",
+        "For any group ask bigger than a normal batch (hundreds to millions of leads): set up a background run that researches and/or drafts for EVERY lead matching a filter. It pages the whole list itself, retries, slows down on rate limits and tracks progress. It does NOT start until the user approves the estimate in AI Agent → Bulk runs — tell them that and quote the returned counts exactly. Never claim drafts exist from this call.",
       parameters: {
         type: "object",
         properties: {
@@ -431,7 +433,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "control_bulk_run",
-      description: "Pause, resume or cancel a bulk run. Cannot approve one — only the user can, in AI Agent → Background work.",
+      description: "Pause, resume or cancel a bulk run. Cannot approve one — only the user can, in AI Agent → Bulk runs.",
       parameters: {
         type: "object",
         properties: { run_id: { type: "string" }, action: { type: "string", enum: ["pause", "resume", "cancel"] } },
@@ -1534,7 +1536,7 @@ serve(async (req) => {
       requestedAgentId
         ? admin.from("agent_configs").select("*").eq("id", requestedAgentId).eq("user_id", userId).maybeSingle()
         : admin.from("agent_configs").select("*").eq("user_id", userId).order("is_primary", { ascending: false }).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
-      admin.from("profiles").select("full_name, company_name").eq("id", userId).maybeSingle(),
+      admin.from("profiles").select("full_name, company_name, business_description").eq("id", userId).maybeSingle(),
       admin
         .from("icp_profiles")
         .select("*")
@@ -1848,7 +1850,9 @@ serve(async (req) => {
             thread_id: threadId,
             agent_config_id: requestedAgentId,
             kind,
-            request_text: userMessage.slice(0, 500),
+            request_text: kind === "draft"
+              ? packDraftRequest(userMessage.slice(0, 160), { batchInstruction: userMessage })
+              : userMessage.slice(0, 500),
             autonomy: (thread as any).autonomy ?? "approval",
             // Only drafting reads these. The column is NOT NULL, so a research
             // or score job must omit goal and keep the default. Setting null
@@ -2704,7 +2708,9 @@ serve(async (req) => {
             if (!["pause", "resume", "cancel"].includes(action)) return { error: "action must be pause, resume or cancel" };
             const r = await invokeBulk({ action, run_id: String(args.run_id ?? "") });
             if (r.error) return { error: r.error };
-            toolEvents.push({ name, label: `Bulk run ${action}d`, status: "ok", detail: r.run?.name ?? "" });
+            // "cancel" + "d" spelled the step "canceld".
+            const pastTense: Record<string, string> = { pause: "paused", resume: "resumed", cancel: "cancelled" };
+            toolEvents.push({ name, label: `Bulk run ${pastTense[action] ?? action}`, status: "ok", detail: r.run?.name ?? "" });
             return { status: r.run?.status };
           }
           const filters: Record<string, unknown> = {};
@@ -2717,10 +2723,16 @@ serve(async (req) => {
             name: `Agent: ${Object.entries(filters).map(([k, v]) => `${k}=${v}`).join(", ") || "all leads"}`,
           });
           if (r.error) return { error: r.error, matched: r.matched };
-          toolEvents.push({ name, label: "Bulk run ready for your approval", status: "ok", detail: `${r.matched} leads` });
+          const matchedCount = Number(r.matched ?? 0);
+          toolEvents.push({
+            name,
+            label: "Bulk run ready for your approval",
+            status: "ok",
+            detail: `${matchedCount} ${matchedCount === 1 ? "lead" : "leads"}`,
+          });
           return {
             run_id: r.run?.id, status: "awaiting_approval", matched: r.matched, estimate: r.estimate,
-            note: "Nothing has started. The user must approve this estimate in AI Agent → Background work (/dashboard/agent?tab=background). Quote matched and the estimate exactly; do not say any research or drafts exist yet.",
+            note: "Nothing has started. The user must approve this estimate in AI Agent → Bulk runs (/dashboard/agent?tab=bulk-runs). Quote matched and the estimate exactly; do not say any research or drafts exist yet.",
           };
         }
 
@@ -3046,13 +3058,6 @@ serve(async (req) => {
            */
           const INLINE_DRAFT_LIMIT = 12;
 
-          // Sender + offer context the UI path already sends — the agent path
-          // used to drop these, which made its emails noticeably more generic.
-          const businessDescription = [
-            config?.company_context ?? "",
-            (config?.value_props ?? []).join("; "),
-          ].filter(Boolean).join(" — ").slice(0, 600);
-
           // A redraft is the user rejecting the email they were shown, so it has
           // to come back structurally different rather than reworded. feedback
           // reaches generate-email as customInstruction, and variantNum pushes
@@ -3193,23 +3198,19 @@ serve(async (req) => {
           // from — reported to the user as an unexplained generator fault.
           const mailboxes = await loadMailboxes();
           const senderEmail = String(mailboxes[0]?.email ?? "");
-
-          const basePayload = {
-            goal,
-            tone: config?.tone ?? "professional",
-            senderName: profile?.full_name ?? "",
+          // Same offer, voice and operator instructions the composer uses.
+          // The chat message is the batch brief, so a playbook pasted into
+          // "draft these 50" reaches every lead instead of only the model
+          // that decided to call the tool.
+          const draftWorkspace = workspaceFromRows({
+            profile,
+            config,
             senderEmail,
-            senderCompany: profile?.company_name ?? config?.company_context ?? "",
-            businessDescription,
-            ...(feedback
-              ? {
-                  customInstruction:
-                    `The user rejected the previous draft for this lead. What they want changed: ${feedback}. ` +
-                    `Write a different email — different opening beat and different structure, not a reword of the last one.`,
-                  variantNum: 1,
-                }
-              : {}),
-          };
+            batchInstruction: feedback
+              ? `The user rejected the previous draft for this lead. What they want changed: ${feedback}. Write a different email — different opening beat and different structure, not a reword of the last one.`
+              : userMessage,
+            redraft: feedback.length > 0,
+          });
 
           // What this person has already been sent.
           //
@@ -3250,19 +3251,11 @@ serve(async (req) => {
           const settingsFor = (id: string) => {
             const thread = threads.get(id);
             const leadGoal = goalForLead(goal, thread?.state ?? "never_contacted");
-            return {
+            return toDraftSettings(draftWorkspace, {
               goal: leadGoal,
-              tone: config?.tone ?? "professional",
-              senderName: basePayload.senderName,
-              senderEmail: basePayload.senderEmail,
-              senderCompany: basePayload.senderCompany,
-              businessDescription: basePayload.businessDescription,
-              ...(feedback
-                ? { customInstruction: basePayload.customInstruction as string, variantNum: 1 }
-                : {}),
               triggerContext: `AI SDR chat — ${leadGoal}`,
               thread,
-            };
+            });
           };
 
           // One draft path, shared with the queue worker. See _shared/draft-one.ts:

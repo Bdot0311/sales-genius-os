@@ -20,4 +20,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export AUDIT_PG_URL="${AUDIT_PG_URL:-postgresql://audit:audit@127.0.0.1/audit_test}"
 export AUDIT_PG_REQUIRED=1
-exec npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts
+npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts
+# Own database per test, same as the audit-db job's second step, so it does not
+# share audit_test with the files above.
+exec npx vitest run src/lib/active-sequence-limit.test.ts

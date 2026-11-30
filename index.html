@@ -274,7 +274,7 @@ gtag("consent", "default", {
           "sameAs": [
             "https://x.com/buildwitbrandon",
             "https://www.linkedin.com/company/outregin-io",
-            "https://www.producthunt.com/products/outreign-io",
+            "https://www.producthunt.com/products/outreign",
             "https://www.linkedin.com/in/buildwitbrandon"
           ]
         },
@@ -374,20 +374,21 @@ gtag("consent", "default", {
   </head>
 
   <body>
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WMG9PP55"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
     <!--
-      A <noscript> article used to sit here with a second copy of the
-      homepage's selling points. It was written when index.html was the only
-      HTML a crawler could get; the build prerenders real markup for every
-      route now (scripts/prerender.mjs), so this was a stale duplicate of the
-      page -- it still led with "Your Next 100 B2B Prospects, Already
-      Qualified", which the page itself stopped saying.
+      Two no-JS blocks used to sit here and both are gone.
 
-      The GTM <noscript> iframe above stays: it is the tag manager's own
-      no-JS fallback, not copy written for crawlers.
+      The first was the tag manager's own iframe fallback. It fetched
+      googletagmanager.com before any consent answer existed, which is the
+      one thing src/lib/consent-trackers.ts exists to stop, and the one tag
+      Reject could not hold back. Dropped in 0274cacc.
+
+      The second was an article repeating the homepage's selling points,
+      written when this file was the only HTML a crawler could get. The build
+      prerenders real markup for every route now, into this very file, so the
+      article was a duplicate of the page beside it, with a heading of its
+      own and copy that had drifted a positioning statement behind.
+
+      Nothing replaces either one. The markup below is the real page.
     -->
 
     <div id="root"></div>

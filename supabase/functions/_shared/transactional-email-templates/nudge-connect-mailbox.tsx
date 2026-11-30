@@ -25,7 +25,7 @@ const Email = ({ name }: Props) => (
           <Text style={boxItem}>→ Run multi-step sequences on autopilot</Text>
         </Section>
         <Section style={ctaSection}>
-          <Button href={`${APP_URL}/dashboard/settings`} style={button}>Connect my inbox</Button>
+          <Button href={`${APP_URL}/integrations`} style={button}>Connect my inbox</Button>
         </Section>
         <Text style={text}>Questions about deliverability or setup? Reply here — we'll help.</Text>
         <Hr style={hr} />

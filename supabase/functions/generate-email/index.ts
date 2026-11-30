@@ -67,6 +67,7 @@ import {
 } from "../_shared/lead-research.ts";
 import { AI_FAST, AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { DRAFT_TIER_HEADER, draftTierForCaller } from "../_shared/draft-tier.ts";
+import { messagesForDraft } from "../_shared/draft-context.ts";
 import { decisionForDrafting, decisionPromptBlock, getSavedDecision, leadIntelligenceMode } from "../_shared/lead-intelligence.ts";
 
 const corsHeaders = {
@@ -780,7 +781,10 @@ serve(async (req) => {
     const triggerContext     = typeof requestData.triggerContext      === 'string' ? requestData.triggerContext.trim()                  : '';
     const openerWord         = typeof requestData.openerWord         === 'string' ? requestData.openerWord.trim().toLowerCase()         : '';
     const socialProof        = typeof requestData.socialProof        === 'string' ? requestData.socialProof.trim()                     : '';
-    const businessDescription = typeof requestData.businessDescription === 'string' ? requestData.businessDescription.trim().slice(0, 500) : '';
+    // 500 characters was the whole offer plus any playbook the user had pasted
+    // into it. The rest was discarded before the model saw it, on every path.
+    const businessDescription = typeof requestData.businessDescription === 'string' ? requestData.businessDescription.trim().slice(0, 4000) : '';
+    const writingInstructions = typeof requestData.writingInstructions === 'string' ? requestData.writingInstructions.trim().slice(0, 8000) : '';
     const variantNum         = typeof requestData.variantNum         === 'number'  ? requestData.variantNum                            : 0;
     /*
      * Sequence context, all optional. Absent -- every Studio draft, every
@@ -1723,6 +1727,27 @@ conversation that is already going, not as someone chasing silence.`}`;
     // Framework emails use temp 0.5 (as per 3-prompt pipeline spec); precision edits use 0.3
     const temperature = isPrecisionEdit ? 0.3 : (isFrameworkGoal ? (variantNum > 0 ? 0.7 : 0.5) : (variantNum > 0 ? 1.0 : 0.85));
 
+    // One place, after every branch has finished the prompt. Skills are already
+    // on the system prompt for a normal goal; this adds them when a branch
+    // forgot, adds the playbook constraints for a first touch, and pins this
+    // lead's identity plus the workspace instructions that bulk callers used
+    // to drop.
+    const grounded = messagesForDraft({
+      system: systemPrompt + NO_PLATFORM_BRAND_RULE + strategyBlock,
+      user: userPrompt,
+      goal,
+      variantNum,
+      templateValue,
+      writingInstructions,
+      lead: {
+        id: lead?.id ? String(lead.id) : "",
+        company_name: sanitizedCompanyName,
+        contact_name: sanitizedContactName,
+        contact_email: typeof lead?.contact_email === "string" ? lead.contact_email : "",
+      },
+    });
+    systemPrompt = grounded.system;
+    userPrompt = grounded.user;
 
     const response = await aiFetch("generate-email", {
       method: "POST",
@@ -1733,7 +1758,7 @@ conversation that is already going, not as someone chasing silence.`}`;
       body: JSON.stringify({
         model: draftModel,
         messages: [
-          { role: "system", content: systemPrompt + NO_PLATFORM_BRAND_RULE + strategyBlock },
+          { role: "system", content: systemPrompt },
           {
             role: "user",
             content: userPrompt + (variantNum > 0
@@ -1769,7 +1794,20 @@ conversation that is already going, not as someone chasing silence.`}`;
 
 
     const data = await response.json();
-    let email = data.choices[0].message.content.trim();
+    const choice = data?.choices?.[0];
+    const finishReason = typeof choice?.finish_reason === "string" ? choice.finish_reason : "";
+    let email = String(choice?.message?.content ?? "").trim();
+    // A cut-off completion is not an email. Saving the fragment is how a long
+    // batch came back as half a JSON object with the prospect's name on it.
+    if (!email || finishReason === "length") {
+      return new Response(JSON.stringify({
+        error: finishReason === "length"
+          ? "The model stopped before the email was finished, so it was not saved."
+          : "The model returned no email.",
+        error_code: "truncated_output",
+        finish_reason: finishReason || "empty",
+      }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
     if (goal === "subject_only") {
       const company = ownedLeadCompany(leadData) || sanitizedCompanyName;

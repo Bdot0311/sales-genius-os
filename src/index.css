@@ -1492,6 +1492,44 @@ html.theme-transition *::after {
 .cinematic-background video {
   filter: var(--landing-video-filter);
 }
+.marketing-header {
+  top: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: hsl(var(--background));
+  border-bottom: 1px solid hsl(var(--border) / 0.65);
+}
+.marketing-header .deal-announcement {
+  isolation: isolate;
+  background: hsl(var(--secondary));
+}
+@media (min-width: 768px) {
+  .marketing-header { background: transparent; border-bottom-color: transparent; }
+  .marketing-header.is-scrolled { background: hsl(var(--background) / 0.96); border-bottom-color: hsl(var(--border)); }
+}
+.deal-announcement::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent, hsl(var(--primary) / 0.22), transparent);
+  animation: deal-header-sheen 6s ease-in-out infinite;
+}
+@keyframes deal-header-sheen {
+  0%, 15% { transform: translateX(-150%); }
+  70%, 100% { transform: translateX(400%); }
+}
+.landing-page:has(.deal-announcement) section[aria-labelledby="hero-heading"] {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 9.25rem);
+}
+@media (min-width: 640px) {
+  .landing-page:has(.deal-announcement) section[aria-labelledby="hero-heading"] {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 10.25rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deal-announcement::before { animation: none; }
+}
 .cinematic-scrim {
   background: hsl(var(--landing-scrim) / var(--landing-scrim-opacity));
 }

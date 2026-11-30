@@ -392,6 +392,22 @@
   status = 301
   force = true
 
+# Settings is /settings. Campaign-setup mail used to link /dashboard/settings,
+# and that path has no page of its own. The query must survive: the grant
+# tab is ?tab=support-access, and a destination that already has a query
+# would drop it.
+[[redirects]]
+  from = "/dashboard/settings"
+  to = "/settings"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/dashboard/settings/*"
+  to = "/settings/:splat"
+  status = 301
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

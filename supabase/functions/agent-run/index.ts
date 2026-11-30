@@ -31,6 +31,7 @@ import {
   parseTouches,
   scheduleFollowUps,
 } from "../_shared/cold-email-playbook.ts";
+import { isGarbageEmail, isTruncatedModelOutput } from "../_shared/draft-context.ts";
 import { AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { capToolsToTier, resolveAgentTier } from "../_shared/agent-tier-scope.ts";
 import { remainingAgentReplies } from "../_shared/agent-reply-limit.ts";
@@ -81,8 +82,12 @@ async function callGemini(prompt: string, systemPrompt: string): Promise<string>
       temperature: 0.4,
     }),
   });
-  const data = await response.json();
-  return data.choices[0].message.content;
+  const data = await response.json().catch(() => ({}));
+  const choice = data?.choices?.[0];
+  // A truncated completion is not a sequence. Returning it let parseTouches
+  // pull a half-written touch out of the fragment and save it.
+  if (!response.ok || choice?.finish_reason === "length") return "";
+  return String(choice?.message?.content ?? "");
 }
 
 
@@ -1006,6 +1011,14 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
             });
           }
 
+          const { data: sellerProfile } = await adminClient
+            .from("profiles")
+            .select("business_description")
+            .eq("id", user.id)
+            .maybeSingle();
+          const sellerOffer = String(sellerProfile?.business_description ?? "").trim().slice(0, 4000);
+          const operatorInstructions = String((config as { role_instructions?: string | null }).role_instructions ?? "").trim().slice(0, 4000);
+
           for (const lead of pendingLeads ?? []) {
             if (remainingOutreach <= 0) break;
             const to = (lead.contact_email || "").trim();
@@ -1053,6 +1066,8 @@ ${agentProhibitions(config.agent_name)}
 Company context: ${config.company_context ?? ""}
 Value propositions:
 ${cfgValuePropsText}
+${sellerOffer ? `\nWHAT WE SELL:\n${sellerOffer}` : ""}
+${operatorInstructions ? `\nOPERATOR INSTRUCTIONS:\n${operatorInstructions}` : ""}
 
 ${icpContext}
 
@@ -1183,10 +1198,10 @@ ${playbookSystemRules()}`;
                   raw = JSON.stringify({ touches: [{ day: 0, purpose: "resumed", subject: saved?.subject ?? "", body: saved?.body ?? "" }] });
                 }
               }
-              const touches = parseTouches(raw);
+              const touches = isTruncatedModelOutput(raw) ? [] : parseTouches(raw);
               let subject = touches[0]?.subject ?? "";
               let body = touches[0]?.body ?? "";
-              if (!subject || !body) {
+              if (!subject || !body || isGarbageEmail(`${subject}\n${body}`)) {
                 await logAction({
                   user_id: user.id,
                   action_type: "skipped",

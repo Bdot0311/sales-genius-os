@@ -92,6 +92,8 @@ serve(async (req) => {
       ],
       mode: 'subscription',
       ui_mode: 'embedded',
+      // Lets customers enter promotion codes such as seasonal offers.
+      allow_promotion_codes: true,
       return_url: `${origin}/confirmation?plan=${planName}&session_id={CHECKOUT_SESSION_ID}`,
       subscription_data: {
         trial_period_days: 14,

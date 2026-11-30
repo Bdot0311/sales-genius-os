@@ -1,3 +1,13 @@
+# Black Friday / Cyber Monday public offer — November 30, 2026
+
+- [x] Mobile header now keeps text behind it hidden, with a clear Start free button and readable menu; theme switch remains in the menu. Preview/live originally matched at equal scroll positions; live will need publication for this refinement. Verified 360/440/768/1280 widths, both themes, Escape, pricing navigation and Features return; no overflow or browser errors, 36 tests passed. Recovered stale preview transforms before normal-browser checks.
+- [x] Rule coverage: public navigation must remain readable and consistent while scrolling. Read shared Navbar plus header placement/spacing in Index, PricingPage, Connect, Partners, Blog, BlogPost, HelpCenter, AiSdrAgent, ColdEmailSoftware, SalesOperationsSoftware, AlternativeTo, VsApollo, VsInstantly, VsLusha, VsRocketReach, VsZoomInfo, Terms, Privacy, Security, Accessibility, ApiStatus and RequestIntegration; all inherit the shared fix and retain sufficient header clearance. Dashboard navigation, breadcrumbs and pagination are distinct controls outside this public-header rule; no background jobs or database functions render this header.
+- [x] Moved homepage offer into an animated full-width header announcement bar with reduced-motion support; pricing showcase unchanged. Phone/desktop current-source checks confirm header placement, no horizontal overflow and working pricing link; three offer tests passed. Default preview modules remain stale, so verification bypassed cached source copies.
+- [x] Refined homepage to a compact branded banner and pricing to an unframed editorial offer showcase with landing-page typography, purple shimmer and pill controls. Verified phone/desktop actions and both themes; 36 tests pass, preview build OK. Recovered stale preview transformation before normal-browser verification.
+- [x] Fixed stale transformed page responses by enabling file-watcher polling for mounted preview files. Normal preview (no cache bypass) now shows both banners at 440px and 1280px; copy-code and plan links work, no browser errors/overflow, 36 tests pass and preview build OK.
+- [x] Showcase first month free on any plan with checkout code BF26 on the homepage and pricing page; deadline Tuesday, December 1, 2026 at 11:59 PM ET.
+- [x] Verified both pages at desktop/390px phone widths, light/dark offer contrast, copy-code and plan links, and expired-offer removal; 36 tests passed and preview build OK. Default preview module URLs were stale, so browser verification used cache-bypassed current source. Checkout billing unchanged; Stripe code redemption and live publication were not performed.
+
 # Functional verification — November 25, 2026
 
 - [x] Full suite: 4,313 passed; three long file-scanning tests timed out only under the full-suite five-second limit, then all 32 checks in those files passed with a longer limit. All 10 live system-health checks pass.
@@ -367,7 +377,7 @@
 
 # AI Agent background-work integration
 
-- [x] Embedded existing approvals/progress in AI Agent → Background work; removed standalone navigation and redirected old links. Updated and deployed agent directions. Signed-in estimate returned 63 matching leads, tab selection survived reload, both themes checked, no runtime errors; 10 regressions passed and preview build OK. No run approved or paid work started.
+- [x] Embedded existing approvals/progress in AI Agent → Bulk runs; removed standalone navigation and redirected old links. Updated and deployed agent directions. Signed-in estimate returned 63 matching leads, tab selection survived reload, both themes checked, no runtime errors; 10 regressions passed and preview build OK. No run approved or paid work started.
 - [x] Background drafts: rubric accepts worker calls; research crash on old receipts; progress label counts steps
 
 # AppSumo submission 236273 licensing
@@ -378,3 +388,5 @@
 - [x] test_licensing is valid with no warnings; conformance's ten synchronous checks pass, OAuth callback answers 200 and get_oauth_test passes with current credentials. Every final expected test license status/tier matches storage; test licenses remain unlinked. 17 local security/database regressions, Deno checks and app typecheck passed. Signed-in admin lookup and unknown-key state verified in both themes; phone redemption fits without errors.
 - [ ] Confirm publishing reaches https://outreign.io/appsumo: publishing requested, first live check still served old 404. Public webhook/OAuth endpoints are already live. Full ordinary-customer browser redemption remains unverified because temporary auth-user creation failed; entitlement/claim flows passed isolated database tests.
 - [ ] Owner confirms monthly sale/payment collection on AppSumo’s Redemption page before submission: storing subscription deal type and passing licensing tests do not prove AppSumo will collect recurring payments. Listing not submitted; no real account plans, charges or customer licenses changed.
+
+- Black Friday Mailchimp email: first month free on any plan, valid until Monday Nov 30 11:59pm ET; customers reply to get the code the owner creates; checkout accepts promo codes; owner test sent (draft 7894a9b302); audience send awaits approval.

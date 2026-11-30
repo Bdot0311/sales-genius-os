@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Panel, PanelHeader, PanelBody, EmptyState } from "@/components/dashboard/Panel";
+import { Panel, PanelHeader, PanelBody, PanelDescription, PanelTitle, EmptyState } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
-type Estimate = { leads: number; research_calls: number; draft_calls: number; est_provider_usd: number; est_minutes: number };
+type Estimate = { leads: number; research_calls: number; draft_calls: number; est_minutes: number };
 type Run = {
   id: string; name: string; status: string; pause_reason: string | null; matched_count: number; max_leads: number | null;
   enqueued: number; researched: number; drafted: number; skipped: number; failed: number; estimate: Estimate;
@@ -39,7 +39,6 @@ export function BackgroundWorkTab() {
   const [tier, setTier] = useState("any");
   const [doResearch, setDoResearch] = useState(true);
   const [doDraft, setDoDraft] = useState(true);
-  const [preview, setPreview] = useState<{ matched: number; estimate: Estimate } | null>(null);
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -60,19 +59,35 @@ export function BackgroundWorkTab() {
   return (
       <div className="space-y-4">
         <Panel>
+          <PanelHeader>
+            <PanelTitle>What bulk runs do</PanelTitle>
+            <PanelDescription>
+              A run on this tab researches and drafts saved leads. A mission, on Configuration, can also queue a send. Both stop at the limits already in the product.
+            </PanelDescription>
+          </PanelHeader>
+          <PanelBody className="space-y-3 text-sm text-muted-foreground">
+            <p>
+              <span className="font-medium text-foreground">A run on this tab</span> takes saved leads in one pipeline stage, and optionally one tier, and researches them, drafts a first-touch email, or both. Only leads that already have an email are included. Leads that already have a draft are skipped. A paid plan is required. Creating the run does not start it: it sits here until you approve it, and you can cap how many leads it processes. You can pause, resume, or cancel it after that. If a provider asks the run to slow down, it waits and continues. After repeated rate limits it pauses for you to resume. If the AI usage limit is reached, it pauses with that reason until you resume it.
+            </p>
+            <p>
+              <span className="font-medium text-foreground">A mission</span>, on Configuration where your workspace has missions, searches on the days and hour you set, in the timezone you set. It keeps a new lead only when the search already returned a name, a company, and an email. Approval leaves the drafts for you. Autopilot queues a send inside the send window you set, and only when the plan allows auto-send. On a plan that does not auto-send, the mission stays in approval and still writes the drafts. A draft is queued only when it is grounded and the quality check is clear. Daily caps limit new leads, queued sends, and AI spend. When the run finishes you get a note in the app and an email: the report of how many leads it found, how many drafts it wrote, how many it queued, and how many are waiting for approval.
+            </p>
+          </PanelBody>
+        </Panel>
+        <Panel>
           <PanelHeader title="New run" />
           <PanelBody className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Pipeline stage</Label>
-                <Select value={stage} onValueChange={(v) => { setStage(v); setPreview(null); }}>
+                <Select value={stage} onValueChange={setStage}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
                 <Label>Tier</Label>
-                <Select value={tier} onValueChange={(v) => { setTier(v); setPreview(null); }}>
+                <Select value={tier} onValueChange={setTier}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="any">Any tier</SelectItem>
@@ -82,34 +97,20 @@ export function BackgroundWorkTab() {
               </div>
             </div>
             <div className="flex flex-wrap gap-6 text-sm">
-              <label className="flex items-center gap-2"><Checkbox checked={doResearch} onCheckedChange={(v) => { setDoResearch(!!v); setPreview(null); }} />Research each lead</label>
-              <label className="flex items-center gap-2"><Checkbox checked={doDraft} onCheckedChange={(v) => { setDoDraft(!!v); setPreview(null); }} />Draft a personalized email</label>
+              <label className="flex items-center gap-2"><Checkbox checked={doResearch} onCheckedChange={(v) => setDoResearch(!!v)} />Research each lead</label>
+              <label className="flex items-center gap-2"><Checkbox checked={doDraft} onCheckedChange={(v) => setDoDraft(!!v)} />Draft a personalized email</label>
             </div>
             <p className="text-xs text-muted-foreground">Only leads with an email address are included. Leads that already have a draft are skipped.</p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => act(async () => {
-                const d = await call({ action: "estimate", filters: filters(), do_research: doResearch, do_draft: doDraft });
-                setPreview({ matched: d.matched, estimate: d.estimate });
-              })}>Estimate</Button>
-              <Button disabled={busy || !preview || preview.matched === 0} onClick={() => act(async () => {
+              <Button disabled={busy} onClick={() => act(async () => {
                 await call({ action: "create", filters: filters(), do_research: doResearch, do_draft: doDraft, name: `Stage: ${stage}${tier !== "any" ? `, tier ${tier}` : ""}` });
-                setPreview(null);
               }, "Run created. Review and approve it below.")}>Create run</Button>
             </div>
-            {preview && (
-              <div className="rounded-lg border border-border/50 p-3 text-sm">
-                <p><strong>{preview.matched.toLocaleString()}</strong> matching leads</p>
-                <p className="text-muted-foreground">
-                  {preview.estimate.research_calls.toLocaleString()} research runs · {preview.estimate.draft_calls.toLocaleString()} drafts ·
-                  about {duration(preview.estimate.est_minutes)} · estimated AI and research spend ${preview.estimate.est_provider_usd.toLocaleString()}
-                </p>
-              </div>
-            )}
           </PanelBody>
         </Panel>
 
         {runs.length === 0 ? (
-          <EmptyState title="No background work yet" body="Estimate a run above to see how many leads it covers before anything starts." />
+          <EmptyState title="No bulk runs yet" body="Create a run above. It waits for your approval before any research or drafting starts." />
         ) : runs.map((r) => {
           const target = r.max_leads ?? r.matched_count;
           const finished = r.drafted + r.skipped + r.failed + (r.do_draft ? 0 : r.researched);
@@ -123,8 +124,7 @@ export function BackgroundWorkTab() {
                   <>
                     <p>
                       {r.matched_count.toLocaleString()} leads · {r.estimate?.research_calls?.toLocaleString() ?? 0} research runs ·{" "}
-                      {r.estimate?.draft_calls?.toLocaleString() ?? 0} drafts · about {duration(r.estimate?.est_minutes ?? 0)} · estimated spend $
-                      {(r.estimate?.est_provider_usd ?? 0).toLocaleString()}
+                      {r.estimate?.draft_calls?.toLocaleString() ?? 0} drafts · about {duration(r.estimate?.est_minutes ?? 0)}
                     </p>
                     <div className="flex flex-wrap items-end gap-2">
                       <div className="space-y-1.5">

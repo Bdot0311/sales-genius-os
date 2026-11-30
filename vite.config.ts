@@ -11,6 +11,9 @@ export default defineConfig(({ mode, isSsrBuild }) => ({
   server: {
     host: "::",
     port: 8080,
+    // Mounted preview files do not reliably emit native filesystem events.
+    // Polling keeps Vite's transformed modules in sync with the saved source.
+    watch: { usePolling: true, interval: 1000 },
   },
   plugins: [
     react(),

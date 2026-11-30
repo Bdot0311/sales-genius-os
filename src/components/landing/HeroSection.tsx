@@ -18,7 +18,6 @@ export const HeroSection = () => {
       aria-labelledby="hero-heading"
     >
       <div className="relative z-20 mx-auto flex w-full max-w-[38rem] flex-col items-center px-5 text-center sm:max-w-5xl sm:px-6">
-
         {/* Badge — paints immediately (no opacity-0 start) to protect LCP */}
         <div className="mb-6 max-w-full sm:mb-10">
           <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-border bg-muted/50 px-3 py-2 text-[11px] leading-tight text-foreground/95 sm:flex-nowrap sm:gap-2.5 sm:px-4 sm:text-xs">

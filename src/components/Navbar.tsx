@@ -3,6 +3,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Menu, X, ArrowRight } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { SeasonalOffer } from "@/components/landing/SeasonalOffer";
 
 // Use public path for maximum compatibility across all devices
 const LOGO_URL = "/outreign-logo-small.webp";
@@ -12,6 +13,14 @@ export const Navbar = () => {
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -68,20 +77,14 @@ export const Navbar = () => {
         </defs>
       </svg>
     <nav
-      className={`fixed left-0 right-0 z-50 transition-all duration-300 ${
-        isScrolled ? 'border-b' : ''
-      }`}
-      style={{
-        top: 'env(safe-area-inset-top, 0px)',
-        background: isScrolled ? 'hsl(var(--background) / 0.92)' : 'transparent',
-        borderColor: isScrolled ? 'hsl(var(--primary) / 0.18)' : 'transparent',
-      }}
+      className={`marketing-header fixed left-0 right-0 z-50 transition-colors duration-300 ${isScrolled ? 'is-scrolled' : ''} ${isMenuOpen ? 'is-open' : ''}`}
       role="navigation"
       aria-label="Main navigation"
     >
+      {(location.pathname === "/" || location.pathname === "/index") && <SeasonalOffer />}
       <div className="container mx-auto px-4 sm:px-6">
         <div className="max-w-[1120px] mx-auto">
-          <div className="flex items-center justify-between h-14 sm:h-16">
+          <div className="flex h-16 items-center justify-between gap-3">
 
             {/* Logo */}
             <div
@@ -123,9 +126,10 @@ export const Navbar = () => {
             </div>
 
             {/* CTA Buttons */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               {/* Light/dark display toggle */}
-              <ThemeToggle />
+              <div className="hidden md:block"><ThemeToggle /></div>
+              <Button className="h-9 rounded-full px-4 text-xs font-semibold md:hidden" onClick={() => handleNavigation("/auth")}>Start free</Button>
 
               {/* De-emphasized Login */}
               <button
@@ -152,9 +156,10 @@ export const Navbar = () => {
               <Button
                 variant="ghost"
                 size="icon"
-                className="md:hidden w-10 h-10"
+                className="h-10 w-10 rounded-lg border border-border bg-secondary/50 text-foreground md:hidden"
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
                 aria-expanded={isMenuOpen}
+                aria-controls="mobile-site-navigation"
                 aria-label={isMenuOpen ? "Close menu" : "Open menu"}
               >
                 {isMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -166,43 +171,31 @@ export const Navbar = () => {
       </div>
 
       {/* Mobile Menu */}
-      <div
-        className={`md:hidden overflow-hidden transition-all duration-200 ${
-          isMenuOpen ? 'max-h-[520px] opacity-100' : 'max-h-0 opacity-0'
-        }`}
-        role="menu"
-      >
-          <div className="bg-background/95 border-b border-border/40">
-          <div className="container mx-auto px-4 py-3 space-y-1">
+      {isMenuOpen && <div id="mobile-site-navigation" className="marketing-mobile-menu max-h-[calc(100dvh-9rem-env(safe-area-inset-top,0px))] overflow-y-auto border-t border-border bg-background md:hidden">
+          <div className="container mx-auto px-5 pb-5 pt-2">
             {navLinks.map((link) => (
-              <button
-                key={link.label}
-                onClick={() => handleNavigation(link.path)}
-                className="w-full text-left px-4 py-3 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors text-base"
-                role="menuitem"
-              >
-                {link.label}
-              </button>
-            ))}
-            <div className="pt-3 border-t border-border/40 mt-3 flex flex-col gap-2">
-              <Button
-                className="w-full bg-foreground text-background hover:bg-foreground/90 font-medium"
-                onClick={() => { navigate("/auth"); setIsMenuOpen(false); }}
-              >
-                Start free
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
               <Button
                 variant="ghost"
-                className="w-full text-muted-foreground"
+                key={link.label}
+                onClick={() => handleNavigation(link.path)}
+                className="h-12 w-full justify-between rounded-none border-b border-border/50 px-1 text-base font-medium text-foreground hover:bg-secondary/50"
+              >
+                {link.label}
+                <ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />
+              </Button>
+            ))}
+            <div className="mt-4 flex items-center justify-between">
+              <Button
+                variant="outline"
+                className="h-10 rounded-full px-6 font-medium"
                 onClick={() => { navigate("/auth"); setIsMenuOpen(false); }}
               >
-                Login
+                Log in
               </Button>
+              <div className="flex items-center gap-2 text-xs text-foreground"><span>Appearance</span><ThemeToggle /></div>
             </div>
           </div>
-        </div>
-      </div>
+      </div>}
     </nav>
     </>
   );

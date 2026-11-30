@@ -113,7 +113,7 @@ export const OrganizationSchema = ({
     "sameAs": [
       "https://x.com/buildwitbrandon",
       "https://www.linkedin.com/company/outregin-io",
-      "https://www.producthunt.com/products/outreign-io",
+      "https://www.producthunt.com/products/outreign",
       "https://www.linkedin.com/in/buildwitbrandon"
     ],
     "contactPoint": [
