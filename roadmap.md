@@ -1,5 +1,6 @@
 # Black Friday / Cyber Monday public offer — November 30, 2026
 
+- [x] Moved homepage offer into an animated full-width header announcement bar with reduced-motion support; pricing showcase unchanged. Phone/desktop current-source checks confirm header placement, no horizontal overflow and working pricing link; three offer tests passed. Default preview modules remain stale, so verification bypassed cached source copies.
 - [x] Refined homepage to a compact branded banner and pricing to an unframed editorial offer showcase with landing-page typography, purple shimmer and pill controls. Verified phone/desktop actions and both themes; 36 tests pass, preview build OK. Recovered stale preview transformation before normal-browser verification.
 - [x] Fixed stale transformed page responses by enabling file-watcher polling for mounted preview files. Normal preview (no cache bypass) now shows both banners at 440px and 1280px; copy-code and plan links work, no browser errors/overflow, 36 tests pass and preview build OK.
 - [x] Showcase first month free on any plan with checkout code BF26 on the homepage and pricing page; deadline Tuesday, December 1, 2026 at 11:59 PM ET.

@@ -42,7 +42,7 @@ export function SeasonalOffer({ pricing = false }: { pricing?: boolean }) {
   );
 
   return (
-    <aside aria-label="Black Friday and Cyber Monday offer" className={pricing ? "mb-10 w-full border-b border-border bg-background px-4 pt-6 pb-10 text-center text-foreground sm:mb-12 sm:pb-12" : "mb-5 w-full rounded-lg border border-border bg-muted/40 px-3 py-3 text-foreground backdrop-blur-sm sm:mb-8 sm:px-5"}>
+    <aside aria-label="Black Friday and Cyber Monday offer" className={pricing ? "mb-10 w-full border-b border-border bg-background px-4 pt-6 pb-10 text-center text-foreground sm:mb-12 sm:pb-12" : "deal-announcement relative w-full overflow-hidden border-b border-primary/30 bg-secondary text-secondary-foreground"}>
       {pricing ? (
         <>
           <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-4 py-2 text-xs font-medium text-foreground">
@@ -60,15 +60,12 @@ export function SeasonalOffer({ pricing = false }: { pricing?: boolean }) {
           <p className="mt-5 text-xs leading-relaxed text-foreground/80">Ends {BLACK_FRIDAY_OFFER.deadlineLabel}.<br />Regular plan pricing applies after the free month.</p>
         </>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm">
-            <span className="flex items-center gap-2 text-xs font-medium"><TicketPercent className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />Black Friday / Cyber Monday</span>
-            <span className="font-semibold">First month free on any plan.</span>
-            {codeButton}
-            <Button asChild variant="link" className="h-8 p-0 text-xs text-foreground"><Link to="/pricing">View deal <ArrowRight aria-hidden="true" /></Link></Button>
-          </div>
-          <p className="mt-1 text-center text-[11px] leading-relaxed text-foreground/80">Use BF26 at checkout · Ends {BLACK_FRIDAY_OFFER.deadlineLabel}</p>
-        </>
+        <Button asChild variant="link" className="relative z-10 flex h-auto min-h-16 w-full flex-col gap-1 whitespace-normal rounded-none px-3 py-2 text-center text-secondary-foreground hover:text-secondary-foreground sm:min-h-11 sm:flex-row sm:gap-3 sm:py-1">
+          <Link to="/pricing">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold"><TicketPercent className="h-4 w-4 text-primary" aria-hidden="true" /><span className="hidden sm:inline">Black Friday / Cyber Monday · </span>First month free on any plan.</span>
+            <span className="inline-flex items-center gap-2 text-[11px] sm:text-xs">Use <strong className="font-mono">BF26</strong> at checkout · Ends Tue, Dec 1, 11:59 PM ET <ArrowRight aria-hidden="true" /></span>
+          </Link>
+        </Button>
       )}
       <span role="status" className="sr-only">{copied ? "Code BF26 copied to clipboard" : ""}</span>
     </aside>

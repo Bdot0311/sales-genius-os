@@ -3,6 +3,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Menu, X, ArrowRight } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { SeasonalOffer } from "@/components/landing/SeasonalOffer";
 
 // Use public path for maximum compatibility across all devices
 const LOGO_URL = "/outreign-logo-small.webp";
@@ -79,6 +80,7 @@ export const Navbar = () => {
       role="navigation"
       aria-label="Main navigation"
     >
+      {(location.pathname === "/" || location.pathname === "/index") && <SeasonalOffer />}
       <div className="container mx-auto px-4 sm:px-6">
         <div className="max-w-[1120px] mx-auto">
           <div className="flex items-center justify-between h-14 sm:h-16">
