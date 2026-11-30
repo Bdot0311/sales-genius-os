@@ -591,7 +591,7 @@ const App = () => {
                <Route path="/onboarding" element={<Onboarding />} />
                <Route path="/dashboard" element={<MaintenanceGuard><Dashboard /></MaintenanceGuard>} />
               <Route path="/dashboard/whats-new" element={<MaintenanceGuard><WhatsNew /></MaintenanceGuard>} />
-              <Route path="/dashboard/bulk-runs" element={<Navigate to="/dashboard/agent?tab=background" replace />} />
+              <Route path="/dashboard/bulk-runs" element={<Navigate to="/dashboard/agent?tab=bulk-runs" replace />} />
               <Route path="/dashboard/leads" element={<MaintenanceGuard><Leads /></MaintenanceGuard>} />
               <Route path="/dashboard/leads/saved" element={<MaintenanceGuard><SavedLeads /></MaintenanceGuard>} />
               <Route path="/dashboard/accounts" element={<MaintenanceGuard><Accounts /></MaintenanceGuard>} />

@@ -55,6 +55,13 @@ describe("what is still running, summarised", () => {
     expect(labelForKind("something-new", 3)).toBe("items");
     expect(labelForKind("something-new", 1)).toBe("item");
   });
+
+  it("names a mission instead of calling it an item", () => {
+    expect(labelForKind("mission", 1)).toBe("mission");
+    expect(labelForKind("mission", 4)).toBe("missions");
+    expect(describeWork([job("mission", 2, 1)])).toBe("1 of 2 missions");
+    expect(describeWork([job("mission", 0, 0)])).toBe("mission starting");
+  });
 });
 
 describe("it lives in the shell, which is the whole point", () => {
