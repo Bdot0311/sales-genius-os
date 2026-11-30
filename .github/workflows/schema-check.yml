@@ -210,15 +210,16 @@ jobs:
       #
       # Those five share the audit_test database and race each other when
       # vitest runs them in parallel: run locally on their own they fail 1-2
-      # tests, and the count moves between runs. This file creates a throwaway
-      # database per test so it cannot collide with anything, but running it
-      # beside them still shifts their timing. A separate step keeps it out of
-      # that and keeps a failure here attributable.
+      # tests, and the count moves between runs. The files in this step each
+      # create a throwaway database per test so they cannot collide with
+      # anything, but running them beside the shared database still shifts
+      # its timing. A separate step keeps them out of that and keeps a
+      # failure here attributable.
       - name: Outcome data layer against postgres
         env:
           AUDIT_PG_URL: postgresql://audit:audit@localhost:5432/audit_test
           AUDIT_PG_REQUIRED: "1"
-        run: npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts
+        run: npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts
 
   # generate-email injects the GTM skills into its prompt by importing
   # _shared/skills.generated.ts, which is compiled from .claude/skills. Editing
