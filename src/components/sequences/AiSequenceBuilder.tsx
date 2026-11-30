@@ -199,7 +199,8 @@ export const AiSequenceBuilder = () => {
           .from("email_sequences")
           .select("id", { count: "exact", head: true })
           .eq("user_id", user.id)
-          .eq("status", "active");
+          .eq("status", "active")
+          .eq("is_agent_followup", false);
         if (countError) throw countError;
         const remaining = Math.max(0, maxActive - (count ?? 0));
         if (leadIds.length > remaining) {

@@ -2979,6 +2979,7 @@ export type Database = {
           demo_seed: boolean
           description: string | null
           id: string
+          is_agent_followup: boolean
           name: string
           status: string
           total_completed: number | null
@@ -2993,6 +2994,7 @@ export type Database = {
           demo_seed?: boolean
           description?: string | null
           id?: string
+          is_agent_followup?: boolean
           name: string
           status?: string
           total_completed?: number | null
@@ -3007,6 +3009,7 @@ export type Database = {
           demo_seed?: boolean
           description?: string | null
           id?: string
+          is_agent_followup?: boolean
           name?: string
           status?: string
           total_completed?: number | null

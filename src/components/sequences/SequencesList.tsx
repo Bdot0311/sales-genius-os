@@ -164,7 +164,7 @@ export function SequencesList() {
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
 
-  const activeSequences = sequences.filter(s => s.status === 'active').length;
+  const activeSequences = sequences.filter(s => s.status === 'active' && !(s as { is_agent_followup?: boolean }).is_agent_followup).length;
   const maxSequences = features.activeSequences;
   const isUnlimited = maxSequences === -1 || isAdmin;
   const canCreateMore = isUnlimited || activeSequences < maxSequences;

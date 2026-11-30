@@ -65,6 +65,12 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- AI SDR per-lead follow-ups (is_agent_followup) are agent plumbing, not
+  -- user campaigns: they neither take a slot nor get refused one.
+  IF COALESCE(to_jsonb(NEW)->>'is_agent_followup', 'false')::boolean THEN
+    RETURN NEW;
+  END IF;
+
   -- The page treats an admin as unlimited. Skip the lookup when the role
   -- helper is not installed (a local test database, or a database that has
   -- not created app_role yet) rather than failing every activation.
@@ -101,6 +107,7 @@ BEGIN
     FROM public.email_sequences
    WHERE user_id = NEW.user_id
      AND status = 'active'
+     AND NOT COALESCE((to_jsonb(email_sequences)->>'is_agent_followup')::boolean, false)
      AND id IS DISTINCT FROM NEW.id;
 
   IF v_active >= v_limit THEN

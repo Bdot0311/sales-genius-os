@@ -603,6 +603,20 @@
       "when": 1795397431727,
       "tag": "0085_preserve_saved_draft_duplicate_window",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796073149647,
+      "tag": "0086_agent_followups_exempt_from_sequence_cap",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796073167420,
+      "tag": "0087_guard_agent_followup_flag",
+      "breakpoints": true
     }
   ]
 }
