@@ -201,11 +201,19 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
+      # --testTimeout=30000 because these provision a database.
+      #
+      # vitest allows a test 5 seconds. A test here creates a database, installs
+      # a schema into it and drops it again, and Postgres serialises CREATE
+      # DATABASE, so under a parallel batch one test waits behind the others.
+      # outcome-data-layer-db failed on #416 with "Test timed out in 5000ms" --
+      # not an assertion, the clock -- and passed on the next run, which is the
+      # shape of a budget that is too small rather than a defect.
       - name: Local database contention tests
         env:
           AUDIT_PG_URL: postgresql://audit:audit@localhost:5432/audit_test
           AUDIT_PG_REQUIRED: "1"
-        run: npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts src/lib/research-snapshots-db.test.ts
+        run: npx vitest run --testTimeout=30000 src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts src/lib/research-snapshots-db.test.ts
       # Its own step, not appended to the list above.
       #
       # Those five share the audit_test database and race each other when
@@ -219,7 +227,7 @@ jobs:
         env:
           AUDIT_PG_URL: postgresql://audit:audit@localhost:5432/audit_test
           AUDIT_PG_REQUIRED: "1"
-        run: npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts src/lib/ai-usage-credits.test.ts
+        run: npx vitest run --testTimeout=30000 src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts src/lib/ai-usage-credits.test.ts
 
   # generate-email injects the GTM skills into its prompt by importing
   # _shared/skills.generated.ts, which is compiled from .claude/skills. Editing
