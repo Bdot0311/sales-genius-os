@@ -258,6 +258,12 @@ const modules = [
     tagline: "A coach that already read your pipeline.",
     description: "Ask what to do next and get answers from your own deals, lead scores and stalled threads. Included on every plan. 5 messages a month on Explore, unlimited on Agency.",
   },
+  {
+    number: "06",
+    title: "Agent Skills",
+    tagline: "Teach the agent how you work, then invoke it by name.",
+    description: "Write \u2018/our-icp draft these\u2019 and the agent follows your instructions for that turn. Premade skills for cold email, follow-ups and objections are on every plan; paid plans add your own, written once and reused.",
+  },
 ];
 
 const alsoIncluded = [

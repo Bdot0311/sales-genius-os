@@ -54,6 +54,7 @@ const freePlan: FreePlan = {
     "View-only dashboard access",
     "Summary analytics",
     "AI Sales Coach — 5 messages / month",
+    "Premade agent skills — invoke any with /name",
     "All integrations (Gmail, Outlook, CRMs, Calendly)",
     "Help center access",
     "🤖 Explore Agent — 1 agent build, drafts leads + replies for your approval (3/day)",
@@ -77,6 +78,7 @@ const paidPlans: PaidPlan[] = [
     monthlyEmails: 50000,
     features: [
       "Prospect search & verified emails",
+      "3 custom agent skills, plus every premade one",
       "ICP Builder (3 profiles)",
       "Email quality checker",
       "AI email generator",
@@ -104,6 +106,7 @@ const paidPlans: PaidPlan[] = [
     monthlyEmails: 250000,
     features: [
       "Everything in Starter, plus:",
+      "10 custom agent skills",
       "Unified reply inbox with AI drafts",
       "Deliverability dashboard & warmup",
       "ICP lookalike discovery",
@@ -132,6 +135,7 @@ const paidPlans: PaidPlan[] = [
     monthlyEmails: 1000000,
     features: [
       "Everything in Growth, plus:",
+      "Unlimited custom agent skills",
       "Sequence branching & A/B testing",
       "Unlimited ICP profiles",
       "API & MCP access — 120 req/min, 50,000/day",
@@ -178,6 +182,7 @@ const comparisonCategories = [
       { name: "Monthly search / prospect allowance", free: "100 searches", starter: "1,000 prospects", growth: "2,500 prospects", pro: "5,000 prospects", agency: "15,000 prospects" },
       { name: "Daily prospect limit", free: "100", starter: "100", growth: "250", pro: "500", agency: "1,500" },
       { name: "Monthly email sends", free: "100", starter: "50,000", growth: "250,000", pro: "1,000,000", agency: "Unlimited" },
+      { name: "Agent skills (/name)", free: "Premade only", starter: "Premade + 3 custom", growth: "Premade + 10 custom", pro: "Premade + unlimited", agency: "Premade + unlimited" },
       { name: "Prospect search", free: "100/mo", starter: true, growth: true, pro: true, agency: true },
       { name: "Verified email data", free: false, starter: true, growth: true, pro: true, agency: true },
       { name: "Advanced prospect filters", free: false, starter: false, growth: true, pro: true, agency: true },

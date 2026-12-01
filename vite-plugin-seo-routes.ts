@@ -121,6 +121,15 @@ const ROUTES: RouteMeta[] = [
       "Ranked prospects, verified emails, and an AI SDR agent that works the replies from your Gmail. Free plan included.",
   },
   {
+    path: "/ai-agent-skills",
+    title: "Agent Skills: Teach Your AI SDR How You Work | OutReign",
+    description:
+      "Write a skill once, then invoke it by name. '/our-icp draft these' applies your own instructions to that request. Premade skills on every plan, custom ones on paid plans.",
+    socialTitle: "Teach the agent how you work, once.",
+    socialDescription:
+      "Invoke a skill by name and the agent follows your instructions for that request. Ten premade skills free on every plan.",
+  },
+  {
     path: "/stop-emails-going-to-spam",
     title: "How to Stop Your Cold Emails Going to Spam | OutReign",
     description:
@@ -493,7 +502,7 @@ function renderSitemap(_buildDate: string): string {
       // Commercial intent: someone searching these has already decided to move.
       return "0.9";
     }
-    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software" || path === "/prospect-research" || path === "/stop-emails-going-to-spam") return "0.8";
+    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software" || path === "/prospect-research" || path === "/stop-emails-going-to-spam" || path === "/ai-agent-skills") return "0.8";
     if (path.startsWith("/blog/")) return "0.7";
     if (path.startsWith("/help/")) return "0.6";
     return "0.5";

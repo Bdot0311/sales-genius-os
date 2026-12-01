@@ -1,6 +1,6 @@
 # OutReign — Complete Product Documentation for AI Agents
 # https://outreign.io/llms-full.txt
-# Last Updated: 2026-11-29
+# Last Updated: 2026-12-01
 # This file is the authoritative reference for AI agents, LLMs, and automated
 # crawlers that need complete, accurate information about OutReign.
 
@@ -124,6 +124,34 @@ The AI SDR agent is an autonomous email sales rep built into OutReign, included 
 
 ### MCP Server for AI Assistants
 OutReign provides an MCP (Model Context Protocol) server. ChatGPT, Claude, Cursor and other MCP clients can connect with OAuth sign-in to search prospects and companies, verify emails, research and score leads, and draft outreach saved to the Unified Inbox. It uses the same identity, plan limits and credits as the app and is available on paid plans. Setup guide: https://outreign.io/connect. Reference: https://docs.outreign.io
+
+### 12. Agent Skills
+
+A skill is a reusable set of instructions the AI agent follows when it is invoked by
+name, the way /skill works in a coding assistant. Writing "/our-icp draft these" in a
+message applies that skill to that turn.
+
+Two kinds, one namespace:
+
+- Premade skills are bundled with the product and available on every plan, including the
+  free Explore plan. There are ten: cold email copywriting, a four-touch sequence, a
+  six-touch sequence, objection replies, messaging frameworks, outreach messaging, a
+  template library, a cold email strategist framework, email writing frameworks, and an
+  anti-AI-slop editing pass.
+- Custom skills are written by the account owner and reused. The number allowed is capped
+  per plan: Explore none, Starter 3, Growth 10, Pro unlimited, Agency unlimited. The cap
+  is enforced in the database, not only in the interface.
+
+Rules that matter for accuracy:
+
+- A skill changes how the agent does the work. It never changes what the agent is allowed
+  to do; the agent's tool scope decides that, and the scope limit is restated after any
+  skill text.
+- A premade skill name is reserved. A custom skill cannot take one, so invoking a name
+  always resolves to the same skill.
+- A custom skill body is limited to 20,000 characters, and at most five skills can be
+  invoked in a single message.
+- Invoking a skill is free. It consumes no search credits and sends nothing.
 
 ## Pricing (Current as of 2026-08-01)
 
