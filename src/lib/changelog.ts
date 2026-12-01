@@ -116,6 +116,15 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-01-cost-per-lead-template",
+    date: "2026-12-01",
+    title: "New hand-written Cost Per Lead template",
+    summary: "A short, proven cold email you can use as written.",
+    items: [
+      { tag: "new", title: "Cost Per Lead template", description: "Pick Cost Per Lead in Outreach Studio to fill each selected lead's email with the hand-written copy, with only their first name added. You can still edit any email before sending.", href: "/dashboard/outreach" },
+    ],
+  },
+  {
     id: "2026-11-23-draft-delivery",
     date: "2026-11-23",
     title: "Send or schedule your saved drafts",
