@@ -523,6 +523,18 @@ const ColdEmailSoftware = () => {
           </section>
         </main>
 
+        {/* Where to go next. Nothing linked to the two pages written for the
+            questions the AEO audit found no vendor answering, and an unlinked
+            page collects no internal authority however good it is. */}
+        <section className="mx-auto max-w-3xl px-6 pb-16 text-sm" aria-label="Related reading" style={{ color: "hsl(240 10% 70%)" }}>
+          <p>
+            More on getting it read:{" "}
+            <Link to="/stop-emails-going-to-spam" className="underline underline-offset-4">how to stop cold emails going to spam</Link>{" "}
+            and{" "}
+            <Link to="/prospect-research" className="underline underline-offset-4">researching every prospect without the hours</Link>.
+          </p>
+        </section>
+
         <Suspense fallback={<SectionLoader />}>
           <FooterSection />
         </Suspense>
