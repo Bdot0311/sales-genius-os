@@ -290,7 +290,7 @@ const comparisonCategories = [
 
 const creditFAQs = [
   { question: "What are verified prospects?", answer: "Verified prospects are contacts with confirmed, up-to-date data including verified email addresses, job titles, and company information. Each prospect you contact counts toward your plan limits." },
-  { question: "Are you charging for searches?", answer: "No. Searches throughout the platform are completely free. Your plan limit only applies when you access verified prospect data." },
+  { question: "Are you charging for searches?", answer: "On a paid plan, yes: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
   { question: "What happens when I reach my limit?", answer: "You'll see a message letting you know you've reached your prospect limit. You can still access all your saved prospects, pipeline, and campaign features. Purchase a one-time credit pack or upgrade your plan to continue." },
   { question: "What about daily limits?", answer: "Each plan has a daily limit to ensure fair usage: Starter (100/day), Growth (250/day), Pro (500/day), Agency (1,500/day). If exceeded, you'll see a message asking you to try again tomorrow." },
   { question: "Can I purchase more verified prospects?", answer: "Yes. Purchase one-time credit packs anytime from your account settings or the pricing page. Choose from packs of 200, 400, or 600 prospects. No recurring commitment, just pay once." },

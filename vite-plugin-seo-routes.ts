@@ -121,6 +121,15 @@ const ROUTES: RouteMeta[] = [
       "Ranked prospects, verified emails, and an AI SDR agent that works the replies from your Gmail. Free plan included.",
   },
   {
+    path: "/stop-emails-going-to-spam",
+    title: "How to Stop Your Cold Emails Going to Spam | OutReign",
+    description:
+      "Five things decide whether cold email reaches the inbox, and the words in your email are the least important of them. What to fix, in the order that actually moves placement.",
+    socialTitle: "Your cold email copy is not why you are in spam.",
+    socialDescription:
+      "Authentication, bounces and sending volume decide placement. The wording comes last. What to fix, in order.",
+  },
+  {
     path: "/prospect-research",
     title: "Research Every Prospect Without Spending 20 Minutes Each | OutReign",
     description:
@@ -484,7 +493,7 @@ function renderSitemap(_buildDate: string): string {
       // Commercial intent: someone searching these has already decided to move.
       return "0.9";
     }
-    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software" || path === "/prospect-research") return "0.8";
+    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software" || path === "/prospect-research" || path === "/stop-emails-going-to-spam") return "0.8";
     if (path.startsWith("/blog/")) return "0.7";
     if (path.startsWith("/help/")) return "0.6";
     return "0.5";
