@@ -28,7 +28,20 @@ export const CORE_TOOLS = [
   // way list_leads does.
   "audit_email",
   "audit_sequence",
+  // Reading the skill list is core for the same reason auditing is: a build
+  // asked "what skills do I have" should answer from the account rather than
+  // from whatever the model remembers about skills in general. Read-only.
+  "list_agent_skills",
 ];
+
+/**
+ * Writing a skill is not core.
+ *
+ * A skill body is instruction text that shapes every later turn, so the
+ * ability to write one is a real grant and belongs in the picker rather than
+ * in every build by default. Reading the list is core; changing it is not.
+ */
+export const SKILL_TOOLS = ["save_agent_skill", "delete_agent_skill"];
 
 export const LEAD_GEN_TOOLS = [
   "find_leads",
@@ -189,6 +202,7 @@ export const ALL_AGENT_TOOLS = [
     ...CAMPAIGN_TOOLS,
     ...INBOX_TOOLS,
     ...DELIVERABILITY_TOOLS,
+    ...SKILL_TOOLS,
     ...FULL_CYCLE_EXTRA_TOOLS,
   ]),
 ];
@@ -324,6 +338,9 @@ export function scopeNoteFor(config: {
 // ---------------------------------------------------------------------------
 
 export const TOOL_CATALOG: Record<string, string> = {
+  list_agent_skills: "List the skills this account can invoke with /name: the premade ones everybody has and the custom ones this owner wrote. Read-only.",
+  save_agent_skill: "Create or rewrite one of this owner's custom skills. The plan caps how many custom skills exist and a premade name cannot be taken.",
+  delete_agent_skill: "Delete one of this owner's custom skills by its slug. Premade skills cannot be deleted.",
   list_reply_labels: "Read the outcome label on replies, who set it, and which ones the classifier was unsure about.",
   set_reply_label: "Correct the outcome label on a reply. Beats the classifier and survives re-analysis.",
   list_leads:

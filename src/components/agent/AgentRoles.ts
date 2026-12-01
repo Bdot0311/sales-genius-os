@@ -154,6 +154,15 @@ export const AGENT_TOOL_GROUPS: {
     label: "Autonomy",
     tools: [{ name: "run_full_agent", label: "Trigger a full agent run" }],
   },
+  {
+    label: "Skills",
+    // list_agent_skills is core, so it is not offered here: every build
+    // already has it. Only the ability to change the list is a grant.
+    tools: [
+      { name: "save_agent_skill", label: "Write a custom skill" },
+      { name: "delete_agent_skill", label: "Delete a custom skill" },
+    ],
+  },
 ];
 
 export const ALL_AGENT_TOOL_NAMES = AGENT_TOOL_GROUPS.flatMap((g) =>
