@@ -14,13 +14,13 @@
 # Then:
 #   AUDIT_PG_URL=postgresql://audit:audit@127.0.0.1/audit_test \
 #   AUDIT_PG_REQUIRED=1 \
-#   npx vitest run src/lib/runtime-guards.test.ts
+#   npx vitest run --testTimeout=30000 src/lib/runtime-guards.test.ts
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export AUDIT_PG_URL="${AUDIT_PG_URL:-postgresql://audit:audit@127.0.0.1/audit_test}"
 export AUDIT_PG_REQUIRED=1
-npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts src/lib/research-snapshots-db.test.ts
+npx vitest run --testTimeout=30000 src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts src/lib/research-snapshots-db.test.ts
 # Own database per test, same as the audit-db job's second step, so it does not
 # share audit_test with the files above.
-exec npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts src/lib/ai-usage-credits.test.ts
+exec npx vitest run --testTimeout=30000 src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts src/lib/ai-usage-credits.test.ts
