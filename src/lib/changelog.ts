@@ -156,13 +156,6 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [{ tag: "billing", title: "AppSumo subscription redemption", description: "Start from AppSumo’s activation link, sign in or create an account, and connect your subscription. Connecting is free and charges no credits; your plan and its limits then follow your AppSumo license status, and credits you have already used are kept.", href: "/appsumo" }, { tag: "fixed", title: "Leads-used limit matches your plan", description: "Settings now compares your saved lead count with your current tier's allowance, including 15,000 for Agency, instead of showing the Free limit and an incorrect upgrade warning. Your lead count and credits are unchanged.", href: "/settings?tab=credits" }, { tag: "new", title: "Optional marketing emails", description: "The final signup step lets you choose offers, product updates and blog newsletters. The box starts unchecked, and you can finish signup without selecting it." }, { tag: "new", title: "Scheduled agent missions", description: "Workspaces with access can set recurring prospecting and drafting goals, choose days and daily limits, review drafts, and pause or stop future runs. Access is controlled by your administrator.", href: "/dashboard/agent?tab=configuration" }, { tag: "improved", title: "Research-led bulk outreach", description: "Pick 5, 10, 15 or all matching leads. Studio bulk sends and each sequence touch generate separately from each recipient's research, instead of reusing one lead's email. Emails that fail research or quality checks are held back.", href: "/dashboard/outreach" }, { tag: "new", title: "Lead labels and filters in the lead picker", description: "The lead dropdown in Outreach Studio and the AI sequence builder now filters by Needs first touch, Needs follow-up, any label, intent and enrichment, and you can change a lead's label without leaving the page.", href: "/dashboard/outreach" }],
   },
   {
-    id: "2026-11-20-demo-video",
-    date: "2026-11-20",
-    title: "Watch the product demo right on the homepage",
-    summary: "See how it works now opens a short video walkthrough in place, instead of sending you to a separate page.",
-    items: [{ tag: "improved", title: "Demo video popup", description: "Click See how it works in the hero, Product Demo in the footer, or the exit popup and a video walkthrough plays right where you are. The old demo page is gone; old links to it open the video automatically.", href: "/?demo=1" }],
-  },
-  {
     id: "2026-11-18-lead-strategy",
     date: "2026-11-18",
     title: "Turn lead intelligence into a draft",
@@ -246,7 +239,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     summary: "Connect Zapier or Slack without the connection-saving error.",
     items: [
       { tag: "fixed", title: "Save webhook connections", description: "Zapier and Slack webhook settings now save and remain connected when you reload Integrations.", href: "/integrations" },
-      { tag: "improved", title: "OutReign API address", description: "API docs, inbound webhook URLs and the AI assistant connection now use api.outreign.io. Existing URLs keep working.", href: "/api-docs" },
+      { tag: "improved", title: "OutReign API address", description: "Your API address, inbound webhook URLs and the AI assistant connection now use api.outreign.io. Existing URLs keep working.", href: "/connect" },
     ],
   },
   {
@@ -699,13 +692,6 @@ export const CHANGELOG: ChangelogEntry[] = [
           "If the agent started a job and its reply was cut short, it now picks up right where it left off and finishes the work — and when it searches for leads, you can see the search happening as it runs.",
         href: "/dashboard/agent",
       },
-      {
-        tag: "improved",
-        title: "Every guide on the blog is now findable in search",
-        description:
-          "Only the earliest articles were listed for search engines, so newer guides could sit unfound for weeks. All 34 articles are now submitted to Google with their real publish dates, and new ones are added automatically the day they go up.",
-        href: "/blog",
-      },
     ],
   },
   {
@@ -771,13 +757,6 @@ export const CHANGELOG: ChangelogEntry[] = [
         description:
           "Alerts sent to your phone or desktop were being rejected before they arrived, so \"Send test notification\" reported nothing sent. That's fixed. Turn notifications back on once per device under Settings to re-register it.",
         href: "/settings?tab=notifications",
-      },
-      {
-        tag: "new",
-        title: "A page all about our cold email software",
-        description:
-          "There's now a dedicated page explaining how OutReign handles cold email end to end — picking who to email with ICP scoring, keeping you out of spam with verified addresses, and drafting every message for you.",
-        href: "/cold-email-software",
       },
     ],
   },

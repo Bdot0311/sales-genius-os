@@ -265,3 +265,57 @@ describe("the unread count", () => {
     expect(unreadCount(CHANGELOG[1].date)).toBe(1);
   });
 });
+
+/**
+ * What's New is for things a customer can see or do inside the app.
+ *
+ * The rule has been stated more than once and the file kept drifting anyway: a
+ * blog sitemap fix, a dedicated marketing page, a homepage video popup. Each was
+ * real work, and none of it is something a signed-in customer sees or does in the
+ * product, so listing them teaches a customer the changelog is about us.
+ *
+ * The marketing routes are read from App.tsx rather than restated here, so a
+ * landing page added tomorrow is covered by this the same day.
+ */
+describe("entries are things a customer can do in the app", () => {
+  const app = readFileSync("src/App.tsx", "utf8");
+  const prefixes = [
+    ...(app.match(/const PUBLIC_LANDING_PREFIXES = \[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g),
+  ].map((m) => m[1]);
+
+  const isMarketingRoute = (path: string) =>
+    path === "/" || prefixes.some((p) => p !== "/" && (path === p || path.startsWith(p + "/")));
+
+  // Wording that describes marketing or search-engine work as the change
+  // itself. "homepage" is deliberately absent: "sent back to the homepage still
+  // signed out" is a sign-in fix, and the href rule above is what catches a
+  // change that is actually about a marketing page.
+  const MARKETING_WORK =
+    /\bsearch engines?\b|\bsitemap\b|\bcrawler|\bSEO\b|\bblog (post|article)s?\b|\b(the|our) blog\b|\blanding page\b|\bmarketing page\b/i;
+
+  it("reads the marketing routes from the router", () => {
+    expect(prefixes.length).toBeGreaterThan(5);
+  });
+
+  it("never links to the marketing site", () => {
+    for (const item of CHANGELOG.flatMap((e) => e.items)) {
+      if (!item.href) continue;
+      const path = item.href.split(/[?#]/)[0];
+      expect(isMarketingRoute(path), `"${item.title}" links to ${item.href}, a marketing page`).toBe(false);
+    }
+  });
+
+  it("never announces marketing or search-engine work", () => {
+    for (const entry of CHANGELOG) {
+      const text = `${entry.title} ${entry.summary} ${entry.items
+        .map((i) => `${i.title} ${i.description}`)
+        .join(" ")}`;
+      expect(text, `${entry.id} reads as marketing/site work, not an in-app change`).not.toMatch(
+        MARKETING_WORK,
+      );
+    }
+    for (const item of ROADMAP) {
+      expect(`${item.title} ${item.description}`, item.title).not.toMatch(MARKETING_WORK);
+    }
+  });
+});
