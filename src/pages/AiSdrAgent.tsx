@@ -555,6 +555,16 @@ const AiSdrAgent = () => {
           </section>
         </main>
 
+        {/* Where to go next. See the note in ColdEmailSoftware. */}
+        <section className="mx-auto max-w-3xl px-6 pb-16 text-sm" aria-label="Related reading" style={{ color: "hsl(240 10% 70%)" }}>
+          <p>
+            The two jobs it does for you, explained on their own:{" "}
+            <Link to="/prospect-research" className="underline underline-offset-4">researching a prospect without the hours</Link>{" "}
+            and{" "}
+            <Link to="/stop-emails-going-to-spam" className="underline underline-offset-4">keeping the mail out of spam</Link>.
+          </p>
+        </section>
+
         <Suspense fallback={<SectionLoader />}>
           <FooterSection />
         </Suspense>

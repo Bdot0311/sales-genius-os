@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { sep } from "node:path";
 import { COMPETITORS } from "@/data/competitors";
 
 const ENTRY = readFileSync("src/entry-server.tsx", "utf8");
@@ -122,6 +123,51 @@ describe("the pages a crawler can read without running JavaScript", () => {
     // The allowlist must not outlive its entries.
     for (const path of Object.keys(HEAD_ONLY)) {
       expect(routed, `${path} is allowlisted but no longer routed`).toContain(path);
+    }
+  });
+
+  it("links every marketing page from somewhere in the app", () => {
+    /**
+     * A page nothing links to collects no internal authority, however good it
+     * is. That is how /blog came to be 63 dead ends, and it happened again
+     * immediately: /prospect-research and /stop-emails-going-to-spam were
+     * written because an AI-search audit found no vendor answering those two
+     * questions, and then shipped with nothing pointing at them -- one link,
+     * from each other. Being in the sitemap is not the same thing.
+     *
+     * App.tsx and entry-server are excluded from the scan on purpose: a path
+     * appears in both for routing, which is not a link.
+     */
+    const ROUTING = new Set(["src/App.tsx", "src/entry-server.tsx"]);
+    const files = globSync("src/**/*.{ts,tsx}")
+      .filter((f) => !ROUTING.has(f.split(sep).join("/")) && !f.includes(".test."));
+    const blob = files.map((f) => readFileSync(f, "utf8")).join("");
+
+    const UNLINKED: Record<string, string> = {
+      "/demo": "the footer opens it as a dialog rather than navigating, so there is no href to find",
+      "/install": "redirects straight to the extension store",
+    };
+    /**
+     * A link can be built rather than written. The eight /alternatives pages
+     * are rendered from the same COMPETITORS table that generates them, as
+     * `/alternatives/${slug}`, so their literal paths appear nowhere and a
+     * literal-only scan calls five of them orphans. A family whose template
+     * prefix is in the source counts as linked.
+     */
+    const linked = (r: string) => {
+      if (blob.includes(`"${r}"`) || blob.includes(`'${r}'`)) return true;
+      const family = r.slice(0, r.lastIndexOf("/") + 1);
+      return family.length > 1 && blob.includes(`${family}$\{`);
+    };
+    const orphans = [...routed].filter((r) => r !== "/" && !(r in UNLINKED) && !linked(r));
+    expect(
+      orphans,
+      `no page links to these, so nothing passes authority to them: ${orphans.join(", ")}. ` +
+        "Link each from a relevant page (the footer's product group is where the siblings live), " +
+        "or add it to UNLINKED above with the reason.",
+    ).toEqual([]);
+    for (const path of Object.keys(UNLINKED)) {
+      expect(routed, `${path} is listed as unlinked but no longer routed`).toContain(path);
     }
   });
 

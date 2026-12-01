@@ -23,6 +23,11 @@ const footerLinks = {
     { label: "Sales Ops Software", href: "/sales-operations-software" },
     { label: "AI SDR Agent", href: "/ai-sdr-agent" },
     { label: "Cold Email Software", href: "/cold-email-software" },
+    // The two pages written for the questions the AEO audit found no vendor
+    // answering. They sit with their siblings rather than nowhere: nothing
+    // linked to either one, which is how /blog got to be 63 dead ends.
+    { label: "Prospect Research", href: "/prospect-research" },
+    { label: "Inbox Placement", href: "/stop-emails-going-to-spam" },
     { label: "Connect to AI Agents", href: "/connect" },
   ],
   compare: [
