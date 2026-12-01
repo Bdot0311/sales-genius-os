@@ -825,6 +825,10 @@ const RESULT_CLAIM = /\b(?:helped|increased|grew|saved|boosted|doubled|tripled|r
 const VOICE_THEFT = /\b(?:i|we)\b[^.?\n]{0,80}\b(?:was invited|were invited|spoke|am speaking|are speaking|will speak)\b/i;
 const PROPOSAL = /\b(?:could|might|one idea|an idea|imagine|what if|would it|curious|happy to|can help|we can|i can|worth)\b/i;
 
+/** "Don't respond if ..." — the qualifying-question email's opening line. */
+const QUALIFIER_OPEN = /^(?:please\s+)?(?:don't|do not|no need to)\s+(?:respond|reply|write back|answer)\s+if\b/i;
+const QUALIFIER_LEAD = /^(?:but\s+)?(?:(?:please\s+)?(?:don't|do not|no need to)\s+(?:respond|reply|write back|answer)\s+if|if)\b\s*/i;
+
 export type LineGrounding = "offer" | "idea" | null;
 
 /**
@@ -885,6 +889,21 @@ export function lineGrounding(line: string, facts: string[], senderCorpus = "", 
     if (result && !senderText.includes(result[0].toLowerCase())) return null;
   }
   if (/\b(?:saw|noticed|congrats|congratulations|read that|heard|i see|looks like you|you(?:'re| are) (?:struggling|losing|missing))\b/i.test(line)) return null;
+  /*
+   * A qualifying condition ("Don't respond if your cost per lead is below
+   * $100." / "But if it's above, let me know...") states nothing as known
+   * about the prospect: it asks them to self-select. Its "don't" is an
+   * instruction, not a negated claim. Its topic must still come from the
+   * sender's description or the research, and numbers were checked above.
+   */
+  const qualifier = line.match(QUALIFIER_LEAD);
+  if (qualifier) {
+    const rest = contentWords(line.slice(qualifier[0].length).replace(/\b(?:let me know|i can show you how|show you how|we're doing it|we are doing it)\b/gi, " "));
+    if (!rest.length) return "idea";
+    const stems = corpusStems(known);
+    if (rest.filter((w) => suppliedBy(known, stems, w)).length / rest.length >= 0.4) return "idea";
+    return null;
+  }
   if (/\b(?:not|never|no longer|don't|doesn't|didn't|isn't|aren't)\b/i.test(line)) return null;
   const mine = contentWords(line);
   const share = (corpus: string) => {
@@ -915,7 +934,14 @@ export function subjectGrounded(subject: string, facts: string[], senderCorpus: 
   const known = `${facts.join(" ")} ${senderCorpus} ${company}`.toLowerCase();
   if (/\d/.test(subject) && !(subject.match(/\d[\d,.]*/g) ?? []).every((d) => known.includes(d))) return false;
   const stems = corpusStems(known);
-  return contentWords(subject).every((w) => suppliedBy(known, stems, w));
+  const words = contentWords(subject);
+  if (words.every((w) => suppliedBy(known, stems, w))) return true;
+  // A yes/no qualifying question asserts nothing; most of its topic words
+  // must still come from the sender's offer or the research.
+  if (/\?\s*$/.test(subject) && words.length) {
+    return words.filter((w) => suppliedBy(known, stems, w)).length / words.length >= 0.6;
+  }
+  return false;
 }
 
 const EVENT_PHRASE = /\b(?:ipos?|opening bell|invited to speak|funding round|series\s+[a-e]|panel|conference|keynote|acquisition|nasdaq)\b/gi;
@@ -1023,9 +1049,19 @@ export function bodyViolations(
       || (isAsk(part) && !/\d/.test(part) && contentWords(part).length <= 3 && !/\b(?:saw|noticed|struggl|losing|missing)\w*/i.test(part)));
     if (!lineOk) violations.push(line);
   }
-  const asks = lines.filter(isAsk);
+  // "...let me know and I can show you how" is the ask of a qualifying
+  // email; it counts only when no line is already a question.
+  const questionAsks = lines.filter(isAsk);
+  const asks = questionAsks.length ? questionAsks : lines.filter((line) => /\blet me know\b/i.test(line));
   if (words > 130) violations.push("The draft is longer than 130 words.");
-  if (shape === "first_touch" && observations !== 1) violations.push("The draft needs exactly one sourced observation.");
+  // A qualifying-question email uses research as reference for
+  // personalization, not body text: it may quote nothing when every line
+  // above was a grounded qualifier, offer or idea. Approved research must
+  // still exist (checked at the top). Other first touches keep one quote.
+  const qualifying = lines.some((line) => QUALIFIER_OPEN.test(line));
+  if (shape === "first_touch" && (qualifying ? observations > 1 : observations !== 1)) {
+    violations.push(qualifying ? "The draft needs at most one sourced observation." : "The draft needs exactly one sourced observation.");
+  }
   if (shape === "first_touch" && asks.length !== 1) violations.push("The draft needs exactly one ask.");
   if (shape === "continuation" && asks.length > 1) violations.push("The draft needs exactly one ask.");
   return [...new Set(violations)];

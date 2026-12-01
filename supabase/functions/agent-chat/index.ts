@@ -3,6 +3,7 @@ import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { playbookEnforcementRules } from "../_shared/cold-email-playbook.ts";
 import { packDraftRequest, workspaceFromRows } from "../_shared/draft-context.ts";
+import { AGENT_DRAFT_TEMPLATES } from "../_shared/use-case-campaign.ts";
 import {
   FOLLOW_UP_GOALS,
   draftForLead,
@@ -582,6 +583,12 @@ const TOOLS = [
             type: "string",
             description:
               "What to change, when redrafting. Pass the user's own words (e.g. 'too salesy, cut the product pitch'). Forces a structurally different email rather than a reword of the same one.",
+          },
+          template: {
+            type: "string",
+            enum: ["qualifying_question", "three_ideas", "one_sentence"],
+            description:
+              "Optional email template, the same ones Outreach Studio offers. qualifying_question: the subject is one yes/no question about the problem the sender's offer solves and the two-sentence body says 'don't respond if it's fine, but if not, let me know and I can show you how'. three_ideas: three researched use cases plus one question. one_sentence: one researched idea and a question in a single sentence. Research is still run and used as reference for personalization. Omit for the normal playbook.",
           },
           redraft: {
             type: "boolean",
@@ -1761,6 +1768,8 @@ serve(async (req) => {
      * this turn has already handled are dropped, because a worker that drafts
      * a lead twice writes one draft and pays for two generations.
      */
+    // The template the latest draft_outreach call chose, carried onto queued overflow.
+    let turnDraftTemplate = "";
     const queueWork = async (
       kind: "draft" | "enrich" | "score" | "research",
       leadIds: string[],
@@ -1851,7 +1860,7 @@ serve(async (req) => {
             agent_config_id: requestedAgentId,
             kind,
             request_text: kind === "draft"
-              ? packDraftRequest(userMessage.slice(0, 160), { batchInstruction: userMessage })
+              ? packDraftRequest(userMessage.slice(0, 160), { batchInstruction: userMessage, templateValue: turnDraftTemplate })
               : userMessage.slice(0, 500),
             autonomy: (thread as any).autonomy ?? "approval",
             // Only drafting reads these. The column is NOT NULL, so a research
@@ -3065,6 +3074,10 @@ serve(async (req) => {
           // same inputs mostly reproduces the same email, which reads to the
           // user as the request having been ignored.
           const feedback = String(args.feedback ?? "").trim().slice(0, 2000);
+          const draftTemplate = (AGENT_DRAFT_TEMPLATES as readonly string[]).includes(String(args.template ?? ""))
+            ? String(args.template)
+            : "";
+          turnDraftTemplate = draftTemplate;
 
           if (draftingProducedNothing) {
             return {
@@ -3206,6 +3219,7 @@ serve(async (req) => {
             profile,
             config,
             senderEmail,
+            templateValue: draftTemplate,
             batchInstruction: feedback
               ? `The user rejected the previous draft for this lead. What they want changed: ${feedback}. Write a different email — different opening beat and different structure, not a reword of the last one.`
               : userMessage,

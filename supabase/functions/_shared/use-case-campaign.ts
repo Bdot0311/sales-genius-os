@@ -7,6 +7,9 @@ export function useCaseCampaignFor(template: string, instruction = ""): UseCaseC
   return null;
 }
 
+/** Templates an AI agent may pick for draft_outreach. */
+export const AGENT_DRAFT_TEMPLATES = ["qualifying_question", "three_ideas", "one_sentence"] as const;
+
 export const USE_CASE_PRINCIPLES = `
 RESEARCH-LED USE-CASE CAMPAIGNS:
 Personalization means understanding how the sender can help this business, not demonstrating how many facts you found.
@@ -27,7 +30,7 @@ Shape, exactly two sentences in the body:
 2. "But if <it isn't>, let me know and I can show you how we're doing it <with the sender's value prop>."
 Example of the shape (do not copy its numbers): "Don't respond if your cost per lead is below $100. But if it's above, let me know and I can show you how we're doing it for ~$70."
 The value-prop slot is the ONLY variable part: fill it from the sender's own business description (what they sell and the result it delivers). Use a figure only if the sender's description states it verbatim; otherwise describe the outcome without numbers. Never invent prices, metrics, results or proof.
-Do not add a research observation, compliments, feature list, extra CTA or PS. At most 45 words. Greeting and sign-off are outside the body. Use the sender's own identity. Return only the email.`;
+Use the approved research findings as REFERENCE for personalization: read them to pick the problem and threshold this prospect most plausibly cares about, and word the condition for their business. Never paste, quote or summarize the findings in the body, and never state anything about the prospect as known. No compliments, feature list, extra CTA or PS. At most 45 words. Greeting and sign-off are outside the body. Use the sender's own identity. Return only the email.`;
 
 export function useCaseCampaignPrompt(strategy: UseCaseCampaign): string {
   if (strategy === "qualifying_question") return `${QUALIFYING_QUESTION_PROMPT}
