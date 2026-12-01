@@ -1,0 +1,127 @@
+{
+  "brand": "OutReign",
+  "aliases": [
+    "OutReign.io",
+    "Outreign",
+    "outreign.io"
+  ],
+  "domain": "outreign.io",
+  "sells": "B2B outbound platform: lead search with verified emails, AI-written cold email, sequences and reply handling",
+  "description": "OutReign is a B2B outbound sales platform for solo founders and small teams. It finds and scores prospects, verifies their email, drafts a personalised first email for each one, and runs the follow-ups and reply handling.",
+  "buyers": "solo founders and 1-10 person B2B sales teams who do their own outbound",
+  "market": "US",
+  "devtool": true,
+  "docs": "https://outreign.io/help",
+  "audiences": [
+    {
+      "title": "Solo founders",
+      "blurb": "founders doing their own outbound before hiring a first SDR"
+    },
+    {
+      "title": "Small B2B sales teams",
+      "blurb": "1-10 person teams replacing a stack of separate outbound tools"
+    }
+  ],
+  "not_confused_with": [
+    {
+      "name": "to outreign (English verb)",
+      "terms": [
+        "monarch",
+        "monarchy",
+        "queen",
+        "victoria",
+        "elizabeth",
+        "reigned",
+        "throne"
+      ]
+    },
+    {
+      "name": "outreign.lol",
+      "domain": "outreign.lol"
+    },
+    {
+      "name": "OutReign (Habbo radio manager)",
+      "terms": [
+        "habbo",
+        "radio manager",
+        "hotel navi"
+      ]
+    },
+    {
+      "name": "@outreigned (TikTok account)",
+      "terms": [
+        "tiktok",
+        "outreigned"
+      ]
+    },
+    {
+      "name": "SalesOS (former name, collides with unrelated companies)",
+      "terms": [
+        "zoominfo salesos",
+        "salesos crm"
+      ]
+    }
+  ],
+  "competitors": {
+    "Apollo": {
+      "domain": "apollo.io",
+      "aliases": [
+        "Apollo.io"
+      ]
+    },
+    "Instantly": {
+      "domain": "instantly.ai",
+      "aliases": [
+        "Instantly.ai"
+      ]
+    },
+    "Smartlead": {
+      "domain": "smartlead.ai",
+      "aliases": [
+        "Smartlead.ai"
+      ]
+    },
+    "Clay": {
+      "domain": "clay.com",
+      "aliases": [
+        "Clay.com"
+      ]
+    },
+    "Hunter": {
+      "domain": "hunter.io",
+      "aliases": [
+        "Hunter.io"
+      ]
+    },
+    "Lemlist": {
+      "domain": "lemlist.com"
+    },
+    "Saleshandy": {
+      "domain": "saleshandy.com"
+    },
+    "Salesloft": {
+      "domain": "salesloft.com"
+    },
+    "ZoomInfo": {
+      "domain": "zoominfo.com"
+    },
+    "Lusha": {
+      "domain": "lusha.com"
+    },
+    "Snov.io": {
+      "domain": "snov.io",
+      "aliases": [
+        "Snov"
+      ]
+    },
+    "Woodpecker": {
+      "domain": "woodpecker.co"
+    },
+    "Reply.io": {
+      "domain": "reply.io"
+    },
+    "Mailshake": {
+      "domain": "mailshake.com"
+    }
+  }
+}

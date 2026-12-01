@@ -1,0 +1,406 @@
+{
+  "domain": "outreign.io",
+  "homepage": {
+    "status": 200,
+    "final_url": "https://outreign.io/",
+    "raw_html_text_chars": 8906,
+    "schema_types": [
+      "AggregateOffer",
+      "Answer",
+      "FAQPage",
+      "ImageObject",
+      "Offer",
+      "Organization",
+      "Person",
+      "Question",
+      "SoftwareApplication",
+      "WebSite"
+    ],
+    "canonical": "https://outreign.io/"
+  },
+  "robots_txt": {
+    "status": 200,
+    "paths_checked": [
+      "/",
+      "/blog/",
+      "/docs/",
+      "/pricing"
+    ],
+    "blocked_paths": {}
+  },
+  "crawler_fetch": {
+    "OAI-SearchBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "ChatGPT-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "GPTBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "PerplexityBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Perplexity-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "ClaudeBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Claude-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "Googlebot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Bingbot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Meta-ExternalAgent": {
+      "status": 200,
+      "challenged": false
+    },
+    "Amazonbot": {
+      "status": 200,
+      "challenged": false
+    },
+    "DuckAssistBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "MistralAI-User": {
+      "status": 200,
+      "challenged": false
+    }
+  },
+  "crawler_fetch_caveat": "The CDN test sends each crawler's user agent from your own IP address. Cloudflare and other CDNs verify real bots by their IP addresses, so this can be wrong both ways: a CDN may block the fake bot while letting the real one in (common for Googlebot and Bingbot), or let the fake one in while blocking the real one. Confirm a block in the CDN's bot settings or server logs before fixing it.",
+  "llms_txt": {
+    "status": 200,
+    "present": true,
+    "lines": 159
+  },
+  "pricing_page": {
+    "url": "https://outreign.io/pricing",
+    "status": 200,
+    "raw_html_text_chars": 21407,
+    "prices_in_raw_html": [
+      "$39",
+      "$0",
+      "$39",
+      "$39",
+      "$89",
+      "$89",
+      "$179",
+      "$179",
+      "$249",
+      "$249",
+      "$2,500",
+      "$1,500"
+    ]
+  },
+  "sitemap": {
+    "sitemaps_found": [
+      "https://outreign.io/sitemap.xml"
+    ],
+    "fetch_errors": [],
+    "urls_counted": 138,
+    "urls_with_lastmod": 79,
+    "newest_lastmod": "2026-11-30",
+    "distinct_lastmod_dates": 61,
+    "note": ""
+  },
+  "subdomain_robots_txt": {},
+  "crawl": [
+    {
+      "url": "https://outreign.io/",
+      "status": 200,
+      "text_chars": 8906,
+      "canonical": "https://outreign.io/",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/pricing",
+      "status": 200,
+      "text_chars": 21407,
+      "canonical": "https://outreign.io/pricing",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog",
+      "status": 200,
+      "text_chars": 14476,
+      "canonical": "https://outreign.io/blog",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/vs-lusha",
+      "status": 200,
+      "text_chars": 11679,
+      "canonical": "https://outreign.io/vs-lusha",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/vs-apollo",
+      "status": 200,
+      "text_chars": 11842,
+      "canonical": "https://outreign.io/vs-apollo",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/vs-zoominfo",
+      "status": 200,
+      "text_chars": 11956,
+      "canonical": "https://outreign.io/vs-zoominfo",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/vs-instantly",
+      "status": 200,
+      "text_chars": 11992,
+      "canonical": "https://outreign.io/vs-instantly",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/vs-rocketreach",
+      "status": 200,
+      "text_chars": 13314,
+      "canonical": "https://outreign.io/vs-rocketreach",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/clay",
+      "status": 200,
+      "text_chars": 10318,
+      "canonical": "https://outreign.io/alternatives/clay",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/help/category/features",
+      "status": 200,
+      "text_chars": 9217,
+      "canonical": "https://outreign.io/help/category/features",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/email-warmup",
+      "status": 200,
+      "text_chars": 13707,
+      "canonical": "https://outreign.io/blog/email-warmup",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/hunter",
+      "status": 200,
+      "text_chars": 10190,
+      "canonical": "https://outreign.io/alternatives/hunter",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/help/category/integrations",
+      "status": 200,
+      "text_chars": 9211,
+      "canonical": "https://outreign.io/help/category/integrations",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/email-closing-lines",
+      "status": 200,
+      "text_chars": 16894,
+      "canonical": "https://outreign.io/blog/email-closing-lines",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/lemlist",
+      "status": 200,
+      "text_chars": 10499,
+      "canonical": "https://outreign.io/alternatives/lemlist",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/what-is-icp-scoring",
+      "status": 200,
+      "text_chars": 12889,
+      "canonical": "https://outreign.io/blog/what-is-icp-scoring",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/snov-io",
+      "status": 200,
+      "text_chars": 10146,
+      "canonical": "https://outreign.io/alternatives/snov-io",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/outreign-vs-instantly",
+      "status": 200,
+      "text_chars": 15477,
+      "canonical": "https://outreign.io/blog/outreign-vs-instantly",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/smartlead",
+      "status": 200,
+      "text_chars": 10323,
+      "canonical": "https://outreign.io/alternatives/smartlead",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-prospecting-guide",
+      "status": 200,
+      "text_chars": 18535,
+      "canonical": "https://outreign.io/blog/b2b-prospecting-guide",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/salesloft",
+      "status": 200,
+      "text_chars": 10138,
+      "canonical": "https://outreign.io/alternatives/salesloft",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/outreign-vs-rocketreach",
+      "status": 200,
+      "text_chars": 15685,
+      "canonical": "https://outreign.io/blog/outreign-vs-rocketreach",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/mailshake",
+      "status": 200,
+      "text_chars": 10150,
+      "canonical": "https://outreign.io/alternatives/mailshake",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/free-ai-sdr-for-founders",
+      "status": 200,
+      "text_chars": 11189,
+      "canonical": "https://outreign.io/blog/free-ai-sdr-for-founders",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/alternatives/woodpecker",
+      "status": 200,
+      "text_chars": 10022,
+      "canonical": "https://outreign.io/alternatives/woodpecker",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/ai-sdr-vs-human-sdr-cost",
+      "status": 200,
+      "text_chars": 11816,
+      "canonical": "https://outreign.io/blog/ai-sdr-vs-human-sdr-cost",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-buying-intent-signals",
+      "status": 200,
+      "text_chars": 19401,
+      "canonical": "https://outreign.io/blog/b2b-buying-intent-signals",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-icp-criteria-template",
+      "status": 200,
+      "text_chars": 15671,
+      "canonical": "https://outreign.io/blog/b2b-icp-criteria-template",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/ai-sdr-for-small-b2b-teams",
+      "status": 200,
+      "text_chars": 12204,
+      "canonical": "https://outreign.io/blog/ai-sdr-for-small-b2b-teams",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/lead-generation-mcp-server",
+      "status": 200,
+      "text_chars": 12854,
+      "canonical": "https://outreign.io/blog/lead-generation-mcp-server",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/partnership-email-templates",
+      "status": 200,
+      "text_chars": 21763,
+      "canonical": "https://outreign.io/blog/partnership-email-templates",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-email-verification-guide",
+      "status": 200,
+      "text_chars": 17680,
+      "canonical": "https://outreign.io/blog/b2b-email-verification-guide",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-lead-generation-guide-2026",
+      "status": 200,
+      "text_chars": 14915,
+      "canonical": "https://outreign.io/blog/b2b-lead-generation-guide-2026",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/best-b2b-lead-generation-tools",
+      "status": 200,
+      "text_chars": 14165,
+      "canonical": "https://outreign.io/blog/best-b2b-lead-generation-tools",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/cold-email-infrastructure-guide",
+      "status": 200,
+      "text_chars": 18406,
+      "canonical": "https://outreign.io/blog/cold-email-infrastructure-guide",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/icp-criteria-revenue-operations",
+      "status": 200,
+      "text_chars": 14586,
+      "canonical": "https://outreign.io/blog/icp-criteria-revenue-operations",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/apollo-alternative-for-founders",
+      "status": 200,
+      "text_chars": 13083,
+      "canonical": "https://outreign.io/blog/apollo-alternative-for-founders",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/b2b-lead-scoring-models-startups",
+      "status": 200,
+      "text_chars": 18632,
+      "canonical": "https://outreign.io/blog/b2b-lead-scoring-models-startups",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/apollo-vs-instantly-vs-salesloft",
+      "status": 200,
+      "text_chars": 14676,
+      "canonical": "https://outreign.io/blog/apollo-vs-instantly-vs-salesloft",
+      "noindex": false
+    },
+    {
+      "url": "https://outreign.io/blog/the-best-way-to-personalize-emails-at-scale",
+      "status": 200,
+      "text_chars": 15996,
+      "canonical": "https://outreign.io/blog/the-best-way-to-personalize-emails-at-scale",
+      "noindex": false
+    }
+  ],
+  "problems": [],
+  "could_not_fetch": []
+}
