@@ -374,7 +374,7 @@ EMAIL FRAMEWORK: The 4-Sentence Framework (observation → pain → solution →
 Purpose of this email: ${templateDescription || goal}
 
 STRUCTURE — exactly 4 sentences in the body (not counting greeting and sign-off):
-1. OBSERVATION: One specific, relevant observation about their company or role. Shows you understand their world. NOT a compliment. Quote the approved research sentence exactly; never restate it as "You..." or "Your team...".
+1. OBSERVATION: One specific, relevant observation about their company or role. Shows you understand their world. NOT a compliment. Use the approved research as reference to choose it: either quote one research sentence exactly, or ask about its topic; never paraphrase it into a statement such as "You..." or "Your team...".
 2. PAIN: One sentence naming the specific pressure or friction that observation creates for someone in their role.
 3. SOLUTION: One sentence explaining what you do and how it directly addresses that pain.
 4. CTA: One soft question, in your own words, answerable with yes or no.
@@ -1247,9 +1247,9 @@ STRICT RULES:
           websiteResearchBlock = [
             decision.facts.map((fact) => fact.span).join("\n"),
             "These are the only verified facts about this prospect. Write a real, personalized email using the copywriting skills and campaign shape above.",
-            "Use exactly one of these facts as the personalized observation, copied word for word (you may change the company's name, We or Our team to You for has/is/does/goes/hires/builds/runs/ships with the rest copied). Do not paraphrase it and add no other statement about the prospect.",
+            "These findings are REFERENCE for personalization, not body text. Read them to understand this business, then decide what idea or question would matter to them. Do not paste the findings into the email or summarize them. If you mention one, quote at most one exactly as written (you may change the company's name, We or Our team to You for has/is/does/goes/hires/builds/runs/ships with the rest copied); never paraphrase a finding into a statement, and add no other statement about the prospect as known.",
             "Describe the sender's offer only with what the sender's own description says. Never invent customers, metrics or case studies.",
-            "Then connect the offer to that fact as a suggestion using could, might or one idea, never as something you know about them. No numbers, names, pains or results that the sender's description does not state.",
+            "Then connect the offer to what the research shows as a suggestion using could, might or one idea, never as something you know about them. No numbers, names, pains or results that the sender's description does not state.",
             "Hi {first name}, at most 90 words, exactly one low-friction question as the ask, then the sender's name. No links.",
           ].join("\n");
         } else {

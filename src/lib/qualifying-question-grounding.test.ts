@@ -19,3 +19,14 @@ describe("research as reference, not body text", () => {
     expect(bodyViolations("Hi Sam,\n\nLet me know.\n\nBrandon", none, "Brandon", "", "Acme", "first_touch", sender)).toEqual(["No approved research is stored for this company."]);
   });
 });
+
+describe("any first touch may use research as reference", () => {
+  it("releases a draft whose question builds on a finding without quoting it", () => {
+    const body = "Hi Sam,\n\nHow are your outbound campaigns booking demos for SaaS teams right now?\n\nBrandon";
+    expect(bodyViolations(body, decision, "Brandon", "", "Acme", "first_touch", sender)).toEqual([]);
+  });
+  it("refuses a generic draft the research did not shape", () => {
+    const body = "Hi Sam,\n\nAre you short on new projects?\n\nBrandon";
+    expect(bodyViolations(body, decision, "Brandon", "", "Acme", "first_touch", sender).length).toBeGreaterThan(0);
+  });
+});

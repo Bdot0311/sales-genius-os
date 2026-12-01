@@ -829,6 +829,22 @@ const PROPOSAL = /\b(?:could|might|one idea|an idea|imagine|what if|would it|cur
 const QUALIFIER_OPEN = /^(?:please\s+)?(?:don't|do not|no need to)\s+(?:respond|reply|write back|answer)\s+if\b/i;
 const QUALIFIER_LEAD = /^(?:but\s+)?(?:(?:please\s+)?(?:don't|do not|no need to)\s+(?:respond|reply|write back|answer)\s+if|if)\b\s*/i;
 
+/** Does this line build on one finding's topic, without quoting it? */
+function researchInformed(line: string, spans: string[]): boolean {
+  // A real question opens with a question word; a claim with "?" appended
+  // ("Shippers hire X for Y?") is still a claim.
+  const asks = /\?\s*$/.test(line) && /^(?:but\s+|so\s+)?(?:how|what|which|who|when|where|why|is|are|do|does|did|would|could|can|will|have|has|should)\b/i.test(line);
+  if (!asks && !PROPOSAL.test(line)) return false;
+  const mine = contentWords(line);
+  if (mine.length < 2) return false;
+  return spans.some((span) => {
+    const text = span.toLowerCase();
+    const stems = corpusStems(text);
+    const hits = mine.filter((w) => suppliedBy(text, stems, w)).length;
+    return hits >= 2 && hits / mine.length >= 0.5;
+  });
+}
+
 export type LineGrounding = "offer" | "idea" | null;
 
 /**
@@ -1058,9 +1074,17 @@ export function bodyViolations(
   // personalization, not body text: it may quote nothing when every line
   // above was a grounded qualifier, offer or idea. Approved research must
   // still exist (checked at the top). Other first touches keep one quote.
+  // Research is reference for personalization, not body text. A first touch
+  // may quote one finding, or quote none when the research visibly shaped it:
+  // a qualifying-question email, or an idea/question line built on a
+  // finding's topic (most of its words, at least two, from one finding).
+  // Every line already passed grounding above, so nothing is stated as known.
   const qualifying = lines.some((line) => QUALIFIER_OPEN.test(line));
-  if (shape === "first_touch" && (qualifying ? observations > 1 : observations !== 1)) {
-    violations.push(qualifying ? "The draft needs at most one sourced observation." : "The draft needs exactly one sourced observation.");
+  const informed = qualifying || lines.some((line) => researchInformed(line, spans));
+  if (shape === "first_touch" && (observations > 1 || (observations === 0 && !informed))) {
+    violations.push(observations > 1
+      ? "The draft needs at most one sourced observation."
+      : "The draft needs to be personalized from the approved research.");
   }
   if (shape === "first_touch" && asks.length !== 1) violations.push("The draft needs exactly one ask.");
   if (shape === "continuation" && asks.length > 1) violations.push("The draft needs exactly one ask.");
