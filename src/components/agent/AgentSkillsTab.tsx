@@ -9,6 +9,28 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { MAX_SKILL_BODY_CHARS, MAX_SKILLS_PER_MESSAGE } from "@/lib/premade-skills";
 
 /**
+ * What to say when the function cannot be reached at all.
+ *
+ * supabase-js reports "Failed to send a request to the Edge Function" for any
+ * fetch that never produced a response. The common cause here is the one that
+ * is not a fault: agent-skills is new, and edge functions ship on a Lovable
+ * publish rather than on a merge, so between the site deploying and the
+ * functions deploying the browser's CORS preflight gets a 404 with no CORS
+ * headers and the request is blocked before a status exists to read.
+ *
+ * Showing the raw string tells a user nothing they can act on, and it is the
+ * same string for a dropped connection. So the tab says what is actually
+ * true -- skills are not available yet -- and keeps the original wording for
+ * whoever is reading a console.
+ */
+const UNREACHABLE = /failed to send a request|failed to fetch|networkerror/i;
+
+export const friendlyError = (message: string | undefined): string =>
+  message && UNREACHABLE.test(message)
+    ? "Skills are not reachable yet. If this workspace was updated in the last few minutes, the skills service is still deploying; try again shortly."
+    : (message ?? "Unknown error");
+
+/**
  * Skills, in the AI Agent tabs.
  *
  * Reads and writes through the agent-skills edge function rather than the
@@ -43,15 +65,18 @@ export function AgentSkillsTab() {
   const [draft, setDraft] = useState(emptyDraft);
   const [saving, setSaving] = useState(false);
   const [open, setOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     const { data: res, error } = await supabase.functions.invoke("agent-skills", { body: { action: "list" } });
     setLoading(false);
     if (error) {
-      toast({ title: "Could not load skills", description: error.message, variant: "destructive" });
+      setLoadError(friendlyError(error.message));
+      toast({ title: "Could not load skills", description: friendlyError(error.message), variant: "destructive" });
       return;
     }
+    setLoadError(null);
     setData(res as ListResponse);
   }, [toast]);
 
@@ -68,7 +93,7 @@ export function AgentSkillsTab() {
     // "Edge Function returned a non-2xx status code".
     const serverMessage = (res as { error?: string } | null)?.error;
     if (error || serverMessage) {
-      toast({ title: "Not saved", description: serverMessage ?? error?.message ?? "Unknown error", variant: "destructive" });
+      toast({ title: "Not saved", description: serverMessage ?? friendlyError(error?.message), variant: "destructive" });
       return;
     }
     toast({ title: `Saved /${draft.slug}`, description: `Write /${draft.slug} in a message to apply it.` });
@@ -80,7 +105,7 @@ export function AgentSkillsTab() {
   const remove = async (slug: string) => {
     const { error } = await supabase.functions.invoke("agent-skills", { body: { action: "delete", slug } });
     if (error) {
-      toast({ title: "Not deleted", description: error.message, variant: "destructive" });
+      toast({ title: "Not deleted", description: friendlyError(error.message), variant: "destructive" });
       return;
     }
     toast({ title: `Deleted /${slug}` });
@@ -89,6 +114,15 @@ export function AgentSkillsTab() {
 
   if (loading && !data) {
     return <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading skills…</div>;
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="py-10 space-y-3">
+        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
+      </div>
+    );
   }
 
   const atCap = data ? data.remaining !== "unlimited" && Number(data.remaining) <= 0 : false;
