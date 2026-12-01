@@ -144,7 +144,7 @@ export default function VsZoomInfo() {
             OutReign vs ZoomInfo
           </h1>
           <p className="text-lg font-light leading-relaxed mb-8" style={{ color: "hsl(0 0% 100% / 0.7)", maxWidth: "56ch", margin: "0 auto 2rem" }}>
-            ZoomInfo is enterprise B2B data — huge database, intent signals, custom contracts. OutReign is self-serve outbound for founders and small teams. Different buyers.
+            Pick ZoomInfo if you have a data budget, an annual contract to sign and a team to work the list it gives you. Pick OutReign if you want to start this afternoon on a monthly plan, with the list ranked and the first emails drafted for you. They are built for different buyers, and the price tells you which one you are.
           </p>
           <button
             onClick={() => navigate("/auth")}

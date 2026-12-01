@@ -145,7 +145,7 @@ export default function VsApollo() {
             OutReign vs Apollo
           </h1>
           <p className="text-lg font-light leading-relaxed mb-8" style={{ color: "hsl(0 0% 100% / 0.7)", maxWidth: "56ch", margin: "0 auto 2rem" }}>
-            Apollo gives you a database. OutReign tells you who to email first. Both are legitimate tools — the right one depends on where your bottleneck is.
+            Pick Apollo if the biggest contact database is the thing you are missing and you will do your own prioritising. Pick OutReign if you are one person or a small team and need the list already ranked, the addresses verified, and a first draft written for every lead. Apollo gives you a database; OutReign tells you who to email first.
           </p>
           <button
             onClick={() => navigate("/auth")}

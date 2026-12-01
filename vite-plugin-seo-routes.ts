@@ -121,6 +121,15 @@ const ROUTES: RouteMeta[] = [
       "Ranked prospects, verified emails, and an AI SDR agent that works the replies from your Gmail. Free plan included.",
   },
   {
+    path: "/prospect-research",
+    title: "Research Every Prospect Without Spending 20 Minutes Each | OutReign",
+    description:
+      "One person cannot hand-research every account. How to get a researched, personalised first email for each lead without doing the reading yourself, what it costs, and where it stops.",
+    socialTitle: "You cannot research every company before you email it. So do not.",
+    socialDescription:
+      "The research runs per lead, the draft quotes what it found, and you approve it. Free plan included.",
+  },
+  {
     path: "/cold-email-software",
     title: "Cold Email Software That Lands in the Inbox | OutReign",
     description:
@@ -475,7 +484,7 @@ function renderSitemap(_buildDate: string): string {
       // Commercial intent: someone searching these has already decided to move.
       return "0.9";
     }
-    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software") return "0.8";
+    if (path === "/blog" || path === "/help" || path === "/sales-operations-software" || path === "/ai-sdr-agent" || path === "/cold-email-software" || path === "/prospect-research") return "0.8";
     if (path.startsWith("/blog/")) return "0.7";
     if (path.startsWith("/help/")) return "0.6";
     return "0.5";

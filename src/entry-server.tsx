@@ -5,6 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Index from "./pages/Index";
 import ColdEmailSoftware from "./pages/ColdEmailSoftware";
+import ProspectResearch from "./pages/ProspectResearch";
 import AiSdrAgent from "./pages/AiSdrAgent";
 import SalesOperationsSoftware from "./pages/SalesOperationsSoftware";
 import VsApollo from "./pages/VsApollo";
@@ -65,6 +66,7 @@ type Prerenderable = { Component: ComponentType; pattern?: string };
 const PAGES: Record<string, Prerenderable> = {
   "/": { Component: Index },
   "/cold-email-software": { Component: ColdEmailSoftware },
+  "/prospect-research": { Component: ProspectResearch },
   "/ai-sdr-agent": { Component: AiSdrAgent },
   "/sales-operations-software": { Component: SalesOperationsSoftware },
   "/vs-apollo": { Component: VsApollo },

@@ -1,4 +1,27 @@
-import { blogPostsMeta, type BlogPostMeta } from "@/data/blog-index";
+import { type BlogPostMeta } from "@/data/blog-index";
+import { publicBlogPosts } from "@/data/public-blog-posts";
+
+/**
+ * Every article the site serves, metadata only.
+ *
+ * This used to read `blogPostsMeta`, the sixteen posts committed as source.
+ * The site serves seventy-nine: the rest come from the published-content
+ * snapshot and the search guides, merged in `publicBlogPosts`. So
+ * `relatedPosts` returned an empty list for sixty-three of them -- it looks
+ * the slug up in its pool and gives up when it is not there -- and those
+ * sixty-three rendered no "keep reading" at all. The fix for sixteen islands
+ * had been shipped while sixty-three were left exactly as they were.
+ *
+ * The snapshot is committed, so this is as crawler-visible as the static
+ * index was: the links are in the first HTML, not fetched afterwards. Bodies
+ * ride along on the import, which costs nothing where it is used, because the
+ * only page that calls this already loads them to render the article.
+ */
+const allPostsMeta: BlogPostMeta[] = publicBlogPosts.map(
+  ({ slug, title, description, publishedAt, readingTime, category, keywords }) => ({
+    slug, title, description, publishedAt, readingTime, category, keywords,
+  }),
+);
 
 /**
  * Near-duplicate categories, merged for the purpose of finding neighbours.
@@ -55,14 +78,14 @@ const tokens = (phrase: string): string[] =>
  * oldest member forever.
  */
 export function relatedPosts(slug: string, limit = 3): BlogPostMeta[] {
-  const post = blogPostsMeta.find((p) => p.slug === slug);
+  const post = allPostsMeta.find((p) => p.slug === slug);
   if (!post) return [];
 
   const cluster = clusterOf(post);
   const phrases = new Set(post.keywords.map((k) => k.toLowerCase()));
   const words = new Set(post.keywords.flatMap((k) => tokens(k)));
 
-  const scored = blogPostsMeta
+  const scored = allPostsMeta
     .filter((candidate) => candidate.slug !== slug)
     .map((candidate) => {
       const samePhrase = candidate.keywords.filter((k) => phrases.has(k.toLowerCase())).length;
@@ -96,7 +119,7 @@ export function relatedPosts(slug: string, limit = 3): BlogPostMeta[] {
   const padded = [...scored];
   if (padded.length < limit) {
     const have = new Set([slug, ...padded.map((p) => p.slug)]);
-    const recent = [...blogPostsMeta]
+    const recent = [...allPostsMeta]
       .filter((p) => !have.has(p.slug))
       .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     padded.push(...recent.slice(0, limit - padded.length));

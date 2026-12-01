@@ -145,7 +145,7 @@ export default function VsInstantly() {
             OutReign vs Instantly
           </h1>
           <p className="text-lg font-light leading-relaxed mb-8" style={{ color: "hsl(0 0% 100% / 0.7)", maxWidth: "56ch", margin: "0 auto 2rem" }}>
-            Instantly is a sender. OutReign is a sender that first tells you who's worth sending to. Both are useful — the question is where you want to start.
+            Pick Instantly if you already have a list you trust and the sending is all you need. Pick OutReign if working out who is worth contacting is the part that costs you the day. Instantly is a sender; OutReign is a sender that first tells you who is worth sending to.
           </p>
           <button
             onClick={() => navigate("/auth")}

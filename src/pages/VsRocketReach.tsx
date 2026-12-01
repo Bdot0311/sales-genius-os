@@ -149,7 +149,7 @@ export default function VsRocketReach() {
             The RocketReach alternative for small teams: OutReign vs RocketReach
           </h1>
           <p className="text-lg font-light leading-relaxed mb-8" style={{ color: "hsl(0 0% 100% / 0.7)", maxWidth: "56ch", margin: "0 auto 2rem" }}>
-            RocketReach is a powerful contact lookup database. OutReign is a full outbound workflow that finds, scores, and drafts outreach to the right prospects. The best RocketReach alternative depends on where you want the work to happen.
+            Pick RocketReach if you look people up one at a time and that is the whole job. Pick OutReign if you want the rest of it too: finding the accounts, ranking them, verifying the address, drafting the first email and handling the reply. It is the better RocketReach alternative only if that wider workflow is what you are missing.
           </p>
           <button
             onClick={() => navigate("/auth")}
