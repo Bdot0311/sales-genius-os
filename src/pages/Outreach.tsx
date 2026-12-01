@@ -1,4 +1,3 @@
-import { fillHandwrittenTemplate, isHandwrittenTemplate } from "@/lib/handwritten-templates";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { Analytics } from "@/lib/analytics";
@@ -90,11 +89,11 @@ const EMAIL_TEMPLATES = [
     category: "standard",
   },
   {
-    value: "cost_per_lead",
-    label: "Cost Per Lead (hand-written)",
-    description: "Fixed hand-written copy; only the first name is filled in, no AI rewriting",
+    value: "qualifying_question",
+    label: "Qualifying Question",
+    description: "Subject asks one yes/no question about the problem your offer solves; body tells them not to reply if it doesn't apply, and offers to show how you do it if it does",
     goal: "introduction",
-    suggestedSubject: "Is your cost per lead below $100?",
+    suggestedSubject: "quick question for {company}",
     category: "standard",
   },
   {
@@ -1130,6 +1129,7 @@ const Outreach = () => {
           tone: emailTone,
           goal: "subject_only",
           templateGoal: template?.goal || "introduction",
+          templateValue: template?.value || "",
           templateDescription: template?.description || "",
           triggerContext: (composeDrafts[leadId] ?? emptyComposeDraft).trigger,
           openerWord: openerWord === "auto" ? "" : openerWord,
@@ -1268,17 +1268,8 @@ const Outreach = () => {
   };
 
   /** One lead writes here and now; many go to the queue. */
-  const generateForSelection = () => {
-    if (isHandwrittenTemplate(selectedTemplate)) {
-      const ids = selectedLeadIds.length ? selectedLeadIds : selectedLead ? [selectedLead] : [];
-      for (const id of ids) {
-        updateLeadCompose(id, fillHandwrittenTemplate(leads.find((l) => l.id === id)));
-      }
-      toast({ title: "Template filled", description: `Hand-written copy added for ${ids.length} lead${ids.length === 1 ? "" : "s"}.` });
-      return;
-    }
-    return selectedLeadIds.length > 1 ? queueDraftsForSelection() : generateEmail();
-  };
+  const generateForSelection = () =>
+    selectedLeadIds.length > 1 ? queueDraftsForSelection() : generateEmail();
 
   const generateEmail = async (opts: { allowThinResearch?: boolean; leadId?: string } = {}) => {
     const leadId = opts.leadId ?? selectedLead;

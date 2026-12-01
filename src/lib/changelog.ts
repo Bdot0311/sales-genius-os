@@ -116,12 +116,12 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-01-cost-per-lead-template",
+    id: "2026-12-01-qualifying-question-template",
     date: "2026-12-01",
-    title: "New hand-written Cost Per Lead template",
-    summary: "A short, proven cold email you can use as written.",
+    title: "New Qualifying Question template",
+    summary: "A short cold email that starts the conversation with one question about what you sell.",
     items: [
-      { tag: "new", title: "Cost Per Lead template", description: "Pick Cost Per Lead in Outreach Studio to fill each selected lead's email with the hand-written copy, with only their first name added. You can still edit any email before sending.", href: "/dashboard/outreach" },
+      { tag: "new", title: "Qualifying Question template", description: "Pick Qualifying Question in Outreach Studio. The subject asks one yes-or-no question about the problem your offer solves, and the two-sentence email tells the lead not to reply if it doesn't apply and offers to show how you do it if it does. It uses only what your business description says, and every email stays a draft for you to review.", href: "/dashboard/outreach" },
     ],
   },
   {

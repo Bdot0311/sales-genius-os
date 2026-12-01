@@ -11,6 +11,9 @@ describe("research-led campaign selection", () => {
     expect(useCaseCampaignFor("one_sentence")).toBe("one_sentence");
     expect(useCaseCampaignFor("", "Draft a one-sentence email")).toBe("one_sentence");
   });
+  it("selects the qualifying-question campaign explicitly", () => {
+    expect(useCaseCampaignFor("qualifying_question")).toBe("qualifying_question");
+  });
   it("keeps existing campaigns unchanged unless requested", () => {
     expect(useCaseCampaignFor("signal_funding", "Use verified funding research")).toBe(null);
   });
