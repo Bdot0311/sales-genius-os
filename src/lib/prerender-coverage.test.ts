@@ -92,6 +92,41 @@ describe("the pages a crawler can read without running JavaScript", () => {
     }
   });
 
+  it("prerenders every marketing page the plugin routes", () => {
+    /**
+     * The check above runs one way: everything prerendered has a file to go
+     * in. Nothing ran the other way, and that is the gap a new page falls
+     * through. /prospect-research was added to App.tsx, to the SEO plugin and
+     * to the sitemap, and shipped as a head with no body, because
+     * `prerenderablePaths` is `Object.keys(PAGES)` in entry-server and the
+     * page was not in PAGES. Nothing failed: the build said 131/131, the
+     * head-tag check passed 140/140, and the one page written specifically
+     * for AI crawlers to read had nothing on it for them to read.
+     *
+     * Every routed path has to be prerendered or named here with a reason.
+     */
+    const HEAD_ONLY: Record<string, string> = {
+      "/apollo-alternative": "a redirect stub to /alternatives; scripts/check-head.mjs knows it as one",
+      "/connect": "signed-in integration callback, nothing public to render",
+      "/install": "redirects to the extension store",
+      "/demo": "books a call through a third-party widget",
+      "/api-docs": "redirects to the documentation host",
+      "/api-status": "renders live status fetched per request, so a baked copy would be wrong",
+      "/privacy": "legal page, still client-rendered",
+      "/terms": "legal page, still client-rendered",
+    };
+    const missing = [...routed].filter((path) => !prerendered.includes(path) && !(path in HEAD_ONLY));
+    expect(
+      missing,
+      `routed but not prerendered, so they ship a head and an empty div: ${missing.join(", ")}. ` +
+        "Add the page to PAGES in src/entry-server.tsx, or to HEAD_ONLY above with the reason.",
+    ).toEqual([]);
+    // The allowlist must not outlive its entries.
+    for (const path of Object.keys(HEAD_ONLY)) {
+      expect(routed, `${path} is allowlisted but no longer routed`).toContain(path);
+    }
+  });
+
   it("never prerenders a path robots.txt tells crawlers to skip", () => {
     const disallowed = [...ROBOTS.matchAll(/^Disallow: (\S+)$/gm)].map((m) => m[1]);
     for (const path of prerendered) {

@@ -138,7 +138,7 @@ export default function VsLusha() {
             OutReign vs Lusha
           </h1>
           <p className="text-lg font-light leading-relaxed mb-8" style={{ color: "hsl(0 0% 100% / 0.7)", maxWidth: "56ch", margin: "0 auto 2rem" }}>
-            Lusha gives you contact data — especially phone numbers. OutReign scores who to email first, drafts the message, and manages the reply. Different jobs.
+            Pick Lusha if you are dialling and what you need is phone numbers. Pick OutReign if you are emailing and what you need is the list ranked, the address verified and the first message drafted. They are different jobs, and most small teams only need one of them.
           </p>
           <button
             onClick={() => navigate("/auth")}

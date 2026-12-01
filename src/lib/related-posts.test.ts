@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { blogPostsMeta } from "@/data/blog-index";
+import { publicBlogPosts } from "@/data/public-blog-posts";
 import { relatedPosts } from "./related-posts";
 
 const PAGE = readFileSync("src/pages/BlogPost.tsx", "utf8");
@@ -17,13 +18,20 @@ const PAGE = readFileSync("src/pages/BlogPost.tsx", "utf8");
  */
 describe("every article leads somewhere", () => {
   it("leaves no post a dead end", () => {
-    for (const post of blogPostsMeta) {
+    // Every post the site serves, not the sixteen committed as source. This
+    // iterated `blogPostsMeta` and so proved nothing about the sixty-three
+    // articles that come from the published snapshot: `relatedPosts` looked
+    // the slug up in the static index, missed, and returned an empty list, so
+    // those sixty-three rendered no "keep reading" while the test stayed
+    // green. The pool is the merged set now and this is what holds it there.
+    expect(publicBlogPosts.length).toBeGreaterThan(blogPostsMeta.length);
+    for (const post of publicBlogPosts) {
       expect(relatedPosts(post.slug), post.slug).not.toHaveLength(0);
     }
   });
 
   it("never points a post at itself", () => {
-    for (const post of blogPostsMeta) {
+    for (const post of publicBlogPosts) {
       const slugs = relatedPosts(post.slug).map((p) => p.slug);
       expect(slugs, post.slug).not.toContain(post.slug);
       expect(new Set(slugs).size, `${post.slug} repeats a link`).toBe(slugs.length);
@@ -33,7 +41,11 @@ describe("every article leads somewhere", () => {
   it("puts the strongest pairs first", () => {
     // These share a subject outright, and each is the other's best match.
     const pairs: [string, string][] = [
-      ["email-warmup", "cold-email-infrastructure-guide"],
+      // Was cold-email-infrastructure-guide when the pool was the static
+      // sixteen. With every article in it, a nearer neighbour exists: warmup
+      // is a deliverability subject, and the infrastructure guide is now this
+      // post's third link rather than its first.
+      ["email-warmup", "email-deliverability-tips-for-automated-campaigns"],
       ["cold-email-infrastructure-guide", "email-warmup"],
       ["what-is-icp-scoring", "icp-criteria-revenue-operations"],
       ["icp-criteria-revenue-operations", "what-is-icp-scoring"],

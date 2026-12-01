@@ -3,6 +3,7 @@ import { Navbar } from "@/components/Navbar";
 import { SEOHead, BreadcrumbSchema, ArticleSchema } from "@/components/seo";
 import { useBlogPost } from "@/hooks/useBlogPosts";
 import { relatedPosts } from "@/lib/related-posts";
+import { comparisonLinks } from "@/lib/comparison-links";
 import { lazy, Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import { publicBlogPosts } from "@/data/public-blog-posts";
@@ -199,9 +200,12 @@ const BlogPost = () => {
   const { slug } = useParams<{ slug: string }>();
   const initialPost = publicBlogPosts.find((post) => post.slug === slug);
   const post = useBlogPost(slug, initialPost);
-  // Computed from the static index, so it is in the markup a crawler reads
-  // rather than appearing after a fetch.
+  // Computed from the committed post set, so the links are in the markup a
+  // crawler reads rather than appearing after a fetch.
   const related = relatedPosts(slug ?? "");
+  // The tools this article actually discusses, each with a comparison page.
+  // Computed from the resolved post, so snapshot articles get it too.
+  const comparisons = comparisonLinks(post ?? undefined);
 
   if (post === undefined) {
     return (
@@ -303,6 +307,50 @@ const BlogPost = () => {
               A reader who finished had nowhere to go and a crawler following
               one in found a leaf — sixteen articles that were sixteen islands,
               none of them passing any authority to the others. */}
+          {/* The comparison pages for the tools this article names.
+              The AI-search audit found these pages cited in 0 of 47 answers
+              while rivals' own comparison pages were cited dozens of times,
+              and nothing on the site pointed at them: the blog linked article
+              to article and never sideways. Only shown where the article
+              really is about that tool, so it stays a useful link rather than
+              a site-wide box a crawler discounts. */}
+          {comparisons.length > 0 && (
+            <section className="mt-20" aria-labelledby="compare-heading">
+              <h2
+                id="compare-heading"
+                className="text-[10px] uppercase tracking-widest mb-6 font-medium"
+                style={{ color: "hsl(0 0% 100% / 0.4)" }}
+              >
+                {comparisons.length === 1
+                  ? `How OutReign compares to ${comparisons[0].tool}`
+                  : "How OutReign compares"}
+              </h2>
+              <ul className="space-y-px">
+                {comparisons.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      to={item.href}
+                      className="group flex items-center justify-between gap-4 rounded-lg px-4 py-4 -mx-4 transition-colors duration-150 hover:bg-white/[0.03]"
+                    >
+                      <span
+                        className="text-base font-medium leading-snug"
+                        style={{ color: "hsl(0 0% 95%)" }}
+                      >
+                        {item.label}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="text-sm transition-transform duration-150 group-hover:translate-x-0.5 text-primary"
+                      >
+                        &rarr;
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {related.length > 0 && (
             <section className="mt-20" aria-labelledby="related-heading">
               <h2
