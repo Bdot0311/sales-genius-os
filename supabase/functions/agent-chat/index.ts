@@ -2686,6 +2686,7 @@ serve(async (req) => {
               )]
             : null;
 
+          /* schema-refs: leads */
           const applyFilters = (base: any) => {
             let b = base.eq("user_id", userId);
             if (filters.pipeline_stage) b = b.eq("pipeline_stage", filters.pipeline_stage);
