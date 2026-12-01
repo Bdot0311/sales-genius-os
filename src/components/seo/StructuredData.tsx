@@ -105,19 +105,17 @@ export const OrganizationSchema = ({
      * The X account is the founder's because the company has no handle of its
      * own yet -- it is still the account OutReign speaks from.
      *
-     * TODO(source): the LinkedIn company slug still carries its typo. It was
-     * renamed on 2026-12-01 from "outregin-io" to "outregin", which dropped
-     * the "-io" but left the g and the i transposed: the company is OutReign
-     * and the slug reads outregin. "outregin-io" now 301s to "outregin", and
-     * /company/outreign and /company/outreign-io both 404, so "outregin" is
-     * the canonical URL and the only one that resolves. A 301 does not belong
-     * in sameAs, so this points at the canonical even though it is misspelled.
-     * When the slug is corrected, this and every other reference change
-     * together in one commit.
+     * The LinkedIn slug was corrected on 2026-12-01. It read "outregin-io",
+     * then briefly "outregin" -- the "-io" gone, the g and the i still
+     * transposed -- and is now "outreign", which matches the company's name.
+     * Both earlier spellings 301 to it, and /company/outreign-io is a 404 that
+     * never existed. Checked, not assumed: two of the ten branded AI answers
+     * in the 2026-12-01 audit cited the outregin-io URL, so the engines held
+     * the old spelling and this is what they should pick up next.
      */
     "sameAs": [
       "https://x.com/buildwitbrandon",
-      "https://www.linkedin.com/company/outregin",
+      "https://www.linkedin.com/company/outreign",
       "https://www.producthunt.com/products/outreign",
       "https://www.linkedin.com/in/buildwitbrandon"
     ],
