@@ -187,17 +187,52 @@ interface GoogleVerdict {
   scope: string;
 }
 
+/**
+ * Which data providers are out of credit.
+ *
+ * The providers are not called from this app: the waterfall lives in the
+ * salesos service, which latches a provider when a call comes back 402 (or,
+ * for GetLeads, a 200 carrying `credits_exhausted`) and skips that leg until a
+ * backoff expires. Until this panel, the latch was readable only in that
+ * service's log.
+ *
+ * It matters because the failure is silent and looks like something else. A
+ * provider with an empty balance is skipped, enrichment does not run, every
+ * lead loses the data-freshness points it would have earned, and a run reads
+ * as "nothing matched your ICP". A customer reported exactly that.
+ *
+ * It rides on the secrets probe because it is the same question and the same
+ * admin-only screen, and it names which suppliers we buy from.
+ */
+interface ProviderRow {
+  provider: string;
+  configured: boolean;
+  out_of_credits: boolean;
+  retry_in_seconds: number;
+  consecutive_empty_checks: number;
+  since: string | null;
+}
+
+interface ProviderStatus {
+  available: boolean;
+  note: string;
+  providers: ProviderRow[];
+  out_of_credits: string[];
+}
+
 function IntegrationSecretsPanel() {
   const [running, setRunning] = useState(false);
   const [rows, setRows] = useState<SecretRow[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [google, setGoogle] = useState<GoogleVerdict | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus | null>(null);
 
   const probe = async () => {
     setRunning(true);
     setRows(null);
     setNote(null);
     setGoogle(null);
+    setProviders(null);
     const { data, error } = await supabase.functions.invoke("integration-secrets-probe", { body: {} });
     setRunning(false);
     if (error) {
@@ -208,6 +243,7 @@ function IntegrationSecretsPanel() {
     setRows(Array.isArray(data?.secrets) ? (data.secrets as SecretRow[]) : []);
     setNote(typeof data?.note === "string" ? data.note : null);
     setGoogle(data?.google && typeof data.google === "object" ? (data.google as GoogleVerdict) : null);
+    setProviders(data?.providers && typeof data.providers === "object" ? (data.providers as ProviderStatus) : null);
   };
 
   return (
@@ -227,6 +263,49 @@ function IntegrationSecretsPanel() {
         </Button>
       </PanelHeader>
       <PanelBody>
+        {providers && (
+          <div className="mb-4 space-y-2">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold">Data providers</p>
+              {providers.available && providers.out_of_credits.length > 0 && (
+                <Badge className="bg-destructive/15 text-destructive border-destructive/30">
+                  {providers.out_of_credits.length} out of credit
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">{providers.note}</p>
+            {providers.available && providers.providers.length > 0 && (
+              <div className="space-y-2">
+                {[...providers.providers]
+                  // Empty accounts first: that is the row worth acting on.
+                  .sort((a, b) => Number(b.out_of_credits) - Number(a.out_of_credits))
+                  .filter((p) => p.configured || p.out_of_credits)
+                  .map((p) => (
+                    <div
+                      key={p.provider}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card/50 p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-sm">{p.provider}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.out_of_credits
+                            ? `Out of credit${p.since ? ` since ${formatDistanceToNow(new Date(p.since), { addSuffix: true })}` : ""}` +
+                              `, retrying in ${Math.max(1, Math.round(p.retry_in_seconds / 60))} min` +
+                              (p.consecutive_empty_checks > 1 ? ` · empty for ${p.consecutive_empty_checks} checks running` : "")
+                            : "Answering"}
+                        </p>
+                      </div>
+                      {p.out_of_credits ? (
+                        <span className="text-xs font-medium text-destructive">Top up this account</span>
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+                      )}
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
         {rows ? (
           <div className="space-y-2">
             {rows.map((r) => (
