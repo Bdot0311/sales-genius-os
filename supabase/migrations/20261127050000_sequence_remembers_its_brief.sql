@@ -1,4 +1,4 @@
--- Mirror of drizzle/migrations/0086_sequence_remembers_its_brief.sql.
+-- Mirror of drizzle/migrations/0088_sequence_remembers_its_brief.sql.
 --
 -- A campaign brief carries forbidden_claims: the things this account must
 -- never say, in any wording. AiSequenceBuilder takes a briefId, generates the

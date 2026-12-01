@@ -6,7 +6,7 @@ import { PG_BOOTSTRAP_SQL } from "./test-support/pg-bootstrap";
 import { PREMADE_SLUGS } from "../../supabase/functions/_shared/agent-skills.ts";
 
 const SUPABASE_MIGRATION = "supabase/migrations/20261201070000_agent_skills.sql";
-const DRIZZLE_MIGRATION = "drizzle/migrations/0088_agent_skills.sql";
+const DRIZZLE_MIGRATION = "drizzle/migrations/0090_agent_skills.sql";
 const SQL = readFileSync(SUPABASE_MIGRATION, "utf8");
 const DRIZZLE = readFileSync(DRIZZLE_MIGRATION, "utf8");
 

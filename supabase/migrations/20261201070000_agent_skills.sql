@@ -6,7 +6,7 @@
 -- everyone and are compiled from .claude/skills. This table is only the
 -- custom ones an owner writes.
 --
--- Mirrored to drizzle/migrations/0088_agent_skills.sql. Both streams, because
+-- Mirrored to drizzle/migrations/0090_agent_skills.sql. Both streams, because
 -- a column that exists in one and not the other is what left is_agent_followup
 -- missing from the live database while the bundle already filtered on it.
 

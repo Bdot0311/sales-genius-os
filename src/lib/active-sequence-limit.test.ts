@@ -12,7 +12,7 @@ import {
 } from "./active-sequence-limit";
 
 const SUPABASE_MIGRATION = "supabase/migrations/20261130183000_active_sequence_limit.sql";
-const DRIZZLE_MIGRATION = "drizzle/migrations/0087_active_sequence_limit.sql";
+const DRIZZLE_MIGRATION = "drizzle/migrations/0089_active_sequence_limit.sql";
 const SQL = readFileSync(SUPABASE_MIGRATION, "utf8");
 const DRIZZLE = readFileSync(DRIZZLE_MIGRATION, "utf8");
 

@@ -33,7 +33,7 @@ describe("a sequence remembers the brief it was written from", () => {
   });
 
   it("is mirrored into the drizzle stream and the schema contract", () => {
-    const drizzle = readFileSync("drizzle/migrations/0086_sequence_remembers_its_brief.sql", "utf8");
+    const drizzle = readFileSync("drizzle/migrations/0088_sequence_remembers_its_brief.sql", "utf8");
     expect(drizzle).toContain("ADD COLUMN IF NOT EXISTS brief_id uuid");
     expect(sql).toContain("INSERT INTO public.schema_contract");
   });

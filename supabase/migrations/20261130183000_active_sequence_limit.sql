@@ -1,4 +1,4 @@
--- Mirror of drizzle/migrations/0087_active_sequence_limit.sql.
+-- Mirror of drizzle/migrations/0089_active_sequence_limit.sql.
 --
 -- The active-sequence allowance lived only in the browser. AiSequenceBuilder
 -- and SequencesList count email_sequences where status = 'active' for the
