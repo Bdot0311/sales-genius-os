@@ -18,6 +18,15 @@
 /.agents/
 /.claude/
 /.workspace/
+# Audit artifacts, not API docs. Mintlify parses repository markdown as MDX,
+# so a placeholder written the way a reader expects -- <rival>, <date>,
+# <engine>, <id>, <title> -- reads as an unclosed JSX tag and fails the whole
+# deployment: "Expected a closing tag for `<rival>`". That is what happened on
+# 2026-12-01. /aeo/ also holds 57 raw AI-answer files, which are evidence for
+# a rerun and were never documentation. Same reason /.lovable/ is excluded
+# above.
+/aeo/
+/reports/
 /.env*
 /*.md
 /*.ts

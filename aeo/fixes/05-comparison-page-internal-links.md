@@ -10,7 +10,7 @@
 - 12 articles now carry a comparison box in their static HTML, pointing at the `/vs-` or
   `/alternatives` page for a tool they actually name. Narrow on purpose: an article that names
   nobody gets no box, because a site-wide "compare us to Apollo" link is discounted as boilerplate.
-- All five `/vs-` pages now open with the answer, in the form "Pick <rival> if…. Pick OutReign if…",
+- All five `/vs-` pages now open with the answer, in the form "Pick `<rival>` if…. Pick OutReign if…",
   instead of deferring to "it depends on where your bottleneck is".
 - A second finding fixed along the way: `relatedPosts` looked articles up in the 16-post static
   index while the site serves 69, so 63 articles rendered no "keep reading" at all. All 79
