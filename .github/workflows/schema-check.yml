@@ -205,7 +205,7 @@ jobs:
         env:
           AUDIT_PG_URL: postgresql://audit:audit@localhost:5432/audit_test
           AUDIT_PG_REQUIRED: "1"
-        run: npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts
+        run: npx vitest run src/lib/runtime-guards.test.ts src/lib/outbound-infra.test.ts src/lib/visitor-rls.test.ts src/lib/ai-coach-quota.test.ts src/lib/agent-missions-rls.test.ts src/lib/research-snapshots-db.test.ts
       # Its own step, not appended to the list above.
       #
       # Those five share the audit_test database and race each other when
@@ -219,7 +219,7 @@ jobs:
         env:
           AUDIT_PG_URL: postgresql://audit:audit@localhost:5432/audit_test
           AUDIT_PG_REQUIRED: "1"
-        run: npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts
+        run: npx vitest run src/lib/outcome-data-layer-db.test.ts src/lib/visitor-resolution-status.test.ts src/lib/active-sequence-limit.test.ts src/lib/agent-skills-db.test.ts src/lib/ai-usage-credits.test.ts
 
   # generate-email injects the GTM skills into its prompt by importing
   # _shared/skills.generated.ts, which is compiled from .claude/skills. Editing
