@@ -394,22 +394,51 @@ describe("agent mission claims and tenant isolation", () => {
       ) VALUES (
         ${owner}::uuid, ${localAgent}::uuid, 'Local', 'Find', 'America/Los_Angeles', 'active', now() + interval '1 day'
       ) RETURNING id`;
+      /*
+       * The session has to sit on a different calendar date from the
+       * mission's own zone, or the assertion below proves nothing: it is
+       * checking that stop_on is stored as the Los Angeles date rather than
+       * the session's date, and with both dates equal that passes either way.
+       *
+       * Kiritimati (UTC+14) is ahead of Los Angeles for twenty-two hours a
+       * day and on the SAME date for the other two, 08:00 to 10:00 UTC. So
+       * this failed every day in that window and passed the rest of the time,
+       * which is exactly how it behaved: green at 07:57 UTC and red at 08:11
+       * on the next commit, with a three-file diff that touched no database
+       * code between them.
+       *
+       * No two zones differ for all twenty-four hours -- the largest offset
+       * spread is twenty-six, so any pair shares a date for part of the day.
+       * Kiritimati and Midway (UTC-11) sit either side of Los Angeles, and
+       * over 14,204 samples across a full year, both DST transitions
+       * included, at least one of them is on a different date at every
+       * instant. So the zone is chosen now rather than assumed.
+       */
+      const [{ zone }] = await sql<{ zone: string }[]>`
+        SELECT CASE
+          WHEN (now() AT TIME ZONE 'Pacific/Kiritimati')::date
+             <> (now() AT TIME ZONE 'America/Los_Angeles')::date
+            THEN 'Pacific/Kiritimati'
+          ELSE 'Pacific/Midway'
+        END AS zone`;
       const savedLocal = await sql.begin(async (tx) => {
-        await tx`SET LOCAL TIME ZONE 'Pacific/Kiritimati'`;
+        // SET LOCAL TIME ZONE takes no parameter, and `zone` is one of two
+        // literals decided by the CASE above, never anything from outside.
+        await tx.unsafe(`SET LOCAL TIME ZONE '${zone}'`);
         await tx`SELECT set_config('request.jwt.claim.sub', ${owner}, true)`;
         await tx`SET LOCAL ROLE authenticated`;
-        const [dates] = await tx`SELECT CURRENT_DATE > (now() AT TIME ZONE 'America/Los_Angeles')::date AS ahead`;
+        const [dates] = await tx`SELECT CURRENT_DATE <> (now() AT TIME ZONE 'America/Los_Angeles')::date AS differs`;
         await tx`UPDATE public.agent_missions
           SET stop_on = (now() AT TIME ZONE 'America/Los_Angeles')::date
           WHERE id = ${localMission.id}::uuid`;
         return dates;
       });
-      expect(savedLocal.ahead).toBe(true);
+      expect(savedLocal.differs, `${zone} should be on a different date from America/Los_Angeles`).toBe(true);
       const [localStop] = await sql`SELECT stop_on = (now() AT TIME ZONE 'America/Los_Angeles')::date AS ok
         FROM public.agent_missions WHERE id = ${localMission.id}::uuid`;
       expect(localStop.ok).toBe(true);
       await expect(sql.begin(async (tx) => {
-        await tx`SET LOCAL TIME ZONE 'Pacific/Kiritimati'`;
+        await tx.unsafe(`SET LOCAL TIME ZONE '${zone}'`);
         await tx`SELECT set_config('request.jwt.claim.sub', ${owner}, true)`;
         await tx`SET LOCAL ROLE authenticated`;
         await tx`UPDATE public.agent_missions
