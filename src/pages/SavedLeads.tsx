@@ -381,6 +381,29 @@ const SavedLeads = () => {
     setSelectedLeads(newSelected);
   };
 
+  const handleBulkStageChange = async (stage: string) => {
+    const ids = Array.from(selectedLeads);
+    if (ids.length === 0) return;
+    try {
+      for (let i = 0; i < ids.length; i += 50) {
+        const batch = ids.slice(i, i + 50);
+        const { error } = await supabase
+          .from("leads")
+          .update({ pipeline_stage: stage } as any)
+          .in("id", batch);
+        if (error) throw error;
+        batch.forEach((id) => patchRow(id, { pipeline_stage: stage } as Partial<Lead>));
+      }
+      toast({
+        title: "Stage updated",
+        description: `${ids.length} lead${ids.length === 1 ? "" : "s"} moved to ${LEAD_STAGES.find((s) => s.value === stage)?.label ?? stage}`,
+      });
+    } catch (error: any) {
+      toast({ title: "Couldn't update stage", description: error.message, variant: "destructive" });
+      void refreshLeads();
+    }
+  };
+
   const handleBulkDelete = async () => {
     try {
       const ids = Array.from(selectedLeads);
@@ -886,6 +909,16 @@ const SavedLeads = () => {
                         : `Evaluate (${selectedLeads.size})`}
                     </Button>
                   )}
+                  <Select value="" onValueChange={handleBulkStageChange}>
+                    <SelectTrigger className="w-auto min-w-[170px]" aria-label="Change stage for selected leads">
+                      <SelectValue placeholder={`Change stage (${selectedLeads.size})`} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {LEAD_STAGES.map((stage) => (
+                        <SelectItem key={stage.value} value={stage.value}>{stage.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button variant="outline" onClick={() => setShowAssignDialog(true)}>
                     <UserPlus className="w-4 h-4 mr-2" />
                     Assign ({selectedLeads.size})
