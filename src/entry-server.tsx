@@ -6,6 +6,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Index from "./pages/Index";
 import ColdEmailSoftware from "./pages/ColdEmailSoftware";
 import ProspectResearch from "./pages/ProspectResearch";
+import StopEmailsGoingToSpam from "./pages/StopEmailsGoingToSpam";
+import Privacy from "./pages/Privacy";
+import Terms from "./pages/Terms";
 import AiSdrAgent from "./pages/AiSdrAgent";
 import SalesOperationsSoftware from "./pages/SalesOperationsSoftware";
 import VsApollo from "./pages/VsApollo";
@@ -67,6 +70,9 @@ const PAGES: Record<string, Prerenderable> = {
   "/": { Component: Index },
   "/cold-email-software": { Component: ColdEmailSoftware },
   "/prospect-research": { Component: ProspectResearch },
+  "/stop-emails-going-to-spam": { Component: StopEmailsGoingToSpam },
+  "/privacy": { Component: Privacy },
+  "/terms": { Component: Terms },
   "/ai-sdr-agent": { Component: AiSdrAgent },
   "/sales-operations-software": { Component: SalesOperationsSoftware },
   "/vs-apollo": { Component: VsApollo },

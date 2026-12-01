@@ -5,11 +5,11 @@
 **Prompts it should move:** p22 first, then p04, p05, p06, p08, p18, p20, p21, p23, p24.
 **Where it goes:** one page per question, same shape as `/prospect-research`.
 
-p10 is shipped (fix 1). The rest, in the order worth doing:
+p10 is shipped (fix 1) and p22 is shipped as `/stop-emails-going-to-spam`. The rest, in the order worth doing:
 
 | Prompt | The question, in the buyer's words | What exists already |
 |---|---|---|
-| p22 | how do i stop my cold emails going to spam | `/blog/email-warmup` ranks position 49 for "email warmup" (volume 880), the closest thing the site has to a foothold. Both engines named no vendor here |
+| ~~p22~~ | ~~how do i stop my cold emails going to spam~~ | **Shipped** as `/stop-emails-going-to-spam`. Answers all five placement factors and links to `/blog/email-warmup` for the warmup step rather than competing with it for that term |
 | p20 | is it worth paying for a prospecting tool or should i just scrape the lists myself | nothing |
 | p18 | cheapest way to send personalised cold email at any real volume | `/pricing`, which is not an answer to this |
 | p05 | how do people find the right person to email at a company and actually get a reply | nothing |

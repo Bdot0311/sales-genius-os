@@ -112,8 +112,6 @@ describe("the pages a crawler can read without running JavaScript", () => {
       "/demo": "books a call through a third-party widget",
       "/api-docs": "redirects to the documentation host",
       "/api-status": "renders live status fetched per request, so a baked copy would be wrong",
-      "/privacy": "legal page, still client-rendered",
-      "/terms": "legal page, still client-rendered",
     };
     const missing = [...routed].filter((path) => !prerendered.includes(path) && !(path in HEAD_ONLY));
     expect(

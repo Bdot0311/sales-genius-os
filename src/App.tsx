@@ -24,7 +24,7 @@ const PUBLIC_LANDING_PREFIXES = [
   // /ai-sdr-agent was missing from this list while being prerendered and
   // given sitemap priority 0.8: a crawler-facing marketing page that loaded
   // Supabase, auth and white-label on every visit for nothing.
-  "/ai-sdr-agent", "/prospect-research",
+  "/ai-sdr-agent", "/prospect-research", "/stop-emails-going-to-spam",
   "/vs-apollo", "/vs-instantly", "/vs-lusha", "/vs-zoominfo", "/vs-rocketreach", "/partners",
 ];
 const isPublicLandingPath = (pathname: string) => {
@@ -58,6 +58,7 @@ const SalesOperationsSoftware = lazy(() => import("./pages/SalesOperationsSoftwa
 const AiSdrAgent = lazy(() => import("./pages/AiSdrAgent"));
 const ColdEmailSoftware = lazy(() => import("./pages/ColdEmailSoftware"));
 const ProspectResearch = lazy(() => import("./pages/ProspectResearch"));
+const StopEmailsGoingToSpam = lazy(() => import("./pages/StopEmailsGoingToSpam"));
 const ApolloAlternative = lazy(() => import("./pages/ApolloAlternative"));
 const AlternativeTo = lazy(() => import("./pages/AlternativeTo"));
 const VsApollo = lazy(() => import("./pages/VsApollo"));
@@ -566,6 +567,7 @@ const App = () => {
               <Route path="/ai-sdr-agent" element={<AiSdrAgent />} />
               <Route path="/cold-email-software" element={<ColdEmailSoftware />} />
               <Route path="/prospect-research" element={<ProspectResearch />} />
+              <Route path="/stop-emails-going-to-spam" element={<StopEmailsGoingToSpam />} />
               <Route path="/apollo-alternative" element={<ApolloAlternative />} />
               <Route path="/alternatives/:slug" element={<AlternativeTo />} />
               <Route path="/vs-apollo" element={<VsApollo />} />

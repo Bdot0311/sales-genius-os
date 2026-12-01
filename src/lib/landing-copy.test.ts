@@ -158,6 +158,30 @@ describe("the free plan is described as what it is", () => {
     }
   });
 
+  it("does not tell a free-plan user that searching is free", () => {
+    /**
+     * Both pricing FAQs answered "Are you charging for searches?" with "No.
+     * Searches are free." That is true on a paid plan and false on the plan a
+     * reader of the free column is about to pick: fetch-external-leads sets
+     * `chargesPerSearch = userPlan === 'free'` and spends a credit per search,
+     * because the free tier cannot reveal a contact at all, so metering it per
+     * reveal would meter nothing. The flat answer promised the one thing the
+     * free tier does not do.
+     */
+    const EDGE = readFileSync("supabase/functions/fetch-external-leads/index.ts", "utf8");
+    expect(EDGE).toContain("chargesPerSearch = userPlan === 'free'");
+    for (const file of ["src/components/Pricing.tsx", "src/pages/PricingPage.tsx"]) {
+      const faq = readFileSync(file, "utf8");
+      const answer = faq.slice(faq.indexOf('"Are you charging for searches?"'));
+      const end = answer.indexOf("},");
+      const text = answer.slice(0, end === -1 ? 400 : end);
+      expect(text, file).toMatch(/Explore|free plan|free tier/);
+      // The claim that was wrong, in the shapes it was written in.
+      expect(text, file).not.toContain("No. Searches are free.");
+      expect(text, file).not.toContain("completely free");
+    }
+  });
+
   it("says searches where it means searches", () => {
     expect(prose(readFileSync(join(DIR, "HeroSection.tsx"), "utf8"))).toContain("100 free lead searches");
     expect(prose(readFileSync(join(DIR, "FinalCTA.tsx"), "utf8"))).toContain("100 free lead searches");
