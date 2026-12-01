@@ -1,0 +1,84 @@
+# Label the pull requests that will not be live when they merge.
+#
+# This repository has two deploy pipelines and only one of them runs on a
+# merge. The site ships to outreign.io within minutes of landing on main.
+# Edge functions and migrations ship when the project is published in Lovable
+# Cloud, which is a button a human presses, so a merge alone leaves them
+# exactly where they were.
+#
+# Nothing used to say which merges were in which half. The way you found out
+# was a 404: agent-skills merged, the site deployed around it, and the Skills
+# tab failed for everyone until somebody thought to publish. That is a
+# question CI can answer at the time rather than a thing to remember.
+#
+# So: a pull request whose diff contains an edge function or a migration gets
+# the needs-lovable-publish label, and keeps it after it merges. Merged and
+# still labelled is the backlog:
+#
+#   is:pr is:merged label:needs-lovable-publish
+#
+# It does not comment. A label is visible in the list without opening
+# anything, and this fires on every push to every backend branch -- as a
+# comment that would be noise within a day.
+name: Flag merges that need a publish
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  # Labels live on the issue side of a pull request.
+  issues: write
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Both sides of the comparison, so the diff is against the real base
+          # rather than against a shallow clone's single commit.
+          fetch-depth: 0
+
+      - name: Does this diff carry anything that needs publishing
+        id: check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Deleted files count: removing a function or a migration is also a
+          # change that is not live until somebody publishes.
+          FILES=$(git diff --name-only "$BASE" "$HEAD" -- \
+            'supabase/functions/**' \
+            'supabase/migrations/**' \
+            'drizzle/migrations/**' || true)
+          if [ -n "$FILES" ]; then
+            echo "needs=true" >> "$GITHUB_OUTPUT"
+            echo "These need a Lovable publish after merge:"
+            echo "$FILES"
+          else
+            echo "needs=false" >> "$GITHUB_OUTPUT"
+            echo "Frontend only. Live on merge."
+          fi
+
+      - name: Add the label
+        if: steps.check.outputs.needs == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST \
+            "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels" \
+            -f 'labels[]=needs-lovable-publish'
+
+      - name: Remove the label if the backend parts are gone
+        if: steps.check.outputs.needs == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A 404 here means it was never labelled, which is the common case.
+          gh api -X DELETE \
+            "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/needs-lovable-publish" \
+            || echo "not labelled, nothing to remove"
