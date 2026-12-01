@@ -7,6 +7,7 @@ import Index from "./pages/Index";
 import ColdEmailSoftware from "./pages/ColdEmailSoftware";
 import ProspectResearch from "./pages/ProspectResearch";
 import StopEmailsGoingToSpam from "./pages/StopEmailsGoingToSpam";
+import AgentSkills from "./pages/AgentSkills";
 import Privacy from "./pages/Privacy";
 import Terms from "./pages/Terms";
 import AiSdrAgent from "./pages/AiSdrAgent";
@@ -71,6 +72,7 @@ const PAGES: Record<string, Prerenderable> = {
   "/cold-email-software": { Component: ColdEmailSoftware },
   "/prospect-research": { Component: ProspectResearch },
   "/stop-emails-going-to-spam": { Component: StopEmailsGoingToSpam },
+  "/ai-agent-skills": { Component: AgentSkills },
   "/privacy": { Component: Privacy },
   "/terms": { Component: Terms },
   "/ai-sdr-agent": { Component: AiSdrAgent },

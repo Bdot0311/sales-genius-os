@@ -1,6 +1,6 @@
 # Find Who To Sell To, Then Close Them.
 # https://outreign.io
-# Last Updated: 2026-11-29
+# Last Updated: 2026-12-01
 # For complete product documentation: https://outreign.io/llms-full.txt
 
 > OutReign is sales operations software for B2B outbound teams, a unified alternative to stitching together Apollo, Instantly, Outreach, and Salesloft. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified business emails, and send an AI-drafted first-touch message from one workflow in under 2 minutes.
@@ -33,6 +33,7 @@ OutReign is email-only. We do not provide phone numbers, cold calling tools, or 
 - **AI SDR agent**: An autonomous email rep included on every plan (volume and autonomy scale by tier) that sources leads, sends the first touch, classifies replies, and responds in your voice.
 - **MCP server for AI assistants**: Connect OutReign to ChatGPT, Claude, Cursor or any MCP client to search prospects, verify emails, research and draft outreach under the same plan limits and credits as the app (paid plans). Setup: https://outreign.io/connect
 - **CRM integrations**: HubSpot, Salesforce, Gmail, Slack, Calendly, and Zapier connect on every plan, including Explore.
+- **Agent Skills**: Reusable instructions the agent follows when invoked by name, the way /skill works in a coding assistant. Writing "/our-icp draft these" applies that skill to the turn. Ten premade skills (cold email copywriting, four- and six-touch sequences, objection replies, messaging frameworks, anti-AI-slop editing) are available on every plan including Explore. Custom skills an owner writes are capped per plan: Explore none, Starter 3, Growth 10, Pro and Agency unlimited. A skill changes how the agent does the work, never what it is allowed to do; tool scope still decides that. A premade name cannot be overwritten by a custom one.
 
 ## AI SDR Agent
 

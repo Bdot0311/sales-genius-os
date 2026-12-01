@@ -411,6 +411,7 @@ export const AISdrSection = () => {
                     },
                     { label: "Replies a day", cells: ["3", "15", "50", "150", "500"] },
                     { label: "Leads a day", cells: ["25", "100", "300", "750", "Unlimited"] },
+                    { label: "Custom skills", cells: ["Premade only", "3", "10", "Unlimited", "Unlimited"] },
                   ].map((row) => (
                     <tr key={row.label}>
                       <th

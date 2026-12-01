@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AgentSkillsTab } from "@/components/agent/AgentSkillsTab";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Bot, MessageSquare, Lock } from "lucide-react";
@@ -480,6 +481,7 @@ const Agent = () => {
               <TabsTrigger value="configuration">Configuration</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
               <TabsTrigger value="performance">Performance</TabsTrigger>
+              <TabsTrigger value="skills">Skills</TabsTrigger>
               <TabsTrigger value="settings">Settings</TabsTrigger>
             </TabsList>
           </div>
@@ -499,6 +501,12 @@ const Agent = () => {
 
           <TabsContent value="bulk-runs">
             <BackgroundWorkTab />
+          </TabsContent>
+
+          <TabsContent value="skills">
+
+            <AgentSkillsTab />
+
           </TabsContent>
 
           <TabsContent value="configuration">

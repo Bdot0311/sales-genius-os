@@ -28,6 +28,7 @@ const footerLinks = {
     // linked to either one, which is how /blog got to be 63 dead ends.
     { label: "Prospect Research", href: "/prospect-research" },
     { label: "Inbox Placement", href: "/stop-emails-going-to-spam" },
+    { label: "Agent Skills", href: "/ai-agent-skills" },
     { label: "Connect to AI Agents", href: "/connect" },
   ],
   compare: [

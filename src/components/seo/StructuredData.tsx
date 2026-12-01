@@ -251,6 +251,7 @@ export const SoftwareApplicationSchema = () => {
       "Deliverability dashboard and mailbox warmup",
       "ICP lookalike discovery",
       "Autonomous AI SDR agent on every plan (volume scales by tier)",
+      "Agent Skills: invoke a premade or custom skill by name with /skill",
       "CRM integration (HubSpot, Salesforce) on Pro and above",
       "Gmail integration for email delivery",
       "White-label client portal (Agency)"
