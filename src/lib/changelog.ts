@@ -121,7 +121,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "New Qualifying Question template",
     summary: "A short cold email that starts the conversation with one question about what you sell.",
     items: [
-      { tag: "new", title: "Qualifying Question template", description: "Pick Qualifying Question in Outreach Studio. The subject asks one yes-or-no question about the problem your offer solves, and the two-sentence email tells the lead not to reply if it doesn't apply and offers to show how you do it if it does. It uses only what your business description says, and every email stays a draft for you to review.", href: "/dashboard/outreach" },
+      { tag: "new", title: "Qualifying Question template", description: "Pick Qualifying Question in Outreach Studio or ask an AI agent for it. The subject asks one yes-or-no question about the problem your offer solves, and the two-sentence email tells the lead not to reply if it doesn't apply and offers to show how you do it if it does. Each lead's research shapes which question it gets without being pasted into the email, your offer comes only from your business description, and every email stays a draft for you to review. You can also ask your AI agents to draft with it.", href: "/dashboard/outreach" },
     ],
   },
   {
