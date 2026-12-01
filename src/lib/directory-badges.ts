@@ -71,7 +71,6 @@ export const FEATURED_BADGES: DirectoryBadge[] = [
  */
 export const ALL_BADGES: DirectoryBadge[] = [
   { href: "https://sellwithboost.com", src: "https://sellwithboost.com/badge/listing-dark.svg", alt: "Listed on Sell With Boost", w: 160, h: 40 },
-  { href: "https://landingboost.app/badges/top-1", src: "https://landingboost.app/badges/top1-dark.svg", alt: "Top 1% Landing Page — Verified by LandingBoost", w: 200, h: 40 },
   { href: "https://nicklaunches.com/products/salesos/?utm_source=outreign.io&utm_medium=badge&utm_campaign=featured", src: "https://nicklaunches.com/badges/featured-dark.svg", alt: "OutReign on Nick Launches", w: 244, h: 56 },
   { href: "https://rankinpublic.xyz/products/outreign.io", src: "https://rankinpublic.xyz/api/badges/badge-featured.png?site=outreign.io", alt: "Featured on RankInPublic", w: 125, h: 40 },
   FEATURED_BADGES[0],
@@ -87,7 +86,6 @@ export const ALL_BADGES: DirectoryBadge[] = [
   { href: "https://launchstag.com/p/outreign", src: "https://launchstag.com/badge-dark.svg", alt: "Featured on Launchstag", w: 198, h: 62 },
   { href: "https://www.producthunt.com/products/outreign?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-outreign", src: "https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1337677&theme=dark&t=1796072994097", alt: "OutReign - The output of a sales team. Without the headcount. | Product Hunt", w: 250, h: 54 },
   { href: "https://www.uneed.best/tool/outreign", src: "https://www.uneed.best/EMBED1B.png", alt: "Featured on Uneed", w: 200, h: 54 },
-  { href: "https://scoutforge.net/apps/outreign?ref=badge", src: "https://scoutforge.net/badge/outreign/image?theme=dark&size=default", alt: "OutReign on Scout Forge", w: 300, h: 72 },
   { href: "https://dang.ai", src: "https://assets.dang.ai/badges/dang-verified-dark.png", alt: "Verified on DANG!", w: 260, h: 94 },
   { href: "https://showmyproduct.com/p/outreign-m9yg", src: "https://showmyproduct.com/badge/outreign-m9yg.svg?theme=dark", alt: "On the wall at ShowMyProduct", w: 252, h: 54 },
   { href: "https://www.scrolllaunch.com/products/outreign?ref=badge", src: "https://www.scrolllaunch.com/api/badge/outreign", alt: "Featured on ScrollLaunch", w: 220, h: 48 },
