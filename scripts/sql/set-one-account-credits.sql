@@ -5,6 +5,10 @@
 -- reflect the leads it actually took, rather than restoring the exact charges.
 -- The broader, ledger-exact version is restore-credits-taken-by-ai-usage.sql.
 --
+-- The refund row it writes starts with the marker 'AI credit correction:', which
+-- is the same marker restore-credits-taken-by-ai-usage.sql looks for, so an
+-- account corrected here is skipped there rather than being paid twice.
+--
 -- Set the two values at the top. LEADS_TAKEN is how many leads the account
 -- genuinely got; the dry run shows the number the ledger knows about, so run
 -- step 1 before deciding.
@@ -52,7 +56,7 @@ SELECT t.email,
 -- )
 -- INSERT INTO public.search_transactions (user_id, type, amount, balance_after, description)
 -- SELECT user_id, 'refund', balance_after, balance_after,
---        'Corrected: AI usage was charged to the lead balance; set to allowance minus '
+--        'AI credit correction: set to allowance minus '
 --          || leads_taken || ' leads actually taken'
 --   FROM updated;
 --

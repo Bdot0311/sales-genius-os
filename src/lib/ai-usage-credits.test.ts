@@ -236,3 +236,42 @@ describe("postgres: an AI call does not spend lead credits", () => {
     });
   });
 });
+
+/**
+ * The two repair scripts have to recognise each other's work.
+ *
+ * set-one-account-credits.sql fixes one account to its real usage;
+ * restore-credits-taken-by-ai-usage.sql gives every affected account back
+ * exactly what was taken. Run in that order they both touch the same person,
+ * so the second has to see that the first already paid them. It recognises a
+ * correction by a marker in the ledger description, and when the two scripts
+ * used different wording the second refunded again: on a seeded database an
+ * account with a 1000 allowance came out at 1482.
+ */
+describe("the two credit repair scripts recognise each other", () => {
+  const MARKER = "AI credit correction:";
+  const ONE = readFileSync("scripts/sql/set-one-account-credits.sql", "utf8");
+  const ALL = readFileSync("scripts/sql/restore-credits-taken-by-ai-usage.sql", "utf8");
+
+  it("writes the same marker from both", () => {
+    expect(ONE, "the single-account fix must mark its refund row").toContain(MARKER);
+    expect(ALL, "the bulk restore must mark its refund rows the same way").toContain(MARKER);
+  });
+
+  it("skips an account by the marker, not by one exact sentence", () => {
+    // A LIKE on the marker is what makes the bulk restore skip an account the
+    // single-account script already corrected.
+    expect(ALL).toContain(`LIKE '${MARKER}%'`);
+    expect(ALL, "an equality test on one sentence misses the other script's row")
+      .not.toMatch(/r\.description = '(?!.*AI credit correction)/);
+  });
+
+  it("keeps both dry runs ahead of both writes", () => {
+    // Step 2 stays commented out in the file, so neither script changes a
+    // balance by being pasted in whole.
+    for (const [name, sql] of [["one", ONE], ["all", ALL]] as const) {
+      const begin = sql.split("\n").find((l) => l.includes("BEGIN;"));
+      expect(begin?.trimStart().startsWith("--"), `${name}: BEGIN must be commented`).toBe(true);
+    }
+  });
+});

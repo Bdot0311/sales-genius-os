@@ -29,7 +29,7 @@ WITH owed AS (
      AND NOT EXISTS (
        SELECT 1 FROM public.search_transactions r
         WHERE r.type = 'refund'
-          AND r.description = 'Restored: AI usage never should have been charged'
+          AND r.description LIKE 'AI credit correction:%'
           AND r.user_id = t.user_id
      )
    GROUP BY t.user_id
@@ -57,7 +57,7 @@ SELECT o.user_id,
 --      AND NOT EXISTS (
 --        SELECT 1 FROM public.search_transactions r
 --         WHERE r.type = 'refund'
---           AND r.description = 'Restored: AI usage never should have been charged'
+--           AND r.description LIKE 'AI credit correction:%'
 --           AND r.user_id = t.user_id
 --      )
 --    GROUP BY t.user_id
@@ -70,7 +70,7 @@ SELECT o.user_id,
 -- )
 -- INSERT INTO public.search_transactions (user_id, type, amount, balance_after, description)
 -- SELECT user_id, 'refund', credits, balance_after,
---        'Restored: AI usage never should have been charged'
+--        'AI credit correction: restored the credits AI usage took'
 --   FROM updated;
 --
 -- COMMIT;
@@ -84,6 +84,6 @@ SELECT o.user_id,
 --    AND NOT EXISTS (
 --      SELECT 1 FROM public.search_transactions r
 --       WHERE r.type = 'refund'
---         AND r.description = 'Restored: AI usage never should have been charged'
+--         AND r.description LIKE 'AI credit correction:%'
 --         AND r.user_id = t.user_id)
 --  GROUP BY t.user_id;
