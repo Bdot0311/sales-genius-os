@@ -14,7 +14,26 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+      /*
+       * The safe area, which this viewport did not have.
+       *
+       * On a phone it is `fixed top-0` with a flat 1rem of padding, so on any
+       * device with a notch or a dynamic island the first toast rendered
+       * underneath the status bar and its title was cut off the top of the
+       * screen. The rest of the app already allows for this -- sheet.tsx,
+       * the navbar, DashboardLayout and index.css all use
+       * env(safe-area-inset-*) and index.html sets viewport-fit=cover, which
+       * is what makes those values non-zero. This one was missed.
+       *
+       * Each side is handled where it can actually clip: the top on mobile
+       * where the stack is top-anchored, the bottom from `sm` up where it
+       * moves to the corner, and both horizontal insets for landscape, where
+       * the notch takes a bite out of one side.
+       */
+      "fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4",
+      "pt-[calc(1rem+env(safe-area-inset-top,0px))]",
+      "pl-[calc(1rem+env(safe-area-inset-left,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))]",
+      "sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col sm:pt-4 sm:pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:max-w-[420px]",
       className,
     )}
     {...props}
