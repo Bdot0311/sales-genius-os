@@ -3,7 +3,24 @@
 **Action:** ask to be included on the five third-party comparison pages that appear as sources in the discovery answers.
 **Evidence:** report §10. Cited across the 47 answers: rankite.com 6, makesuccessonline.com 5, softwarecompare.net 5, outreachcompare.com 5, getcleed.com 4. OutReign's whole third-party footprint is four pages.
 **Prompts it should move:** the 34 answers labelled "Not in the running", heaviest on p01, p02, p03, p11 and p12.
-**Where it goes:** one message each, sent by the owner. Nothing here is sent by an agent.
+**Where it goes:** one message each.
+
+**Status, 2026-12-01.** The two sites that publish an address have been emailed, on the owner's
+explicit instruction, from brandon@bdotindustries.com:
+
+| Site | To | Gmail message id |
+|---|---|---|
+| softwarecompare.net | `contact@softwarecompare.net` | `1a22fea605fb1417` |
+| makesuccessonline.com | `team@makesuccessonline.com` | `1a22fea958516d2b` |
+
+The paragraphs were reflowed before sending: the drafts below are wrapped for reading in Markdown,
+and sending them as written would have put hard line breaks mid-sentence. The wording is otherwise
+exactly what is below.
+
+The other three cannot be emailed. outreachcompare.com and rankite.com have `/contact` forms and no
+published address, and getcleed.com has no contact surface at all. A form needs a person, or
+explicit instruction to drive a browser at someone else's site; neither has happened, so they are
+unsent.
 
 ## What was checked, 2026-12-01
 
