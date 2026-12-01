@@ -47,6 +47,84 @@ async function fingerprint(value: string): Promise<string> {
   return [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Which data providers are out of credit, read from the lead service.
+ *
+ * The providers are not called from here: the waterfall -- ColdIQ, Fiber,
+ * Findymail, GetLeads, Monid, Enrich.so, RouterGrowth and the rest -- lives in
+ * the salesos service that RAILWAY_LEADS_API_URL points at, and that service
+ * is the only place that knows which of their accounts are empty. It latches
+ * each one when a call comes back 402 (or, for GetLeads, a cheerful 200
+ * carrying `credits_exhausted`) and skips that leg until a backoff expires.
+ *
+ * Nothing here duplicates that state. A provider out of balance is otherwise
+ * invisible: the search still answers, with fewer or no contacts, and a run
+ * reads as a weak ICP rather than an empty wallet.
+ *
+ * It rides on this probe rather than a function of its own because this is
+ * already the System Health screen's question -- "what does this deployment
+ * actually have upstream, and is it working" -- and the screen is admin-only,
+ * which this answer has to be: it names which suppliers we buy from.
+ */
+interface ProviderRow {
+  provider: string;
+  configured: boolean;
+  out_of_credits: boolean;
+  retry_in_seconds: number;
+  consecutive_empty_checks: number;
+  since: string | null;
+}
+
+async function providerStatus(): Promise<{
+  available: boolean;
+  note: string;
+  providers: ProviderRow[];
+  out_of_credits: string[];
+}> {
+  const unavailable = (note: string) => ({ available: false, note, providers: [], out_of_credits: [] });
+
+  const base = Deno.env.get("RAILWAY_LEADS_API_URL");
+  if (!base) return unavailable("RAILWAY_LEADS_API_URL is not set, so the lead service cannot be reached.");
+
+  // The operator key, which is NOT RAILWAY_API_KEY. That one is the product
+  // key every search already sends; this endpoint is behind the service's
+  // operator gate and fails closed, so a product key gets a 401 from it.
+  const adminKey = Deno.env.get("SALESOS_ADMIN_KEY");
+  if (!adminKey) {
+    return unavailable(
+      "SALESOS_ADMIN_KEY is not set. Add it as an edge function secret, matching ADMIN_API_KEY on the lead service, to see which providers are out of credit.",
+    );
+  }
+
+  // The same base is configured with a verb already on it in some
+  // deployments, so strip one before appending ours.
+  const url = base.replace(/\/+$/, "").replace(/\/(search|docs|health|verify|enrich)$/, "") + "/providers/status";
+  try {
+    const res = await fetch(url, {
+      headers: { "X-Admin-Key": adminKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 401) return unavailable("The lead service rejected SALESOS_ADMIN_KEY.");
+    if (res.status === 404) {
+      return unavailable("The lead service has not deployed /providers/status yet.");
+    }
+    if (!res.ok) return unavailable(`The lead service answered ${res.status}.`);
+    const body = await res.json();
+    const providers: ProviderRow[] = Array.isArray(body?.providers) ? body.providers : [];
+    const empty = providers.filter((p) => p.out_of_credits).map((p) => p.provider);
+    return {
+      available: true,
+      note: empty.length === 0
+        ? "Every provider has credit."
+        : `${empty.length} provider${empty.length === 1 ? " is" : "s are"} out of credit and being skipped.`,
+      providers,
+      out_of_credits: empty,
+    };
+  } catch (err) {
+    return unavailable(`The lead service could not be reached: ${err instanceof Error ? err.message : "unknown error"}`);
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
@@ -85,6 +163,8 @@ serve(async (req) => {
    * here therefore proves the secret exists in a working form and narrows a
    * sign-in failure to the auth provider's copy being a different, older one.
    */
+  const providers = await providerStatus();
+
   const google = await verifyGoogleCredential(
     Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
     Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
@@ -96,6 +176,7 @@ serve(async (req) => {
       missing,
       suspicious,
       secrets,
+      providers,
       google: {
         ...google,
         scope:
