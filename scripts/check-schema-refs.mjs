@@ -114,8 +114,31 @@ const seen = new Set();
  * is to stop quoting the code you are explaining, and a comment that cannot
  * name what it is about is not worth writing.
  */
+/**
+ * `/* schema-refs: table *\/` names the table for the code that follows.
+ *
+ * A window runs from one `.from("x")` to the next, so anything written
+ * between two queries is attributed to the first one. That is right for a
+ * chain and wrong for a helper that takes the query as an argument:
+ *
+ *   const applyFilters = (base: any) => base.eq("pipeline_stage", ...)
+ *   const q = applyFilters(admin.from("leads").select(LEAD_FIELDS));
+ *
+ * Its table is decided by the caller, so no rule about the nearest `.from()`
+ * above can find it -- in agent-chat that helper sits below a
+ * `.from("agent_skills")` and its lead columns were reported against
+ * agent_skills. Reordering only moves which query gets blamed.
+ *
+ * So the table can be said outright. The annotation is rewritten into a
+ * synthetic `.from()` padded to its own width, which opens a new window
+ * exactly as a real query would and keeps every line number intact. It is
+ * always the wider of the two, so the padding never goes negative.
+ */
+const TABLE_HINT = /\/\*\s*schema-refs:\s*(\w+)\s*\*\//g;
+
 const stripComments = (s) =>
-  s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+  s.replace(TABLE_HINT, (m, table) => `.from("${table}")`.padEnd(m.length))
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
     .replace(/^(\s*)\/\/.*$/gm, (m, indent) => indent);
 
 for (const file of scanned) {
