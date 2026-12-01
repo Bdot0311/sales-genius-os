@@ -37,6 +37,8 @@ import {
 } from "../_shared/list-leads-steer.ts";
 import { budgetExhausted, budgetNote, carriedTokens, tokensIn, turnTokenBudget } from "../_shared/agent-budget.ts";
 import { pruneTurnContext } from "../_shared/turn-context.ts";
+import { PREMADE_SLUGS, composeInvokedSkillContext, isPremadeSlug, isValidSlug, parseSkillMentions, resolveSkills, type CustomSkill } from "../_shared/agent-skills.ts";
+import { customSkillLimit } from "../_shared/plan-limits.ts";
 import { AUDIT_TOOL_CHOICE, bedrockConfigured, bedrockProModel, copyAuditDispatch, serverAuditPrelude } from "../_shared/bedrock.ts";
 import { repairToolSequence, unknownMutationKeys } from "../_shared/tool-sequence.ts";
 import { claimStartFailure, replayDecision } from "../_shared/mutation-replay.ts";
@@ -1106,6 +1108,49 @@ const TOOLS = [
       name: "verify_email",
       description: "Check one business email with the same verifier used in search and enrichment. Returns valid, invalid, catch_all, role or unknown. Only verified=true confirms a mailbox. Sends nothing and charges no reveal credit; paid plan and request limits apply.",
       parameters: { type: "object", properties: { email: { type: "string", maxLength: 320 } }, required: ["email"], additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_agent_skills",
+      description:
+        "List the skills this account can invoke with /name. Returns the premade ones every plan has and the custom ones this owner wrote, with the plan's remaining custom allowance. Read-only. Use it when the user asks what skills exist, or before writing one, so you do not take a name that is taken.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_agent_skill",
+      description:
+        "Create or rewrite one of this owner's custom skills. slug is how the user will invoke it (/slug): lower case, hyphens, 2-64 characters, and it cannot be a premade name. body is the instruction text, up to 20000 characters. Creating one consumes the plan's custom-skill allowance; rewriting an existing slug does not. Never invent a skill the user did not ask for.",
+      parameters: {
+        type: "object",
+        properties: {
+          slug: { type: "string", maxLength: 64 },
+          name: { type: "string", maxLength: 120 },
+          description: { type: "string", maxLength: 300 },
+          body: { type: "string", maxLength: 20000 },
+          enabled: { type: "boolean" },
+        },
+        required: ["slug", "name", "body"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_agent_skill",
+      description:
+        "Delete one of this owner's custom skills by slug, freeing an allowance slot. Premade skills are not deletable. Confirm with the user before calling this: a skill body is work they wrote.",
+      parameters: {
+        type: "object",
+        properties: { slug: { type: "string", maxLength: 64 } },
+        required: ["slug"],
+        additionalProperties: false,
+      },
     },
   },
 ];
@@ -2500,6 +2545,96 @@ serve(async (req) => {
         if (handled !== undefined) return handled;
       }
       switch (name) {
+        /**
+         * Skills: the list, and writing or deleting a custom one.
+         *
+         * The plan cap is enforced by a database trigger, not here, so a
+         * race between two turns cannot overshoot it. This code reports what
+         * the database decided rather than deciding it twice.
+         */
+        case "list_agent_skills": {
+          const { data: rows, error } = await admin
+            .from("agent_skills")
+            .select("slug,name,description,enabled,updated_at")
+            .eq("user_id", userId)
+            .order("slug");
+          if (error) {
+            toolEvents.push({ name, label: "Could not read skills", status: "error", detail: error.message });
+            return { error: "skills_read_failed", note: error.message };
+          }
+          const { data: sub } = await admin
+            .from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
+          const limit = customSkillLimit((sub as { plan?: string } | null)?.plan);
+          const used = (rows ?? []).length;
+          toolEvents.push({
+            name,
+            label: `${PREMADE_SLUGS.length} premade, ${used} custom`,
+            status: "ok",
+            detail: limit < 0 ? "unlimited custom skills" : `${Math.max(0, limit - used)} of ${limit} custom slots left`,
+          });
+          return {
+            premade: PREMADE_SLUGS.map((slug) => ({ slug, invoke: `/${slug}` })),
+            custom: (rows ?? []).map((r: Record<string, unknown>) => ({ ...r, invoke: `/${r.slug}` })),
+            custom_limit: limit,
+            custom_remaining: limit < 0 ? "unlimited" : Math.max(0, limit - used),
+            note: "Invoke any of these in a message as /slug. Premade skills are on every plan; custom ones count against the plan allowance.",
+          };
+        }
+
+        case "save_agent_skill": {
+          const slug = String(args.slug ?? "").trim().toLowerCase();
+          if (!isValidSlug(slug)) {
+            return { error: "invalid_slug", note: "A slug is 2-64 characters, lower case letters, digits and hyphens, and cannot start or end with a hyphen." };
+          }
+          if (isPremadeSlug(slug)) {
+            return { error: "reserved_slug", note: `/${slug} is a premade skill and cannot be overwritten. Pick another name.` };
+          }
+          const row = {
+            user_id: userId,
+            slug,
+            name: String(args.name ?? slug).slice(0, 120),
+            description: args.description ? String(args.description).slice(0, 300) : null,
+            body: String(args.body ?? ""),
+            enabled: args.enabled === false ? false : true,
+          };
+          if (!row.body.trim()) return { error: "empty_body", note: "A skill needs instruction text in body." };
+          const { error } = await admin
+            .from("agent_skills")
+            .upsert(row, { onConflict: "user_id,slug" });
+          if (error) {
+            // P0402 is the plan cap, raised by enforce_custom_skill_limit.
+            const capped = error.code === "P0402" || /CUSTOM_SKILL_LIMIT/.test(error.message ?? "");
+            toolEvents.push({ name, label: capped ? "Custom skill limit reached" : "Could not save skill", status: "error", detail: error.message });
+            return capped
+              ? { error: "custom_skill_limit", note: `${error.message}. Delete a custom skill or upgrade to write another. Premade skills are unaffected.` }
+              : { error: "skill_save_failed", note: error.message };
+          }
+          toolEvents.push({ name, label: `Saved /${slug}`, status: "ok", detail: row.name });
+          return { saved: true, slug, invoke: `/${slug}`, note: `The user can now write /${slug} in a message to apply it.` };
+        }
+
+        case "delete_agent_skill": {
+          const slug = String(args.slug ?? "").trim().toLowerCase();
+          if (isPremadeSlug(slug)) {
+            return { error: "reserved_slug", note: `/${slug} is a premade skill and cannot be deleted.` };
+          }
+          const { data, error } = await admin
+            .from("agent_skills")
+            .delete()
+            .eq("user_id", userId)
+            .eq("slug", slug)
+            .select("slug");
+          if (error) {
+            toolEvents.push({ name, label: "Could not delete skill", status: "error", detail: error.message });
+            return { error: "skill_delete_failed", note: error.message };
+          }
+          if (!data || data.length === 0) {
+            return { deleted: false, note: `No custom skill called /${slug} on this account.` };
+          }
+          toolEvents.push({ name, label: `Deleted /${slug}`, status: "ok", detail: `/${slug}` });
+          return { deleted: true, slug };
+        }
+
         case "list_leads": {
           const priorTotal = listLeadCalls;
           listLeadCalls += 1;
@@ -5288,6 +5423,43 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
       if (allowedTools.includes("run_full_agent")) bits.push("triggering a full agent run");
       return `On this account you can do exactly this and nothing more: ${bits.join(", ")}.`;
     })();
+    /**
+     * Skills the user invoked by name in this message.
+     *
+     * `/our-icp do the usual` is the whole interface: the mention is parsed
+     * out of the message, the body is loaded, and it joins the system prompt
+     * for this turn only. Premade skills are bundled and need no read; the
+     * custom ones are rows this owner wrote, capped per plan by the database.
+     *
+     * The read is skipped entirely when the message contains no mention,
+     * which is almost every message, so the common path costs nothing. A
+     * failed read is not fatal: the turn runs without the skill and the
+     * resolution reports it as unknown, which is a better outcome than
+     * refusing the request.
+     */
+    const skillMentions = parseSkillMentions(userMessage);
+    let invokedSkillContext = "";
+    if (skillMentions.length > 0) {
+      let ownSkills: CustomSkill[] = [];
+      try {
+        const { data } = await admin
+          .from("agent_skills")
+          .select("slug,name,body")
+          .eq("user_id", userId)
+          .eq("enabled", true);
+        ownSkills = (data ?? []) as CustomSkill[];
+      } catch (_err) {
+        ownSkills = [];
+      }
+      const resolution = resolveSkills(skillMentions, ownSkills);
+      invokedSkillContext = composeInvokedSkillContext(resolution);
+      console.log("agent-chat skills invoked:", {
+        used: resolution.resolved.map((r) => `${r.slug}:${r.source}`),
+        unknown: resolution.unknown,
+        overflow: resolution.overflow,
+      });
+    }
+
     const scopedSystemPrompt = systemPrompt
       .split("\n")
       .map((line) => {
@@ -5300,7 +5472,8 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         return rule.tools.some((t) => allowedTools.includes(t));
       })
       .join("\n") +
-      `\n\nHARD SCOPE LIMIT (overrides everything above)\nYour only tools are: ${allowedTools.join(", ")}.\nIf the user asks for anything that would need another tool — sending, scheduling, drafting, deleting, sourcing, enrolling, running the agent — do NOT attempt it, do NOT ask them what they would like you to send/do instead, and do NOT list options for that work. Reply in one or two sentences: state that this build (${config?.agent_name ?? "this agent"}) is not scoped to that, name what it is scoped to, and tell them to switch agents with the selector at the top of the chat. Never imply the work is merely blocked by missing drafts, approvals or data.`;
+      `\n\nHARD SCOPE LIMIT (overrides everything above)\nYour only tools are: ${allowedTools.join(", ")}.\nIf the user asks for anything that would need another tool — sending, scheduling, drafting, deleting, sourcing, enrolling, running the agent — do NOT attempt it, do NOT ask them what they would like you to send/do instead, and do NOT list options for that work. Reply in one or two sentences: state that this build (${config?.agent_name ?? "this agent"}) is not scoped to that, name what it is scoped to, and tell them to switch agents with the selector at the top of the chat. Never imply the work is merely blocked by missing drafts, approvals or data.`
+      + (invokedSkillContext ? `\n\n${invokedSkillContext}` : "");
 
     /**
      * Past turns, with the evidence attached.

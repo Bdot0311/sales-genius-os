@@ -48,6 +48,27 @@ export const PLAN_SEARCH_LIMITS: Record<PlanId, PlanSearchLimits> = {
 };
 
 /**
+ * Custom agent skills per plan. -1 is unlimited.
+ *
+ * Premade skills are on every plan including Explore; this is only the ones
+ * an owner writes. Declared here, like the search limits, so the edge
+ * functions and PLAN_FEATURES read one copy rather than two. The database
+ * states it a third time in custom_skill_limit() because SQL cannot import
+ * this; src/lib/agent-skills-db.test.ts fails when they disagree.
+ */
+export const CUSTOM_SKILL_LIMITS: Record<PlanId, number> = {
+  free: 0,
+  starter: 3,
+  growth: 10,
+  pro: -1,
+  agency: -1,
+};
+
+/** The allowance for a plan id, failing closed on anything unrecognised. */
+export const customSkillLimit = (plan: string | null | undefined): number =>
+  plan === "elite" ? CUSTOM_SKILL_LIMITS.pro : (CUSTOM_SKILL_LIMITS[(plan ?? "free") as PlanId] ?? 0);
+
+/**
  * Monthly email sends per plan — the single source of truth.
  *
  * This table was declared twice, identically, in send-email and

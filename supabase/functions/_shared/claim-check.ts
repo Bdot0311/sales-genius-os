@@ -164,6 +164,8 @@ export function correctionFor(claims: UnbackedClaim[]): string {
  * cover the catalog exactly, so a tool added later cannot be left unclassified.
  */
 export const MUTATION_TOOLS = new Set([
+  // Skills: writing one changes how every later turn behaves.
+  "save_agent_skill", "delete_agent_skill",
   // Outbound
   "send_drafts", "send_outreach", "schedule_drafts", "cancel_scheduled_email",
   "draft_outreach", "draft_sequence", "delete_drafts",
@@ -190,6 +192,7 @@ export const MUTATION_TOOLS = new Set([
  * read is a decision somebody made, not an accident of naming.
  */
 export const READ_ONLY_TOOLS = new Set([
+  "list_agent_skills",
   "analyse_won_deals", "audit_email", "audit_sequence", "find_lead_issues",
   "get_agent_status", "get_email_thread", "get_lead", "get_outbound_stats",
   "list_agent_missions", "list_bulk_runs", "list_campaign_briefs", "list_deals",

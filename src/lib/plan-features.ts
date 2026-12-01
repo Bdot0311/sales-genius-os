@@ -4,7 +4,7 @@
 // Search-credit limits are not declared here: they come from
 // PLAN_SEARCH_LIMITS, the single source of truth that fetch-external-leads
 // enforces against. Everything else below is feature gating.
-import { PLAN_SEARCH_LIMITS } from '../../supabase/functions/_shared/plan-limits.ts';
+import { CUSTOM_SKILL_LIMITS, PLAN_SEARCH_LIMITS } from '../../supabase/functions/_shared/plan-limits.ts';
 
 export const PLAN_FEATURES = {
   free: {
@@ -96,6 +96,9 @@ export const PLAN_FEATURES = {
     agentBuilds: 1,
     agentMaxDailyReplies: 3,
     agentDailyLeadSourcing: 25,
+    // Agent Skills: premade skills are available on every plan; this caps the
+    // custom ones an owner can write. -1 is unlimited.
+    customSkills: CUSTOM_SKILL_LIMITS.free,
     agentMinDelayMinutes: 120,
     agentAutoSend: false,
     agentDeliverabilityCheck: true,
@@ -192,6 +195,9 @@ export const PLAN_FEATURES = {
     agentBuilds: 1,
     agentMaxDailyReplies: 15,
     agentDailyLeadSourcing: 100,
+    // Agent Skills: premade skills are available on every plan; this caps the
+    // custom ones an owner can write. -1 is unlimited.
+    customSkills: CUSTOM_SKILL_LIMITS.starter,
     agentMinDelayMinutes: 60,
     agentAutoSend: true,
     agentDeliverabilityCheck: true,
@@ -288,6 +294,9 @@ export const PLAN_FEATURES = {
     agentBuilds: 3,
     agentMaxDailyReplies: 50,
     agentDailyLeadSourcing: 300,
+    // Agent Skills: premade skills are available on every plan; this caps the
+    // custom ones an owner can write. -1 is unlimited.
+    customSkills: CUSTOM_SKILL_LIMITS.growth,
     agentMinDelayMinutes: 30,
     agentAutoSend: true,
     agentDeliverabilityCheck: true,
@@ -393,6 +402,9 @@ export const PLAN_FEATURES = {
     agentBuilds: -1,
     agentMaxDailyReplies: 500,
     agentDailyLeadSourcing: -1,
+    // Agent Skills: premade skills are available on every plan; this caps the
+    // custom ones an owner can write. -1 is unlimited.
+    customSkills: CUSTOM_SKILL_LIMITS.agency,
     agentMinDelayMinutes: 5,
     agentAutoSend: true,
     agentDeliverabilityCheck: true,
@@ -498,6 +510,9 @@ export const PLAN_FEATURES = {
     agentBuilds: 5,
     agentMaxDailyReplies: 150,
     agentDailyLeadSourcing: 750,
+    // Agent Skills: premade skills are available on every plan; this caps the
+    // custom ones an owner can write. -1 is unlimited.
+    customSkills: CUSTOM_SKILL_LIMITS.pro,
     agentMinDelayMinutes: 10,
     agentAutoSend: true,
     agentDeliverabilityCheck: true,
