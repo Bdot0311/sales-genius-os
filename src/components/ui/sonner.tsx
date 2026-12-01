@@ -10,6 +10,24 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      /*
+       * Keep it clear of the notch and the home indicator. Sonner's own
+       * offsets are flat pixel values, so on a phone the stack sat under the
+       * home indicator the same way the radix viewport sat under the status
+       * bar. viewport-fit=cover in index.html is what makes env() non-zero.
+       */
+      offset={{
+        top: "calc(1rem + env(safe-area-inset-top, 0px))",
+        bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))",
+        left: "calc(1rem + env(safe-area-inset-left, 0px))",
+        right: "calc(1rem + env(safe-area-inset-right, 0px))",
+      }}
+      mobileOffset={{
+        top: "calc(1rem + env(safe-area-inset-top, 0px))",
+        bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))",
+        left: "calc(1rem + env(safe-area-inset-left, 0px))",
+        right: "calc(1rem + env(safe-area-inset-right, 0px))",
+      }}
       toastOptions={{
         classNames: {
           toast:
