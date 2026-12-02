@@ -39,6 +39,24 @@ const SECRETS = [
    */
   { key: "RESEND_API_KEY", used: "The weekly SEO digest only — not password resets or auth email" },
   { key: "INTERNAL_TRIGGER_SECRET", used: "Letting pg_cron call the scheduled workers" },
+  /*
+   * The two that decide whether lead sourcing works, and whether it is only
+   * us using it.
+   *
+   * RAILWAY_API_KEY is sent as X-API-Key and Bearer on every search, enrich
+   * and verify, and OutReign treats it as optional -- without it the requests
+   * still go, unauthenticated. The lead service mirrors that: its
+   * require_api_access is documented as "UNSET MEANS OPEN", so its product
+   * endpoints are only gated once API_ACCESS_KEYS is set there, and its own
+   * docstring states the cost plainly -- "anyone who knows the URL can spend
+   * the account's provider credits through /search and /enrich".
+   *
+   * Turning that gate on safely means knowing this key is set here FIRST,
+   * because setting API_ACCESS_KEYS there while this is unset locks out our
+   * own app. There was no way to see it, which is the only reason it is here.
+   */
+  { key: "RAILWAY_LEADS_API_URL", used: "Where lead search, enrich and verify are sent. Unset: search silently finds nothing" },
+  { key: "RAILWAY_API_KEY", used: "Authenticates us to the lead service. Unset: requests still go, unauthenticated — set this before enabling API_ACCESS_KEYS there" },
 ] as const;
 
 /** First 8 hex of SHA-256. Enough to compare two values, useless for recovering one. */
