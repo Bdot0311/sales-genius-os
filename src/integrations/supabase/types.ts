@@ -249,6 +249,13 @@ export type Database = {
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "agent_actions_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
+          },
         ]
       }
       agent_approvals: {
@@ -1935,6 +1942,13 @@ export type Database = {
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "bounce_events_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
+          },
         ]
       }
       bulk_run_items: {
@@ -2537,6 +2551,58 @@ export type Database = {
         }
         Relationships: []
       }
+      dataset_stats: {
+        Row: {
+          as_of: string
+          bounced: number
+          claude_labels: number
+          created_at: string
+          finalized: number
+          human_labels: number
+          id: string
+          negative_reply: number
+          no_reply: number
+          pending: number
+          positive_rate: number | null
+          positives: number
+          unsubscribed: number
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          as_of?: string
+          bounced?: number
+          claude_labels?: number
+          created_at?: string
+          finalized?: number
+          human_labels?: number
+          id?: string
+          negative_reply?: number
+          no_reply?: number
+          pending?: number
+          positive_rate?: number | null
+          positives?: number
+          unsubscribed?: number
+          user_id?: string | null
+        }
+        Update: {
+          as_of?: string
+          bounced?: number
+          claude_labels?: number
+          created_at?: string
+          finalized?: number
+          human_labels?: number
+          id?: string
+          negative_reply?: number
+          no_reply?: number
+          pending?: number
+          positive_rate?: number | null
+          positives?: number
+          unsubscribed?: number
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       deals: {
         Row: {
           company_name: string
@@ -2984,6 +3050,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_open_events_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
           },
         ]
       }
@@ -3814,6 +3887,120 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "lead_decisions_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_feature_snapshots: {
+        Row: {
+          buying_intent: string | null
+          buying_intent_confidence: number | null
+          campaign_id: string | null
+          captured_at: string
+          company_size_band: string | null
+          country: string | null
+          department: string | null
+          email_priority: string | null
+          email_priority_confidence: number | null
+          email_verification_status: string | null
+          features_raw: Json | null
+          fit_score: number | null
+          icp_fit: string | null
+          icp_fit_confidence: number | null
+          icp_profile_id: string | null
+          id: string
+          industry: string | null
+          intent_score: number | null
+          lead_id: string | null
+          scorer: string | null
+          scorer_version: string | null
+          send_recommendation: string | null
+          send_recommendation_confidence: number | null
+          seniority: string | null
+          signal_count: number | null
+          signal_recency_days: number | null
+          signal_score: number | null
+          signal_types: string[] | null
+          source: string | null
+          strongest_signal_type: string | null
+          tier: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          buying_intent?: string | null
+          buying_intent_confidence?: number | null
+          campaign_id?: string | null
+          captured_at?: string
+          company_size_band?: string | null
+          country?: string | null
+          department?: string | null
+          email_priority?: string | null
+          email_priority_confidence?: number | null
+          email_verification_status?: string | null
+          features_raw?: Json | null
+          fit_score?: number | null
+          icp_fit?: string | null
+          icp_fit_confidence?: number | null
+          icp_profile_id?: string | null
+          id?: string
+          industry?: string | null
+          intent_score?: number | null
+          lead_id?: string | null
+          scorer?: string | null
+          scorer_version?: string | null
+          send_recommendation?: string | null
+          send_recommendation_confidence?: number | null
+          seniority?: string | null
+          signal_count?: number | null
+          signal_recency_days?: number | null
+          signal_score?: number | null
+          signal_types?: string[] | null
+          source?: string | null
+          strongest_signal_type?: string | null
+          tier?: string | null
+          user_id: string
+        }
+        Update: {
+          buying_intent?: string | null
+          buying_intent_confidence?: number | null
+          campaign_id?: string | null
+          captured_at?: string
+          company_size_band?: string | null
+          country?: string | null
+          department?: string | null
+          email_priority?: string | null
+          email_priority_confidence?: number | null
+          email_verification_status?: string | null
+          features_raw?: Json | null
+          fit_score?: number | null
+          icp_fit?: string | null
+          icp_fit_confidence?: number | null
+          icp_profile_id?: string | null
+          id?: string
+          industry?: string | null
+          intent_score?: number | null
+          lead_id?: string | null
+          scorer?: string | null
+          scorer_version?: string | null
+          send_recommendation?: string | null
+          send_recommendation_confidence?: number | null
+          seniority?: string | null
+          signal_count?: number | null
+          signal_recency_days?: number | null
+          signal_score?: number | null
+          signal_types?: string[] | null
+          source?: string | null
+          strongest_signal_type?: string | null
+          tier?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_feature_snapshots_lead_id_fkey"
             columns: ["lead_id"]
             isOneToOne: false
             referencedRelation: "leads"
@@ -5176,6 +5363,13 @@ export type Database = {
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "reply_analysis_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
+          },
         ]
       }
       reply_label_overrides: {
@@ -5234,6 +5428,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reply_label_overrides_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
           },
         ]
       }
@@ -5884,102 +6085,147 @@ export type Database = {
         Row: {
           agent_last_synced_at: string | null
           agent_thread_status: string | null
+          agent_tier: string | null
+          ai_generated: boolean | null
           body_html: string | null
           body_text: string | null
+          body_word_count: number | null
           clicked_at: string | null
           created_at: string | null
           demo_seed: boolean
+          edit_ratio: number | null
           enrollment_id: string | null
           error_message: string | null
           failed_at: string | null
           gmail_message_id: string | null
           gmail_thread_id: string | null
+          has_link: boolean | null
+          has_question_cta: boolean | null
           id: string
           last_opened_at: string | null
           lead_id: string | null
           open_count: number
           opened_at: string | null
+          personalization_type: string | null
+          quality_checker_score: number | null
           replied_at: string | null
           scheduled_at: string | null
           send_attempted_at: string | null
           send_claimed_at: string | null
+          send_hour_local: number | null
+          send_weekday: number | null
           sending_account_id: string | null
           sent_at: string | null
+          sent_by: string | null
           sequence_id: string | null
           sequence_step: number | null
+          snapshot_id: string | null
           status: string | null
           subject: string
+          subject_word_count: number | null
           template_id: string | null
           to_email: string
           tracking_pixel_id: string | null
+          user_edited: boolean | null
           user_id: string
+          variant_id: string | null
         }
         ComputedFields: never
         Insert: {
           agent_last_synced_at?: string | null
           agent_thread_status?: string | null
+          agent_tier?: string | null
+          ai_generated?: boolean | null
           body_html?: string | null
           body_text?: string | null
+          body_word_count?: number | null
           clicked_at?: string | null
           created_at?: string | null
           demo_seed?: boolean
+          edit_ratio?: number | null
           enrollment_id?: string | null
           error_message?: string | null
           failed_at?: string | null
           gmail_message_id?: string | null
           gmail_thread_id?: string | null
+          has_link?: boolean | null
+          has_question_cta?: boolean | null
           id?: string
           last_opened_at?: string | null
           lead_id?: string | null
           open_count?: number
           opened_at?: string | null
+          personalization_type?: string | null
+          quality_checker_score?: number | null
           replied_at?: string | null
           scheduled_at?: string | null
           send_attempted_at?: string | null
           send_claimed_at?: string | null
+          send_hour_local?: number | null
+          send_weekday?: number | null
           sending_account_id?: string | null
           sent_at?: string | null
+          sent_by?: string | null
           sequence_id?: string | null
           sequence_step?: number | null
+          snapshot_id?: string | null
           status?: string | null
           subject: string
+          subject_word_count?: number | null
           template_id?: string | null
           to_email: string
           tracking_pixel_id?: string | null
+          user_edited?: boolean | null
           user_id: string
+          variant_id?: string | null
         }
         Update: {
           agent_last_synced_at?: string | null
           agent_thread_status?: string | null
+          agent_tier?: string | null
+          ai_generated?: boolean | null
           body_html?: string | null
           body_text?: string | null
+          body_word_count?: number | null
           clicked_at?: string | null
           created_at?: string | null
           demo_seed?: boolean
+          edit_ratio?: number | null
           enrollment_id?: string | null
           error_message?: string | null
           failed_at?: string | null
           gmail_message_id?: string | null
           gmail_thread_id?: string | null
+          has_link?: boolean | null
+          has_question_cta?: boolean | null
           id?: string
           last_opened_at?: string | null
           lead_id?: string | null
           open_count?: number
           opened_at?: string | null
+          personalization_type?: string | null
+          quality_checker_score?: number | null
           replied_at?: string | null
           scheduled_at?: string | null
           send_attempted_at?: string | null
           send_claimed_at?: string | null
+          send_hour_local?: number | null
+          send_weekday?: number | null
           sending_account_id?: string | null
           sent_at?: string | null
+          sent_by?: string | null
           sequence_id?: string | null
           sequence_step?: number | null
+          snapshot_id?: string | null
           status?: string | null
           subject?: string
+          subject_word_count?: number | null
           template_id?: string | null
           to_email?: string
           tracking_pixel_id?: string | null
+          user_edited?: boolean | null
           user_id?: string
+          variant_id?: string | null
         }
         Relationships: [
           {
@@ -6008,6 +6254,13 @@ export type Database = {
             columns: ["sequence_id"]
             isOneToOne: false
             referencedRelation: "email_sequences"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sent_emails_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "lead_feature_snapshots"
             referencedColumns: ["id"]
           },
           {
@@ -8070,6 +8323,13 @@ export type Database = {
             referencedRelation: "sent_emails"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "reply_analysis_sent_email_id_fkey"
+            columns: ["sent_email_id"]
+            isOneToOne: false
+            referencedRelation: "training_examples"
+            referencedColumns: ["send_id"]
+          },
         ]
       }
       template_performance: {
@@ -8087,6 +8347,96 @@ export type Database = {
         }
         ComputedFields: never
         Relationships: []
+      }
+      training_examples: {
+        Row: {
+          agent_tier: string | null
+          ai_generated: boolean | null
+          body_word_count: number | null
+          buying_intent: string | null
+          buying_intent_confidence: number | null
+          company_size_band: string | null
+          country: string | null
+          department: string | null
+          edit_ratio: number | null
+          email_priority: string | null
+          email_verification_status: string | null
+          enrollment_id: string | null
+          fit_score: number | null
+          has_link: boolean | null
+          has_question_cta: boolean | null
+          human_labelled: number | null
+          human_replies: number | null
+          icp_fit: string | null
+          icp_fit_confidence: number | null
+          industry: string | null
+          intent_score: number | null
+          is_backfilled: boolean | null
+          is_final: boolean | null
+          labelled: number | null
+          last_sent_at: string | null
+          lead_id: string | null
+          outcome: string | null
+          personalization_type: string | null
+          positives: number | null
+          quality_checker_score: number | null
+          scorer: string | null
+          scorer_version: string | null
+          send_hour_local: number | null
+          send_id: string | null
+          send_recommendation: string | null
+          send_recommendation_confidence: number | null
+          send_weekday: number | null
+          seniority: string | null
+          sent_at: string | null
+          sent_by: string | null
+          sequence_id: string | null
+          signal_count: number | null
+          signal_recency_days: number | null
+          signal_score: number | null
+          signal_types: string[] | null
+          snapshot_id: string | null
+          source: string | null
+          strongest_signal_type: string | null
+          subject_word_count: number | null
+          tier: string | null
+          touches: number | null
+          unlabelled_replies: number | null
+          user_edited: boolean | null
+          user_id: string | null
+          variant_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "sent_emails_enrollment_id_fkey"
+            columns: ["enrollment_id"]
+            isOneToOne: false
+            referencedRelation: "sequence_enrollments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sent_emails_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sent_emails_sequence_id_fkey"
+            columns: ["sequence_id"]
+            isOneToOne: false
+            referencedRelation: "email_sequences"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sent_emails_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "lead_feature_snapshots"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       webhooks_safe: {
         Row: {
@@ -8619,6 +8969,15 @@ export type Database = {
         Args: { p_enrollment_id: string; p_reason: string }
         Returns: number
       }
+      capture_send_snapshot: {
+        Args: {
+          p_copy?: Json
+          p_scorer_version?: string
+          p_sent_email_id: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       check_ai_gateway_usage_alert: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -8728,35 +9087,50 @@ export type Database = {
         Returns: {
           agent_last_synced_at: string | null
           agent_thread_status: string | null
+          agent_tier: string | null
+          ai_generated: boolean | null
           body_html: string | null
           body_text: string | null
+          body_word_count: number | null
           clicked_at: string | null
           created_at: string | null
           demo_seed: boolean
+          edit_ratio: number | null
           enrollment_id: string | null
           error_message: string | null
           failed_at: string | null
           gmail_message_id: string | null
           gmail_thread_id: string | null
+          has_link: boolean | null
+          has_question_cta: boolean | null
           id: string
           last_opened_at: string | null
           lead_id: string | null
           open_count: number
           opened_at: string | null
+          personalization_type: string | null
+          quality_checker_score: number | null
           replied_at: string | null
           scheduled_at: string | null
           send_attempted_at: string | null
           send_claimed_at: string | null
+          send_hour_local: number | null
+          send_weekday: number | null
           sending_account_id: string | null
           sent_at: string | null
+          sent_by: string | null
           sequence_id: string | null
           sequence_step: number | null
+          snapshot_id: string | null
           status: string | null
           subject: string
+          subject_word_count: number | null
           template_id: string | null
           to_email: string
           tracking_pixel_id: string | null
+          user_edited: boolean | null
           user_id: string
+          variant_id: string | null
         }[]
         SetofOptions: {
           from: "*"
@@ -8855,6 +9229,24 @@ export type Database = {
         Returns: string
       }
       custom_skill_limit: { Args: { p_plan: string }; Returns: number }
+      dataset_breakdown: {
+        Args: { p_dimension: string }
+        Returns: {
+          finalized: number
+          positive_rate: number
+          positives: number
+          value: string
+        }[]
+      }
+      dataset_readiness: { Args: Record<PropertyKey, never>; Returns: Json }
+      dataset_target_examples: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      dataset_target_positives: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       deduct_search_credits: {
         Args: { _amount: number; _description?: string }
         Returns: Json
@@ -9114,7 +9506,16 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: boolean
       }
+      outcome_company_size_band: {
+        Args: { p_employees: number; p_raw: string }
+        Returns: string
+      }
       outcome_consent_state: { Args: { p_user_id: string }; Returns: Json }
+      outcome_seniority_band: { Args: { p_raw: string }; Returns: string }
+      outcome_silence_days: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       pick_sending_account: { Args: { p_user_id: string }; Returns: string }
       plan_for_user: {
         Args: { _user_id: string }
@@ -9151,6 +9552,7 @@ export type Database = {
         }
         Returns: number
       }
+      record_dataset_stats: { Args: { p_as_of?: string }; Returns: number }
       record_inbox_sync_result: {
         Args: { p_error: string; p_user_id: string }
         Returns: number
