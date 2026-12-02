@@ -390,3 +390,4 @@
 - [ ] Owner confirms monthly sale/payment collection on AppSumo’s Redemption page before submission: storing subscription deal type and passing licensing tests do not prove AppSumo will collect recurring payments. Listing not submitted; no real account plans, charges or customer licenses changed.
 
 - Black Friday Mailchimp email: first month free on any plan, valid until Monday Nov 30 11:59pm ET; customers reply to get the code the owner creates; checkout accepts promo codes; owner test sent (draft 7894a9b302); audience send awaits approval.
+

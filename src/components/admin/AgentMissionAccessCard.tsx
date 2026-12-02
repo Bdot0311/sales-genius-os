@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { PendingAccessRequests } from "@/components/access/FeatureAccessRequest";
 import { Panel, PanelBody, PanelDescription, PanelHeader, PanelTitle } from "@/components/dashboard/Panel";
 
 interface GrantRow {
@@ -49,15 +50,16 @@ export function AgentMissionAccessCard() {
     void load();
   }, []);
 
-  const grant = async () => {
-    if (!available) return;
+  const grant = async (target?: string): Promise<boolean> => {
+    const lookup = (target ?? email).trim().toLowerCase();
+    if (!available) return false;
     setSaving(true);
     setMessage(null);
-    const { data: profile, error } = await supabase.from("profiles").select("id, email").eq("email", email.trim().toLowerCase()).maybeSingle();
+    const { data: profile, error } = await supabase.from("profiles").select("id, email").eq("email", lookup).maybeSingle();
     if (error || !profile) {
       setMessage(error?.message ?? "No workspace with that email.");
       setSaving(false);
-      return;
+      return false;
     }
     const { data: session } = await supabase.auth.getUser();
     const { error: writeError } = await supabase.from("agent_mission_grants").upsert({
@@ -70,6 +72,7 @@ export function AgentMissionAccessCard() {
     setEmail("");
     setSaving(false);
     await load();
+    return !writeError;
   };
 
   const toggle = async (row: GrantRow, enabled: boolean) => {
@@ -98,6 +101,7 @@ export function AgentMissionAccessCard() {
           />
           <Button onClick={() => void grant()} disabled={!available || saving || !email.trim()}>Grant access</Button>
         </div>
+        <PendingAccessRequests feature="missions" onGrant={(value) => grant(value)} />
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
         {!available ? null : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No workspace has been granted.</p>

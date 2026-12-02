@@ -295,7 +295,7 @@ export const DashboardLayout = ({ children }: DashboardLayoutProps) => {
           {/* Navigation */}
           <nav className={`flex-1 ${sidebarCollapsed ? "p-2" : "px-3 py-3"} overflow-y-auto`}>
             {navSections.map((section) => {
-              const items = section.items.filter((item) => item.href !== "/dashboard/visitors" || visitorIntelligence);
+              const items = section.items;
               return (
               <div key={section.label} className="mb-1">
                 {!sidebarCollapsed && (

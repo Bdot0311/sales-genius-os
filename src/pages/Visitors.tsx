@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
+import { FeatureAccessLocked } from "@/components/access/FeatureAccessRequest";
 import { useVisitorIntelligence } from "@/hooks/use-visitor-intelligence";
 
 interface SiteRow {
@@ -137,9 +138,10 @@ const Visitors = () => {
       <div className="px-4 py-4 sm:px-6">
         {loading ? <p className="text-sm text-muted-foreground">Checking access…</p> : null}
         {!loading && !enabled ? (
-          <EmptyState
-            title="Visitor Intelligence is off for this workspace"
-            body="An admin has to turn on the visitorIntelligence flag and grant this workspace. Until then nothing is collected here."
+          <FeatureAccessLocked
+            feature="visitors"
+            title="Visitor Intelligence is in beta"
+            body="See which companies visit your website. Access is limited during beta — request it and we'll turn it on for your workspace."
           />
         ) : null}
         {enabled ? (

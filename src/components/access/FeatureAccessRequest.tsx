@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Panel, PanelBody } from "@/components/dashboard/Panel";
+
+export type AccessFeature = "visitors" | "missions";
+
+/** Locked card a workspace sees until an admin grants the feature. */
+export function FeatureAccessLocked({ feature, title, body }: { feature: AccessFeature; title: string; body: string }) {
+  const [requested, setRequested] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase.from("visitor_access_requests").select("user_id").eq("feature", feature).maybeSingle()
+      .then(({ data }) => setRequested(!!data));
+  }, [feature]);
+
+  const request = async () => {
+    setSaving(true);
+    setError(null);
+    const { data } = await supabase.auth.getUser();
+    const user = data.user;
+    if (!user) { setSaving(false); return; }
+    const { error: writeError } = await supabase.from("visitor_access_requests")
+      .upsert({ user_id: user.id, email: user.email?.toLowerCase() ?? null, feature }, { onConflict: "user_id,feature", ignoreDuplicates: true });
+    if (writeError) setError("Could not send your request. Try again.");
+    else setRequested(true);
+    setSaving(false);
+  };
+
+  return (
+    <Panel>
+      <PanelBody className="flex flex-col items-center gap-3 py-10 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary"><Lock className="h-5 w-5" /></div>
+        <h3 className="text-lg font-semibold">{title}</h3>
+        <p className="max-w-md text-sm text-muted-foreground">{body}</p>
+        {requested ? (
+          <p className="text-sm font-medium text-primary">Request sent. You'll get access once it's approved.</p>
+        ) : (
+          <Button onClick={() => void request()} disabled={saving || requested === null}>Request access</Button>
+        )}
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+/** Admin list of pending requests; Grant access hands the email to the card's grant action. */
+export function PendingAccessRequests({ feature, onGrant, refreshKey }: { feature: AccessFeature; onGrant: (email: string) => Promise<boolean>; refreshKey?: number }) {
+  const [rows, setRows] = useState<{ user_id: string; email: string | null; created_at: string }[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = async () => {
+    const { data } = await supabase.from("visitor_access_requests").select("user_id, email, created_at").eq("feature", feature).order("created_at");
+    setRows(data ?? []);
+  };
+  useEffect(() => { void load(); }, [feature, refreshKey]);
+
+  if (rows.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-3">
+      <p className="text-sm font-medium">Pending requests</p>
+      <ul className="divide-y divide-border">
+        {rows.map((row) => (
+          <li key={row.user_id} className="flex items-center justify-between gap-3 py-2">
+            <span className="min-w-0 truncate text-sm">{row.email || row.user_id}</span>
+            <Button size="sm" disabled={busy === row.user_id || !row.email} onClick={async () => {
+              setBusy(row.user_id);
+              if (row.email && await onGrant(row.email)) {
+                await supabase.from("visitor_access_requests").delete().eq("user_id", row.user_id).eq("feature", feature);
+              }
+              setBusy(null);
+              await load();
+            }}>Grant access</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
