@@ -2,6 +2,12 @@ import { useState, type ReactNode } from "react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { useICPProfiles, ICPProfile } from "@/hooks/use-icp-profiles";
+import {
+  draftIsEmpty,
+  icpFromDescription,
+  summariseDraft,
+  type IcpDraft,
+} from "@/lib/icp-from-description";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { FeatureGateModal } from "@/components/dashboard/FeatureGateModal";
 import { Chip, EmptyState, Panel, PanelBody, PanelHeader } from "@/components/dashboard/Panel";
@@ -17,7 +23,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Slider } from "@/components/ui/slider";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Trash2, X, Save, Search } from "lucide-react";
+import { Plus, Trash2, X, Save, Search, Sparkles, Loader2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { ICPLookalikesDialog } from "@/components/dashboard/ICPLookalikesDialog";
 import { ICPValidationPanel } from "@/components/dashboard/ICPValidationPanel";
@@ -80,6 +87,108 @@ const emptyProfile: Partial<ICPProfile> = {
  * Labels ran at shadcn's default size with no explanation, so a screen of
  * thirty inputs gave the reader thirty nouns and no idea which ones mattered.
  */
+/**
+ * State the ICP in a sentence instead of filling twelve multi-selects.
+ *
+ * The lists below are a good way to ADJUST an ICP and a poor way to STATE
+ * one, and they fail hardest for a market that does not match their
+ * vocabulary. A user targeting creators reported the reasonable workaround --
+ * leave every filter empty, describe the ICP in Notes -- which looks right and
+ * searches for nothing, because notes is not one of the eight columns lead
+ * sourcing reads.
+ *
+ * So the sentence fills the filters rather than replacing them. Nothing is
+ * written until the user has seen what was understood: the parser is a model,
+ * and a model reading "under 50" as a headcount is useful, while a model
+ * silently rewriting a saved ICP is not.
+ */
+function DescribeIcp({ onApply }: { onApply: (draft: IcpDraft) => void }) {
+  const [text, setText] = useState("");
+  const [reading, setReading] = useState(false);
+  const [draft, setDraft] = useState<IcpDraft | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const read = async () => {
+    const query = text.trim();
+    if (!query) return;
+    setReading(true);
+    setDraft(null);
+    setNote(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("parse-lead-query", { body: { query } });
+      if (error) throw error;
+      // No `filters` key is this function's documented way of saying it read
+      // nothing usable, which is not an error and should not look like one.
+      const next = icpFromDescription(data?.filters ?? {}, query, {
+        seniorities: SENIORITY,
+        industries: INDUSTRY_OPTIONS,
+        geographies: GEO_OPTIONS,
+      });
+      if (draftIsEmpty(next)) {
+        setNote(
+          "No filters could be read from that. Lead sourcing only searches the fields below, so add a title, industry, size or location — a description on its own has nothing to search.",
+        );
+        return;
+      }
+      setDraft(next);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "Could not read that description.");
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const rows = draft ? summariseDraft(draft) : [];
+
+  return (
+    <div className="rounded-lg border border-border bg-card/50 p-4 space-y-3">
+      <div>
+        <Label className="text-[0.8125rem] font-medium text-foreground">Describe this ICP</Label>
+        <p className="text-xs text-muted-foreground">
+          Write who you sell to in a sentence and this fills the fields below. You can correct
+          anything it gets wrong, and your description is kept in Notes.
+        </p>
+      </div>
+      <Textarea
+        placeholder="VPs of growth at 11-50 person SaaS companies in the US, not agencies"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        className="min-h-[72px]"
+      />
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => void read()} disabled={reading || !text.trim()}>
+          {reading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+          {reading ? "Reading…" : "Read it"}
+        </Button>
+        {draft && (
+          <Button
+            size="sm"
+            onClick={() => {
+              onApply(draft);
+              setDraft(null);
+              setNote("Applied. Check the fields below before saving.");
+            }}
+          >
+            Apply to the fields
+          </Button>
+        )}
+      </div>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {rows.length > 0 && (
+        <div className="space-y-1 rounded-md border border-border bg-background/40 p-3">
+          <p className="text-xs font-medium">What it understood</p>
+          {rows.map((r) => (
+            <p key={r.label} className="text-xs text-muted-foreground">
+              <span className="text-foreground">{r.label}:</span> {r.values}
+            </p>
+          ))}
+          <p className="pt-1 text-xs text-muted-foreground">Nothing else is changed.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
   <div className="space-y-2">
     <div>
@@ -552,6 +661,7 @@ const ICP = () => {
 
                 {/* ─── TARGETING ──────────────────────────── */}
                 <TabsContent value="targeting" className="space-y-2">
+                  <DescribeIcp onApply={(draft) => update(draft as Partial<ICPProfile>)} />
                   <Accordion type="multiple" defaultValue={["firmo", "people"]} className="w-full">
                     <AccordionItem value="firmo">
                       <AccordionTrigger className="py-3 text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted-foreground/70 hover:no-underline">
