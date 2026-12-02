@@ -51,7 +51,7 @@ interface FeatureFlag {
   target_plans: string[] | null;
 }
 
-const PLAN_OPTIONS = ["starter", "growth", "pro"];
+const PLAN_OPTIONS = ["free", "starter", "growth", "pro", "agency"];
 
 const AdminSettings = () => {
   const { toast } = useToast();
@@ -71,7 +71,7 @@ const AdminSettings = () => {
     description: "",
     is_enabled: false,
     rollout_percentage: 100,
-    target_plans: ["starter", "growth", "pro"] as string[]
+    target_plans: ["free", "starter", "growth", "pro", "agency"] as string[]
   });
 
   const loadData = useCallback(async () => {
@@ -243,7 +243,7 @@ const AdminSettings = () => {
         description: "",
         is_enabled: false,
         rollout_percentage: 100,
-        target_plans: ["starter", "growth", "pro"]
+        target_plans: ["free", "starter", "growth", "pro", "agency"]
       });
       toast({ title: "Feature flag created" });
     } catch (error) {
@@ -571,7 +571,7 @@ const AdminSettings = () => {
                     </div>
                     <div className="space-y-2">
                       <Label>Target Plans</Label>
-                      <div className="flex gap-4">
+                      <div className="flex flex-wrap gap-x-4 gap-y-2">
                         {PLAN_OPTIONS.map(plan => (
                           <label key={plan} className="flex items-center gap-2 capitalize">
                             <Checkbox
@@ -689,7 +689,7 @@ const AdminSettings = () => {
                                     </div>
                                     <div className="space-y-2">
                                       <Label>Target Plans</Label>
-                                      <div className="flex gap-4">
+                                      <div className="flex flex-wrap gap-x-4 gap-y-2">
                                         {PLAN_OPTIONS.map(plan => (
                                           <label key={plan} className="flex items-center gap-2 capitalize">
                                             <Checkbox

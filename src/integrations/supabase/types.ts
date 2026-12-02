@@ -7450,6 +7450,28 @@ export type Database = {
         }
         Relationships: []
       }
+      visitor_access_requests: {
+        Row: {
+          created_at: string
+          email: string | null
+          feature: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string | null
+          feature?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          feature?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       visitor_company_matches: {
         Row: {
           classification: string

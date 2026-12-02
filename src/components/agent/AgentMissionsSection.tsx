@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import { FeatureAccessLocked } from "@/components/access/FeatureAccessRequest";
 import { useAgentMissions } from "@/hooks/use-agent-missions";
 import { AgentStepList } from "@/components/agent/AgentStepList";
 import type { StepEvent } from "../../../supabase/functions/_shared/agent-step-present";
@@ -180,7 +181,16 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
     });
   };
 
-  if (loading || !enabled) return null;
+  if (loading) return null;
+  if (!enabled) {
+    return (
+      <FeatureAccessLocked
+        feature="missions"
+        title="Agent Missions"
+        body="Schedule your agent to find and draft for new leads on a recurring basis. Access is granted per workspace — request it and we'll turn it on."
+      />
+    );
+  }
   const hasActive = (missions ?? []).some((mission) => mission.status === "active");
 
   return (

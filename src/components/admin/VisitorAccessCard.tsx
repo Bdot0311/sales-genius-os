@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { PendingAccessRequests } from "@/components/access/FeatureAccessRequest";
 import { Panel, PanelBody, PanelDescription, PanelHeader, PanelTitle } from "@/components/dashboard/Panel";
 
 interface GrantRow {
@@ -43,14 +44,15 @@ export function VisitorAccessCard() {
     void load();
   }, []);
 
-  const grant = async () => {
+  const grant = async (target?: string): Promise<boolean> => {
+    const lookup = (target ?? email).trim().toLowerCase();
     setSaving(true);
     setMessage(null);
-    const { data: profile, error } = await supabase.from("profiles").select("id, email").eq("email", email.trim().toLowerCase()).maybeSingle();
+    const { data: profile, error } = await supabase.from("profiles").select("id, email").eq("email", lookup).maybeSingle();
     if (error || !profile) {
       setMessage(error?.message ?? "No workspace with that email.");
       setSaving(false);
-      return;
+      return false;
     }
     const { data: session } = await supabase.auth.getUser();
     const { error: writeError } = await supabase.from("visitor_workspace_grants").upsert({
@@ -63,6 +65,7 @@ export function VisitorAccessCard() {
     setEmail("");
     setSaving(false);
     await load();
+    return !writeError;
   };
 
   const toggle = async (row: GrantRow, enabled: boolean) => {
@@ -89,6 +92,7 @@ export function VisitorAccessCard() {
           />
           <Button onClick={() => void grant()} disabled={saving || !email.trim()}>Grant access</Button>
         </div>
+        <PendingAccessRequests feature="visitors" onGrant={(value) => grant(value)} />
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No workspace has been granted.</p>

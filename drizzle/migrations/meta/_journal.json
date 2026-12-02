@@ -680,6 +680,20 @@
       "when": 1796251853129,
       "tag": "0096_restore_outcome_dataset_layer",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796252414704,
+      "tag": "0097_visitor_access_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796252430092,
+      "tag": "0098_access_requests_feature",
+      "breakpoints": true
     }
   ]
 }
