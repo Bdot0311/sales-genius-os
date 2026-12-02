@@ -52,9 +52,32 @@ export function PendingAccessRequests({ feature, onGrant, refreshKey }: { featur
   const [rows, setRows] = useState<{ user_id: string; email: string | null; created_at: string }[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
+  /*
+   * Swallows its own failure, deliberately.
+   *
+   * This runs from an effect, so a rejection here has nobody to catch it: it
+   * becomes an unhandled rejection rather than an error state. That is the
+   * failure mode on a denied policy, a missing table or a dropped connection
+   * -- every one of which is a normal thing for an admin-only query to hit --
+   * and vitest fails a whole run on one, which is how this surfaced.
+   *
+   * There is nothing for an admin to do about it either, because this list is
+   * an extra on a card that works without it. An empty list is the honest
+   * rendering of "nothing to show", and the component returns null for that
+   * already.
+   */
   const load = async () => {
-    const { data } = await supabase.from("visitor_access_requests").select("user_id, email, created_at").eq("feature", feature).order("created_at");
-    setRows(data ?? []);
+    try {
+      const { data } = await supabase
+        .from("visitor_access_requests")
+        .select("user_id, email, created_at")
+        .eq("feature", feature)
+        .order("created_at");
+      setRows(data ?? []);
+    } catch (e) {
+      console.error("[access] pending requests not loaded:", e instanceof Error ? e.message : e);
+      setRows([]);
+    }
   };
   useEffect(() => { void load(); }, [feature, refreshKey]);
 
