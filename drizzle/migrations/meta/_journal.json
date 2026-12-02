@@ -652,6 +652,27 @@
       "when": 1796145911725,
       "tag": "0092_apply_ai_usage_credit_fix_before_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796251420514,
+      "tag": "0093_prepare_health_check_for_coach_quota",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796251454743,
+      "tag": "0094_include_coach_quota_in_api_grant_health",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796251473134,
+      "tag": "0095_20261116153000_ai_coach_quota",
+      "breakpoints": true
     }
   ]
 }

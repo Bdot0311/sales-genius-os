@@ -116,6 +116,15 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-02-coach-replies",
+    date: "2026-12-02",
+    title: "AI Sales Coach replies are working again",
+    summary: "Ask your coach for advice without the temporary-unavailable error stopping every request.",
+    items: [
+      { tag: "fixed", title: "Coach answers your questions again", description: "AI Sales Coach now completes requests and shows the reply in your conversation. Your plan's monthly message allowance still applies, and a failed reply does not use one of your messages.", href: "/dashboard/coach" },
+    ],
+  },
+  {
     id: "2026-12-01-qualifying-question-template",
     date: "2026-12-01",
     title: "New Qualifying Question template",
