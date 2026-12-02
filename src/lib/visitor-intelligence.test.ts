@@ -582,7 +582,27 @@ describe("the collector stays on the free signals", () => {
     expect(resolve).toContain('status: "paused"');
     expect(ingest).toContain("ingestIpRateKeys");
     expect(config).toMatch(/\[functions\.visitor-ingest\]\s*\n\s*verify_jwt = false/);
-    expect(layout).toContain('item.href !== "/dashboard/visitors" || visitorIntelligence');
+    /*
+     * The gate moved, so this asserts the property rather than the mechanism.
+     *
+     * It used to be the sidebar: the nav item was filtered out unless the
+     * workspace had the feature. 685c139b replaced that with a locked
+     * request-access card on the page itself, which is a better product
+     * answer -- you cannot ask for something you cannot see -- and it left
+     * this assertion describing a filter that no longer exists.
+     *
+     * What has to stay true is that the feature is unreachable without the
+     * flag, wherever the check happens to live. Asserting the page's own gate
+     * survives the next time the navigation is rearranged.
+     */
+    const page = readFileSync("src/pages/Visitors.tsx", "utf8");
+    expect(page).toContain("useVisitorIntelligence");
+    expect(page).toContain("FeatureAccessLocked");
+    // The content renders only when enabled, and the locked card only when not.
+    expect(page).toMatch(/!loading && !enabled \?/);
+    expect(page).toMatch(/\{enabled \? \(/);
+    // And the layout no longer reads a flag it does not use.
+    expect(layout, "dead hook call").not.toContain("visitorIntelligence");
   });
 });
 
