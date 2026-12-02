@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+
+/**
+ * A cron scheduled only in the legacy stream is a job that never runs.
+ *
+ * The Visitors dashboard showed 1 session with 0 identified companies and 0
+ * Unknown. Zero of both is the tell: a resolved visitor is one or the other,
+ * so that session was never looked at. Both edge functions were deployed and
+ * events were landing; what was missing was the schedule that calls one from
+ * the other. trigger_visitor_resolve and its every-two-minutes cron live in
+ * 20261115180000_visitor_intelligence.sql, and only the Drizzle journal
+ * reaches the database.
+ *
+ * Nothing caught it. The health check counts FAILED cron runs in the last 24
+ * hours, and a job that was never scheduled cannot fail, so it passes.
+ */
+const JOURNAL = JSON.parse(
+  readFileSync("drizzle/migrations/meta/_journal.json", "utf8"),
+) as { entries: { tag: string }[] };
+const TAGS = new Set(JOURNAL.entries.map((e) => e.tag));
+
+const scheduledIn = (dir: string): Map<string, string> => {
+  const found = new Map<string, string>();
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
+    const sql = readFileSync(`${dir}/${file}`, "utf8");
+    for (const m of sql.matchAll(/cron\.schedule\(\s*'([^']+)'/g)) {
+      if (!found.has(m[1])) found.set(m[1], file);
+    }
+  }
+  return found;
+};
+
+const legacy = scheduledIn("supabase/migrations");
+const drizzle = scheduledIn("drizzle/migrations");
+const live = new Set(
+  [...drizzle].filter(([, file]) => TAGS.has(file.replace(/\.sql$/, ""))).map(([name]) => name),
+);
+
+/**
+ * The jobs declared only in the legacy stream when this guard was written.
+ *
+ * Deliberately NOT asserted as broken. This database is years old and these
+ * files were applied by whatever tooling was current at the time, so some of
+ * these are certainly installed -- sequences dispatch and agent jobs run
+ * today. I cannot read cron.job from here, so listing them as failures would
+ * be a claim I cannot support.
+ *
+ * They are recorded so that the list cannot GROW. A new scheduled job must go
+ * into the stream that is known to run.
+ */
+const UNVERIFIED_LEGACY = new Set([
+  "audit-free-tier-emails-daily", "billing-expire-grace-periods", "blacklist-sweep-daily",
+  "cleanup-rl-buckets", "compute-reputation-daily", "deliverability-alerts-scan-daily",
+  "detect-suspicious-activity-15min", "dispatch-sequence-steps", "import-tech-accounts-daily",
+  "lead-stage-no-response-sweep", "lock-expired-trials-daily", "process-agent-jobs",
+  "process-rescore-queue", "process-rescore-queue-backfill", "process-scheduled-emails",
+  "refresh-hiring-signals", "reset-daily-email-counters", "retire-rescore-backfill",
+  "run-scheduled-imports-hourly", "send-trial-warnings-daily", "seo-audit-crawl-weekly",
+  "seo-audit-perf-daily", "seo-digest-weekly", "sync-inboxes",
+  "sync-internal-trigger-secret-daily", "system-health-daily", "warmup-orchestrator-hourly",
+]);
+
+describe("a scheduled job has to be in the stream that runs", () => {
+  it("finds the schedules at all", () => {
+    // If this reads zero the detection has drifted and everything below
+    // would pass by finding nothing.
+    expect(legacy.size).toBeGreaterThan(5);
+    expect(live.size).toBeGreaterThan(0);
+  });
+
+  it("adds no new cron that only exists in the legacy stream", () => {
+    const orphans = [...legacy.keys()].filter((n) => !live.has(n) && !UNVERIFIED_LEGACY.has(n));
+    expect(
+      orphans,
+      `scheduled only in supabase/migrations, which does not reach the database: ${orphans.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  it("keeps the unverified list honest", () => {
+    // An entry that is now installed properly, or deleted, should leave the
+    // list rather than sit there hiding a real orphan.
+    const stale = [...UNVERIFIED_LEGACY].filter((n) => live.has(n) || !legacy.has(n));
+    expect(stale, `no longer legacy-only, remove from UNVERIFIED_LEGACY: ${stale.join(", ")}`).toEqual([]);
+  });
+
+  it("installs visitor-resolve in the live stream", () => {
+    // The job this was written for.
+    expect(live.has("visitor-resolve")).toBe(true);
+  });
+});
