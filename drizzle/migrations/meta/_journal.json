@@ -694,6 +694,13 @@
       "when": 1796252430092,
       "tag": "0098_access_requests_feature",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796256000000,
+      "tag": "0099_install_visitor_resolve_cron",
+      "breakpoints": true
     }
   ]
 }
