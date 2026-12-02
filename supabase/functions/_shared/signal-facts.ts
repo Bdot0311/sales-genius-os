@@ -165,6 +165,23 @@ export function signalEventToFact(event: SignalEventRow): SignalFact | null {
       };
     }
 
+    case "youtube_video": {
+      /*
+       * The title is the fact, and it is quoted rather than paraphrased: it
+       * is the prospect's own words about their own work, which is the whole
+       * reason this opening lands. The default case below would drop this
+       * event entirely -- it reads metadata.headline, and a video has a
+       * title.
+       */
+      const title = str(m.title);
+      if (!title) return null;
+      return {
+        fact: `Published "${title}" on YouTube${suffix}`,
+        source: str(m.url) || str(m.channel_url) || str(event.source) || "YouTube",
+        occurred_at: event.occurred_at,
+      };
+    }
+
     default: {
       // News events and anything added later: the headline is the fact.
       const headline = str(m.headline);
