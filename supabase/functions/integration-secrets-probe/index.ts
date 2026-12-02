@@ -105,6 +105,15 @@ async function providerStatus(): Promise<{
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 401) return unavailable("The lead service rejected SALESOS_ADMIN_KEY.");
+    if (res.status === 503) {
+      // The service's operator gate fails closed: with neither ADMIN_API_KEY
+      // nor BILLING_ADMIN_KEY set there, every operator endpoint answers 503.
+      // That is a configuration state, not an outage, and "answered 503" reads
+      // like the service is down when it is running perfectly well.
+      return unavailable(
+        "The lead service has no operator key configured. Set ADMIN_API_KEY on that service and the same value as SALESOS_ADMIN_KEY here.",
+      );
+    }
     if (res.status === 404) {
       return unavailable("The lead service has not deployed /providers/status yet.");
     }

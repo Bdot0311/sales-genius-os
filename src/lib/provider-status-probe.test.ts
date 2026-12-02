@@ -34,7 +34,18 @@ describe("the provider-credit probe", () => {
 
   it("names each reachability failure separately", () => {
     // "unavailable" with no reason is what this panel exists to replace.
-    for (const needle of ["RAILWAY_LEADS_API_URL is not set", "rejected SALESOS_ADMIN_KEY", "has not deployed", "could not be reached"]) {
+    // 503 is its own case: the service's operator gate fails closed, so an
+    // unset ADMIN_API_KEY there answers 503 on every operator endpoint. That
+    // is configuration, not an outage, and it is the state a fresh install is
+    // in -- reporting it as "answered 503" sends you looking for a dead
+    // service that is running fine.
+    for (const needle of [
+      "RAILWAY_LEADS_API_URL is not set",
+      "rejected SALESOS_ADMIN_KEY",
+      "has no operator key configured",
+      "has not deployed",
+      "could not be reached",
+    ]) {
       expect(PROBE, needle).toContain(needle);
     }
   });
