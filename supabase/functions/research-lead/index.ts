@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { isDemoMode, demoResponse } from "../_shared/demo-mode.ts";
 import { rateLimit, rateLimitResponse } from "../_shared/rate-limit.ts";
 import { AI_CREDITS_USER_MESSAGE, isAiCreditError, reportAiCreditsExhausted } from "../_shared/ai-credits.ts";
-import { toSignalFacts, type SignalEventRow } from "../_shared/signal-facts.ts";
+import { toSignalFacts, type SignalEventRow, SIGNAL_FRESHNESS_DAYS } from "../_shared/signal-facts.ts";
 import { backfillSourceFilter, detectorsToBackfill } from "../_shared/signal-backfill.ts";
 import { coldiqConfigured, coldiqFetchPages } from "../_shared/coldiq.ts";
 import { externalResearchSearch } from "../_shared/external-research.ts";
@@ -34,6 +34,17 @@ import { AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { diffBriefs } from "../_shared/brief-diff.ts";
 import { claimSupportedByCorpus, sourceWasFetched } from "../_shared/research-citation.ts";
 import {
+  YOUTUBE_SIGNAL_SOURCE,
+  YOUTUBE_SIGNAL_TYPE,
+  channelIdFromHtml,
+  channelIdFromUrl,
+  feedUrlForChannel,
+  newestWithinWindow,
+  parseChannelFeed,
+  youtubeChannelLinkFrom,
+  youtubeSignalKey,
+} from "../_shared/youtube-signal.ts";
+import {
   FALLBACK_PATHS,
   isSitemapIndex,
   lastmodNote,
@@ -57,6 +68,112 @@ const FETCH_TIMEOUT_MS = 9_000;
 const MAX_TEXT_CHARS = 14_000;
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36";
+
+
+/**
+ * The lead's own YouTube channel, as a dated signal.
+ *
+ * Here rather than in a detect-*-signals function of its own because this is
+ * three fetches and a parse, and because the input it needs -- the HTML of
+ * the lead's own site -- has already been fetched by the time this runs. A
+ * separate function would re-fetch the site to learn something this one is
+ * holding.
+ *
+ * Free: the uploads feed is public Atom with no key and no quota, so this
+ * costs nothing per lead and never touches the paid waterfall.
+ *
+ * Never throws. It runs inside research, which must finish and return a brief
+ * whatever YouTube does; a channel that 404s or a feed that times out simply
+ * adds no signal.
+ */
+async function detectYoutubeSignal(opts: {
+  supabase: { from: (t: string) => any };
+  userId: string;
+  leadId: string;
+  ownedHost: string;
+  pages: { finalUrl: string; html?: string | null }[];
+  windowDays: number;
+}): Promise<void> {
+  const get = async (url: string, timeoutMs: number): Promise<string | null> => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, {
+        headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xml" },
+        signal: ctrl.signal,
+      });
+      return r.ok ? await r.text() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  try {
+    // Only the company's own pages. A channel linked from a third-party page
+    // in the corpus is somebody else's.
+    const own = opts.pages.filter((page) => {
+      if (!page.html) return false;
+      if (!opts.ownedHost) return true;
+      try {
+        return new URL(page.finalUrl).hostname.replace(/^www\./, "").endsWith(opts.ownedHost);
+      } catch {
+        return false;
+      }
+    });
+
+    let link: string | null = null;
+    for (const page of own) {
+      link = youtubeChannelLinkFrom(page.html ?? "");
+      if (link) break;
+    }
+    if (!link) return;
+
+    const channelId = channelIdFromUrl(link) ?? channelIdFromHtml((await get(link, 6_000)) ?? "");
+    if (!channelId) return;
+
+    const feed = await get(feedUrlForChannel(channelId), 6_000);
+    if (!feed) return;
+    const newest = newestWithinWindow(parseChannelFeed(feed), opts.windowDays);
+    if (!newest) return;
+
+    const signalKey = youtubeSignalKey(channelId, newest.videoId);
+    const { data: existing } = await opts.supabase
+      .from("signal_events").select("metadata")
+      .eq("lead_id", opts.leadId).eq("user_id", opts.userId)
+      .eq("source", YOUTUBE_SIGNAL_SOURCE).limit(50);
+    if ((existing ?? []).some((e: { metadata?: { signal_key?: string } }) => e?.metadata?.signal_key === signalKey)) {
+      return;
+    }
+
+    // Softer than a GTM hire, which is intent. A recent upload says they are
+    // active and gives the writer something dated and specific to open on,
+    // and the fresher it is the better that opening works.
+    const ageDays = (Date.now() - Date.parse(newest.publishedAt)) / 86_400_000;
+    const weight = ageDays <= 14 ? 14 : 8;
+
+    const { error } = await opts.supabase.from("signal_events").insert({
+      lead_id: opts.leadId,
+      user_id: opts.userId,
+      signal_type: YOUTUBE_SIGNAL_TYPE,
+      weight,
+      occurred_at: newest.publishedAt,
+      source: YOUTUBE_SIGNAL_SOURCE,
+      metadata: {
+        signal_key: signalKey,
+        channel_id: channelId,
+        channel_url: `https://www.youtube.com/channel/${channelId}`,
+        video_id: newest.videoId,
+        title: newest.title,
+        url: newest.url,
+      },
+    });
+    if (error) console.warn(`[research-lead] youtube signal not written: ${error.message}`);
+  } catch (e) {
+    console.error("[research-lead] youtube signal skipped:", e instanceof Error ? e.message : e);
+  }
+}
 
 const LEAD_SELECT =
   "id, user_id, company_name, contact_name, contact_email, company_website, job_title, department, seniority, industry, company_size, employee_count, technologies, company_description, notes, signals, signal_type, intent_reasons, recommended_angle, linkedin_url, company_linkedin, research_brief, research_sources, research_confidence, researched_at, research_inputs, updated_at, enriched_at, icp_score, intent_score, intent_label, tier, score_reason";
@@ -744,6 +861,17 @@ serve(async (req) => {
         }));
       }
     }
+    // Before the read below, so a channel found on this run reaches this
+    // run's brief rather than the next one's.
+    await detectYoutubeSignal({
+      supabase,
+      userId,
+      leadId,
+      ownedHost,
+      pages,
+      windowDays: SIGNAL_FRESHNESS_DAYS,
+    });
+
     const { data: signalRows } = await supabase
       .from("signal_events")
       .select("signal_type, occurred_at, source, metadata")
