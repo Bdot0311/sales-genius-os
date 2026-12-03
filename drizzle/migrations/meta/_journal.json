@@ -701,6 +701,13 @@
       "when": 1796256000000,
       "tag": "0099_install_visitor_resolve_cron",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796263200000,
+      "tag": "0100_health_reports_missing_crons",
+      "breakpoints": true
     }
   ]
 }
