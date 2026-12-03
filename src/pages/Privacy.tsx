@@ -1,6 +1,9 @@
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SEOHead, BreadcrumbSchema } from "@/components/seo";
+// The same registry the site loads its scripts from, so this section cannot
+// drift from what actually runs in a visitor's browser.
+import { VENDORS } from "@/lib/consent-vendors";
 
 const linkStyle = { color: "hsl(261 75% 65%)" } as const;
 const bodyColor = "hsl(0 0% 100% / 0.6)";
@@ -158,6 +161,52 @@ const Privacy = () => {
                         ))}
                       </ul>
                       <p>We do not transfer or disclose your information to third parties for purposes other than the ones provided.</p>
+                    </>
+                  ),
+                },
+                {
+                  id: "cookies",
+                  title: "Cookies and Site Analytics",
+                  content: (
+                    <>
+                      <p className="mb-4">
+                        With your consent we set cookies on this website and share the resulting usage data with the
+                        companies below. You choose this on your first visit and can change it at any time from
+                        "Cookie settings" in the footer. Refusing is as easy as accepting, and nothing listed here
+                        runs until you agree to it.
+                      </p>
+                      {(["analytics", "advertising"] as const).map((purpose) => (
+                        <div key={purpose} className="mb-4">
+                          <p className="mb-2 text-sm font-medium">
+                            {purpose === "analytics" ? "Analytics" : "Advertising and visitor insights"}
+                          </p>
+                          <ul className="space-y-2 ml-4">
+                            {VENDORS.filter((v) => v.purpose === purpose).map((vendor) => (
+                              <li key={vendor.id} className="flex items-start gap-2 text-sm">
+                                <span
+                                  className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0"
+                                  style={{ background: "hsl(261 75% 55% / 0.6)" }}
+                                />
+                                <span>
+                                  <a
+                                    href={vendor.policy}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                    className="underline underline-offset-4"
+                                  >
+                                    {vendor.name}
+                                  </a>{" "}
+                                  · {vendor.what}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                      <p>
+                        This list is generated from the same registry the site loads its scripts from, so it cannot
+                        name a company we no longer use, or leave out one we have added.
+                      </p>
                     </>
                   ),
                 },

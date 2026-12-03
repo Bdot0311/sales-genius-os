@@ -90,15 +90,39 @@ describe("the stored answer is tied to the list it was given about", () => {
   });
 });
 
-describe("the panel reads the registry rather than a sentence", () => {
-  it("renders the companies from the list", () => {
-    expect(PANEL).toContain("vendorsFor");
-    expect(PANEL).toContain("vendor.policy");
+/**
+ * The disclosure lives in the privacy policy, not in the consent dialog.
+ *
+ * A consent panel is for deciding, and a list of supplier names is not what
+ * the decision turns on. It still has to be findable, though, so it renders
+ * on the policy page from the same registry -- which is what stops it going
+ * stale the way the hand-typed sentence did.
+ */
+describe("the names are in the policy, not the dialog", () => {
+  const PRIVACY = readFileSync("src/pages/Privacy.tsx", "utf8");
+
+  it("renders them on the privacy page from the registry", () => {
+    expect(PRIVACY).toContain("consent-vendors");
+    expect(PRIVACY).toContain("VENDORS.filter");
+    expect(PRIVACY).toContain("vendor.policy");
   });
 
-  it("no longer hard-codes vendor names in the copy", () => {
-    for (const name of ["PostHog", "Ahrefs", "Opinly", "RB2B", "GetLeads", "HeyCatch"]) {
-      expect(PANEL, `${name} should come from the registry`).not.toContain(name);
+  it("names no vendor in the consent dialog", () => {
+    for (const name of ["PostHog", "Ahrefs", "Opinly", "RB2B", "GetLeads", "HeyCatch", "Firebase"]) {
+      expect(PANEL, `${name} must not appear in the consent UI`).not.toContain(name);
+    }
+  });
+
+  it("points the dialog at the policy, so the list is still reachable", () => {
+    // Removing the names without leaving a route to them would be the one
+    // version of this that is worse than the sentence it replaced.
+    expect(PANEL).toContain("/privacy");
+  });
+
+  it("hard-codes no vendor name on the policy page either", () => {
+    const body = PRIVACY.slice(PRIVACY.indexOf('id: "cookies"'), PRIVACY.indexOf('id: "gmail-data-use"'));
+    for (const name of ["PostHog", "Ahrefs", "RB2B", "GetLeads"]) {
+      expect(body, `${name} should come from the registry`).not.toContain(name);
     }
   });
 
