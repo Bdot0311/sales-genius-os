@@ -102,7 +102,30 @@ describe("the health check knows every job the code schedules", () => {
   const listed = new Set(
     [...(CHECK.match(/ARRAY\[([^\]]+)\]/)?.[1] ?? "").matchAll(/'([^']+)'/g)].map((m) => m[1]),
   );
-  const declared = new Set([...legacy.keys(), ...drizzle.keys()]);
+  /*
+   * Measured against the live scheduler on 2026-12-03, because the migrations
+   * and the database had drifted in two harmless ways and one that matters.
+   *
+   * RETIRED: one-shots that removed themselves. retire-rescore-backfill
+   * exists to unschedule process-rescore-queue-backfill and then itself, so
+   * both being absent is them having worked. Watching either would warn
+   * forever about a job nobody wants back.
+   *
+   * RENAMED: the migration schedules sync-inboxes and the job runs as
+   * sync-inboxes-every-10min. The work is happening; only the name in the
+   * code is not what it ended up as.
+   *
+   * A check that cries wolf is a check people stop reading, which is how the
+   * cron_failures check earned its silence.
+   */
+  const RETIRED = new Set(["process-rescore-queue-backfill", "retire-rescore-backfill"]);
+  const RENAMED: Record<string, string> = { "sync-inboxes": "sync-inboxes-every-10min" };
+
+  const declared = new Set(
+    [...legacy.keys(), ...drizzle.keys()]
+      .filter((n) => !RETIRED.has(n))
+      .map((n) => RENAMED[n] ?? n),
+  );
 
   it("lists them all", () => {
     expect(listed.size).toBeGreaterThan(20);
@@ -111,6 +134,16 @@ describe("the health check knows every job the code schedules", () => {
       absent,
       `scheduled by a migration but not watched by the health check: ${absent.join(", ")}`,
     ).toEqual([]);
+  });
+
+  it("keeps the retired and renamed lists honest", () => {
+    // A name that comes back, or a rename that gets fixed in the migration,
+    // should leave these lists rather than sit there hiding real drift.
+    const everything = new Set([...legacy.keys(), ...drizzle.keys()]);
+    for (const n of RETIRED) expect(everything, `${n} is not scheduled anywhere any more`).toContain(n);
+    for (const from of Object.keys(RENAMED)) {
+      expect(everything, `${from} is no longer scheduled, drop the rename`).toContain(from);
+    }
   });
 
   it("lists nothing the code no longer schedules", () => {
