@@ -715,6 +715,13 @@
       "when": 1796273064792,
       "tag": "0101_verify_recent_github_database_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796321666422,
+      "tag": "0102_signup_bot_guard",
+      "breakpoints": true
     }
   ]
 }
