@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { needsAnswer, onConsentChange, readChoice, saveChoices, type Choice, type Purpose } from "@/lib/consent";
-import { vendorsFor } from "@/lib/consent-vendors";
 import {
   acceptVisitorCookies,
   declineVisitorCookies,
@@ -86,20 +85,25 @@ export function CookieConsentBanner() {
     <>
       {open && !settingsOpen ? (
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pt-4 sm:px-6"
-          style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
           <section
             ref={panelRef}
             tabIndex={-1}
             aria-label="Cookie choices"
-            className="consent-sheet pointer-events-auto mx-auto w-full max-w-3xl overflow-hidden rounded-2xl focus:outline-none"
+            className="consent-sheet pointer-events-auto w-full border-x-0 border-b-0 focus:outline-none"
           >
             <div className="consent-accent h-px w-full" aria-hidden="true" />
-            <div className="flex flex-col gap-4 p-4 sm:p-5">
-              <div className="space-y-1.5">
-                <h2 className="consent-strong text-base font-semibold tracking-tight">Your privacy choices</h2>
-                <p className="consent-muted text-sm leading-relaxed">
+            {/*
+              * A bar across the bottom, not a card. It spans the viewport so
+              * it reads as the site asking rather than as a widget sitting on
+              * top of it, and the choice sits on one line on a desktop.
+              */}
+            <div className="mx-auto flex w-full max-w-7xl flex-col gap-2.5 px-4 py-3 sm:px-6 sm:py-4 lg:flex-row lg:items-center lg:gap-6 lg:py-3.5">
+              <div className="min-w-0 lg:flex-1">
+                <h2 className="consent-strong text-sm font-semibold tracking-tight">Your privacy choices</h2>
+                <p className="consent-muted text-[0.8125rem] leading-snug sm:text-sm sm:leading-relaxed">
                   We count visits without cookies. If you accept, we also use cookies to measure clicks and other
                   actions and to understand which companies visit our site.{" "}
                   <Link
@@ -115,12 +119,12 @@ export function CookieConsentBanner() {
                 * behind the settings link. A consent choice that takes more
                 * clicks to refuse than to give is not a free choice.
                 */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="consent-muted min-h-10 justify-start px-0 hover:bg-transparent hover:text-primary sm:mr-auto sm:px-3"
+                  className="consent-muted min-h-10 justify-start px-0 hover:bg-transparent hover:text-primary sm:px-3"
                   onClick={openSettingsFromBanner}
                 >
                   Cookie settings
@@ -146,7 +150,11 @@ export function CookieConsentBanner() {
           <DialogHeader className="space-y-1.5 text-left">
             <DialogTitle className="consent-strong tracking-tight">Cookie settings</DialogTitle>
             <DialogDescription className="consent-muted">
-              Choose what we may use. You can change this anytime from "Cookie settings" in the footer.
+              Choose what we may use. You can change this anytime from "Cookie settings" in the footer, and the
+              companies that receive each kind of data are listed in our{" "}
+              <Link to="/privacy#cookies" className="consent-strong underline underline-offset-4 hover:text-primary">
+                privacy policy
+              </Link>.
             </DialogDescription>
           </DialogHeader>
           {gpc ? (
@@ -165,53 +173,30 @@ export function CookieConsentBanner() {
               </span>
             </div>
             {/*
-              * The companies are listed from the registry, not written out
-              * here. The sentence that used to live in this file had already
-              * drifted from what the site loads, and a wrong list of who
-              * receives personal data is worse than no list.
+              * Purposes only. The companies that receive the data are listed
+              * in the privacy policy rather than here: a consent panel is for
+              * deciding, and a list of supplier names is not what the decision
+              * turns on. The registry still drives CONSENT_VERSION and the
+              * drift guard, so the disclosure cannot go stale -- it just does
+              * not live in this dialog.
               */}
             {([
               ["analytics", "Analytics", "Measures visits, clicks and how the site performs."],
               ["advertising", "Advertising and visitor insights", "Ad measurement, and identifying which companies visit."],
-            ] as const).map(([key, label, desc]) => {
-              const vendors = vendorsFor(key);
-              return (
-                <div key={key} className="consent-row p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <label htmlFor={`consent-${key}`} className="consent-strong text-sm font-medium">{label}</label>
-                      <p className="consent-muted text-sm">{desc}</p>
-                    </div>
-                    <Switch
-                      id={`consent-${key}`}
-                      checked={!gpc && draft[key]}
-                      disabled={gpc}
-                      onCheckedChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
-                    />
-                  </div>
-                  <details className="group mt-3">
-                    <summary className="consent-muted cursor-pointer list-none text-xs underline underline-offset-4 hover:text-primary">
-                      {vendors.length} {vendors.length === 1 ? "company" : "companies"} receive this
-                    </summary>
-                    <ul className="mt-2 space-y-2">
-                      {vendors.map((vendor) => (
-                        <li key={vendor.id} className="text-xs">
-                          <a
-                            href={vendor.policy}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="consent-strong font-medium underline underline-offset-4 hover:text-primary"
-                          >
-                            {vendor.name}
-                          </a>
-                          <span className="consent-muted"> · {vendor.what}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
+            ] as const).map(([key, label, desc]) => (
+              <div key={key} className="consent-row flex items-start justify-between gap-4 p-4">
+                <div className="space-y-0.5">
+                  <label htmlFor={`consent-${key}`} className="consent-strong text-sm font-medium">{label}</label>
+                  <p className="consent-muted text-sm">{desc}</p>
                 </div>
-              );
-            })}
+                <Switch
+                  id={`consent-${key}`}
+                  checked={!gpc && draft[key]}
+                  disabled={gpc}
+                  onCheckedChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
+                />
+              </div>
+            ))}
           </div>
           {/*
             * Reject all and Accept all belong here too, not only on the
