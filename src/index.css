@@ -1557,6 +1557,68 @@ html.theme-transition *::after {
 }
 .landing-readable { color: hsl(var(--landing-copy)); }
 
+/*
+ * Cookie consent, in the landing palette.
+ *
+ * This is the one surface that has to appear over whatever is behind it and
+ * still look like the site, so it takes the landing tokens rather than the
+ * generic card colours -- which read as a browser dialog dropped on the page.
+ *
+ * Scoped classes, not utility overrides: --landing-* is defined for both
+ * themes, so light and dark get the same layout with their own values, and
+ * nothing here can reach the dashboard.
+ */
+.consent-sheet {
+  background:
+    radial-gradient(120% 140% at 50% 0%, hsl(261 75% 65% / 0.10), transparent 60%),
+    hsl(var(--landing-surface) / 0.97);
+  border: 1px solid hsl(var(--landing-line) / 0.45);
+  box-shadow:
+    0 0 0 1px hsl(261 75% 65% / 0.12),
+    0 18px 60px -20px hsl(261 60% 25% / 0.55);
+  color: hsl(var(--landing-copy));
+  backdrop-filter: blur(14px);
+}
+
+/* The hairline that makes it read as ours rather than as a system prompt. */
+.consent-accent {
+  background: linear-gradient(90deg, transparent, hsl(261 75% 65% / 0.85), transparent);
+}
+
+.consent-row { border-color: hsl(var(--landing-line) / 0.3); }
+.consent-row + .consent-row { border-top-width: 1px; }
+.consent-muted { color: hsl(var(--landing-copy) / 0.72); }
+.consent-strong { color: hsl(var(--landing-copy)); }
+
+/*
+ * The switches, which the default track colour loses on this surface.
+ *
+ * shadcn's Switch is bg-input when off, and against the landing surface that
+ * reads as an empty dark slot -- the control that carries the entire choice
+ * becomes the least visible thing in the panel. Off gets a track with real
+ * contrast; on gets the brand violet, so the state is legible at a glance and
+ * not only by position.
+ */
+.consent-sheet [role="switch"] {
+  background-color: hsl(var(--landing-copy) / 0.24);
+  border: 1px solid hsl(var(--landing-line) / 0.55);
+}
+.consent-sheet [role="switch"][data-state="checked"] {
+  background-color: hsl(261 75% 60%);
+  border-color: hsl(261 75% 72%);
+  box-shadow: 0 0 0 3px hsl(261 75% 65% / 0.18);
+}
+.consent-sheet [role="switch"] > span {
+  background-color: hsl(0 0% 100%);
+  box-shadow: 0 1px 2px hsl(0 0% 0% / 0.35);
+}
+.consent-sheet [role="switch"][data-disabled] { opacity: 0.5; }
+
+/* Reduced motion and small screens both get the same sheet, just calmer. */
+@media (prefers-reduced-motion: reduce) {
+  .consent-sheet { backdrop-filter: none; }
+}
+
 /* Workspace-only glow materials. Theme tokens preserve accessible lavender. */
 :root {
   --workspace-surface: 261 58% 95%;
