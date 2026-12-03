@@ -89,3 +89,33 @@ describe("a scheduled job has to be in the stream that runs", () => {
     expect(live.has("visitor-resolve")).toBe(true);
   });
 });
+
+/**
+ * The health check carries the same list, so it has to stay in step.
+ *
+ * A job added to the code but not to that array would be missing from the
+ * database and silent on the panel at the same time, which is the exact pair
+ * of failures this is all here to break.
+ */
+describe("the health check knows every job the code schedules", () => {
+  const CHECK = readFileSync("drizzle/migrations/0100_health_reports_missing_crons.sql", "utf8");
+  const listed = new Set(
+    [...(CHECK.match(/ARRAY\[([^\]]+)\]/)?.[1] ?? "").matchAll(/'([^']+)'/g)].map((m) => m[1]),
+  );
+  const declared = new Set([...legacy.keys(), ...drizzle.keys()]);
+
+  it("lists them all", () => {
+    expect(listed.size).toBeGreaterThan(20);
+    const absent = [...declared].filter((n) => !listed.has(n));
+    expect(
+      absent,
+      `scheduled by a migration but not watched by the health check: ${absent.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  it("lists nothing the code no longer schedules", () => {
+    // A name left behind would warn forever about a job nobody wants.
+    const stale = [...listed].filter((n) => !declared.has(n));
+    expect(stale, `watched but no longer scheduled anywhere: ${stale.join(", ")}`).toEqual([]);
+  });
+});
