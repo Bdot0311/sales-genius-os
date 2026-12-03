@@ -1758,6 +1758,25 @@ export type Database = {
         }
         Relationships: []
       }
+      blocked_signup_domains: {
+        Row: {
+          created_at: string
+          domain: string
+          reason: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          domain: string
+          reason?: string | null
+        }
+        Update: {
+          created_at?: string
+          domain?: string
+          reason?: string | null
+        }
+        Relationships: []
+      }
       blog_mailchimp_deliveries: {
         Row: {
           article: NonNullable<Json>

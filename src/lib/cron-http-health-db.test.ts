@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
  * would say, because the patch is a string replace over pg_get_functiondef and
  * a replace that misses its anchor changes nothing while still succeeding.
  */
-const DRIZZLE = "drizzle/migrations/0102_health_reports_cron_http_failures.sql";
+const DRIZZLE = "drizzle/migrations/0103_health_reports_cron_http_failures.sql";
 const MIRROR = "supabase/migrations/20261203040000_health_reports_cron_http_failures.sql";
 const SQL = readFileSync(DRIZZLE, "utf8");
 
