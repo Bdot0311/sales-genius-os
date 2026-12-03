@@ -722,6 +722,20 @@
       "when": 1796321666422,
       "tag": "0102_signup_bot_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796328000000,
+      "tag": "0103_health_reports_cron_http_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796335200000,
+      "tag": "0104_install_visitor_claim_functions",
+      "breakpoints": true
     }
   ]
 }
