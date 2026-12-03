@@ -9773,6 +9773,14 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      trigger_visitor_resolve: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      visitor_apply_retention: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       visitor_intelligence_enabled: {
         Args: Record<PropertyKey, never>
         Returns: boolean
