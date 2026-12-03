@@ -1,3 +1,9 @@
+# GitHub deployment verification — December 3, 2026
+
+- [x] Deploy all 169 eligible edge functions; generated MCP deployment is withheld until publication.
+- [ ] Apply and verify pending registered visitor cron and missing-cron health updates; preserve unrelated historical migration anomalies.
+- [ ] Verify endpoint availability and focused migration tests; MCP publication remains outside direct function deployment.
+
 # Black Friday / Cyber Monday public offer — November 30, 2026
 
 - [x] Mobile header now keeps text behind it hidden, with a clear Start free button and readable menu; theme switch remains in the menu. Preview/live originally matched at equal scroll positions; live will need publication for this refinement. Verified 360/440/768/1280 widths, both themes, Escape, pricing navigation and Features return; no overflow or browser errors, 36 tests passed. Recovered stale preview transforms before normal-browser checks.
