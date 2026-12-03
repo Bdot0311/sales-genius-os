@@ -20,7 +20,7 @@ const POLICY = readFileSync(
   "supabase/migrations/20260819050046_6697ebb5-6593-4e6d-9f5b-7eaac18656b7.sql",
   "utf8",
 );
-const DRIZZLE = "drizzle/migrations/0104_block_public_mailbox_signups.sql";
+const DRIZZLE = "drizzle/migrations/0105_block_public_mailbox_signups.sql";
 const MIRROR = "supabase/migrations/20261203060000_block_public_mailbox_signups.sql";
 const SQL = readFileSync(DRIZZLE, "utf8");
 
