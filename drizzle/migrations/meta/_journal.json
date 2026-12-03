@@ -736,6 +736,13 @@
       "when": 1796335200000,
       "tag": "0104_install_visitor_claim_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796342400000,
+      "tag": "0105_block_public_mailbox_signups",
+      "breakpoints": true
     }
   ]
 }
