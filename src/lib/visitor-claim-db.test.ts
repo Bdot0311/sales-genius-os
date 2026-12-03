@@ -23,7 +23,7 @@ const SCHEMA = readFileSync("drizzle/migrations/0059_restore_visitor_page_schema
   .split("\n")
   .filter((line) => !line.includes("_system_health_checks"))
   .join("\n");
-const DRIZZLE = "drizzle/migrations/0102_install_visitor_claim_functions.sql";
+const DRIZZLE = "drizzle/migrations/0103_install_visitor_claim_functions.sql";
 const MIRROR = "supabase/migrations/20261203050000_install_visitor_claim_functions.sql";
 const SQL = readFileSync(DRIZZLE, "utf8");
 

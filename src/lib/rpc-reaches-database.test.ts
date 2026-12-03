@@ -96,7 +96,7 @@ describe("every RPC an edge function calls can actually reach the database", () 
   });
 
   it("knows the visitor claim functions are installed now", () => {
-    // The two this guard was written for. If a later change drops 0102 from
+    // The two this guard was written for. If a later change drops 0103 from
     // the journal, these come back as orphans and the list below fails too,
     // but naming them makes the reason obvious.
     expect(journalled.has("claim_visitor_resolve_jobs")).toBe(true);
