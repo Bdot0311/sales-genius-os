@@ -1,3 +1,17 @@
+-- Three names were corrected against the live scheduler on 2026-12-03 rather
+-- than trusted from the migrations:
+--
+--   process-rescore-queue-backfill and retire-rescore-backfill are one-shots.
+--   The second exists to unschedule the first and then itself, so both being
+--   absent is them having worked.
+--
+--   sync-inboxes runs as sync-inboxes-every-10min. The migration schedules the
+--   short name and something later rescheduled it; the job is there, the name
+--   in the code is not what it ended up as.
+--
+-- Watching any of those three would have warned forever about jobs that are
+-- fine, and a check that cries wolf is a check people stop reading.
+--
 -- Say which scheduled jobs are missing, instead of only which ones failed.
 --
 -- Mirrored to supabase/migrations/20261203020000_health_reports_missing_crons.sql.
@@ -37,7 +51,7 @@ BEGIN
 $new$  BEGIN
     SELECT count(*), coalesce(string_agg(expected, ', ' ORDER BY expected), '')
       INTO v_count, v_detail
-      FROM unnest(ARRAY['audit-free-tier-emails-daily','billing-expire-grace-periods','blacklist-sweep-daily','blog-mailchimp-recovery-hourly','cleanup-rl-buckets','compute-reputation-daily','deliverability-alerts-scan-daily','detect-suspicious-activity-15min','dispatch-agent-missions','dispatch-sequence-steps','import-tech-accounts-daily','lead-stage-no-response-sweep','lock-expired-trials-daily','process-agent-jobs','process-rescore-queue','process-rescore-queue-backfill','process-scheduled-emails','reconcile-stripe-subscriptions-hourly','record-dataset-stats','refresh-hiring-signals','reset-daily-email-counters','retire-rescore-backfill','run-scheduled-imports-hourly','send-trial-warnings-daily','seo-audit-crawl-weekly','seo-audit-perf-daily','seo-digest-weekly','sync-inboxes','sync-internal-trigger-secret-daily','sync-opinly-posts-hourly','system-health-daily','visitor-resolve','warmup-orchestrator-hourly']) AS expected
+      FROM unnest(ARRAY['audit-free-tier-emails-daily','billing-expire-grace-periods','blacklist-sweep-daily','blog-mailchimp-recovery-hourly','cleanup-rl-buckets','compute-reputation-daily','deliverability-alerts-scan-daily','detect-suspicious-activity-15min','dispatch-agent-missions','dispatch-sequence-steps','import-tech-accounts-daily','lead-stage-no-response-sweep','lock-expired-trials-daily','process-agent-jobs','process-rescore-queue','process-scheduled-emails','reconcile-stripe-subscriptions-hourly','record-dataset-stats','refresh-hiring-signals','reset-daily-email-counters','run-scheduled-imports-hourly','send-trial-warnings-daily','seo-audit-crawl-weekly','seo-audit-perf-daily','seo-digest-weekly','sync-inboxes-every-10min','sync-internal-trigger-secret-daily','sync-opinly-posts-hourly','system-health-daily','visitor-resolve','warmup-orchestrator-hourly']) AS expected
      WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = expected);
     checks := checks || jsonb_build_object(
       'id','cron_missing','label','Scheduled jobs installed','severity','warning',
