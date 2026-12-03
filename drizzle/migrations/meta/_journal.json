@@ -708,6 +708,20 @@
       "when": 1796263200000,
       "tag": "0100_health_reports_missing_crons",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796270400000,
+      "tag": "0101_health_reports_cron_http_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796277600000,
+      "tag": "0102_install_visitor_claim_functions",
+      "breakpoints": true
     }
   ]
 }
