@@ -116,6 +116,15 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-03-consent-sign-in",
+    date: "2026-12-03",
+    title: "Lead-scoring preferences wait for sign-in",
+    summary: "Your lead-scoring choice loads only after you are signed in.",
+    items: [
+      { tag: "fixed", title: "No premature consent error", description: "The lead-scoring preference no longer requests your setting before sign-in finishes or after you sign out. Switching accounts keeps each person's choice separate.", href: "/dashboard/settings" },
+    ],
+  },
+  {
     id: "2026-12-02-coach-replies",
     date: "2026-12-02",
     title: "AI Sales Coach replies are working again",
