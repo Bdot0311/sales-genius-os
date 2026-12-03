@@ -4,7 +4,14 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 
-export type AlertSeverity = "info" | "warning" | "error" | "critical";
+import {
+  ALERT_EMAIL_COOLDOWN_MS,
+  shouldSendAlertEmail,
+  type AlertSeverity,
+} from "./alert-throttle.ts";
+
+export { ALERT_EMAIL_COOLDOWN_MS, shouldSendAlertEmail };
+export type { AlertSeverity };
 
 export interface AlertInput {
   category:
@@ -31,24 +38,44 @@ export async function logSystemAlert(input: AlertInput): Promise<void> {
   const severity: AlertSeverity = input.severity ?? "warning";
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
+  let insertedId: string | null = null;
   try {
-    const { error } = await supabase.from("system_alerts").insert({
+    const { data, error } = await supabase.from("system_alerts").insert({
       category: input.category,
       severity,
       message: input.message.slice(0, 2000),
       details: input.details ?? {},
       user_id: input.user_id ?? null,
       related_entity: input.related_entity ?? null,
-    });
+    }).select("id").maybeSingle();
     if (error) {
       console.error("[ALERTS] Failed to insert system_alert", error);
     }
+    insertedId = data?.id ? String(data.id) : null;
   } catch (err) {
     console.error("[ALERTS] Exception inserting system_alert", err);
   }
 
-  // Email on error/critical only — avoid noisy mailbox.
+  // One mail per category per window. The row above is always written.
+  let othersInWindow: number | null = null;
   if (severity === "error" || severity === "critical") {
+    try {
+      let q = supabase
+        .from("system_alerts")
+        .select("id", { count: "exact", head: true })
+        .eq("category", input.category)
+        .in("severity", ["error", "critical"])
+        .gte("created_at", new Date(Date.now() - ALERT_EMAIL_COOLDOWN_MS).toISOString());
+      // Excluding the row just written, which would otherwise suppress itself.
+      if (insertedId) q = q.neq("id", insertedId);
+      const { count, error } = await q;
+      othersInWindow = error ? null : (count ?? 0);
+    } catch {
+      othersInWindow = null;
+    }
+  }
+
+  if (shouldSendAlertEmail(severity, othersInWindow)) {
     try {
       await supabase.functions.invoke("send-system-alert", {
         body: {

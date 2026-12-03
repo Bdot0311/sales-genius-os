@@ -3,6 +3,7 @@
 // Billing categories honour the admin-configurable `billing_notifications`
 // setting: an on/off switch, a per-event switch, and a recipient list.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { alertMuteReason } from "../_shared/alert-throttle.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { alertHour, dedupeKey, sendManagedEmail } from "../_shared/managed-email.ts";
 
@@ -78,14 +79,9 @@ serve(async (req) => {
         .maybeSingle();
       const settings = normalizeSettings(row?.setting_value);
 
-      if (isBilling) {
-        if (!settings.enabled) {
-          return json({ ok: true, emailed: false, reason: "billing_alerts_disabled" });
-        }
-        if (settings.events[cat] === false) {
-          return json({ ok: true, emailed: false, reason: "event_muted" });
-        }
-      }
+      const muted = alertMuteReason(cat, settings);
+      if (muted) return json({ ok: true, emailed: false, reason: muted });
+
       recipients = settings.recipients;
     }
     if (recipients.length === 0) recipients = [FALLBACK_EMAIL];
