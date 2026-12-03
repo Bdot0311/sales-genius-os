@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { needsAnswer, onConsentChange, readChoice, saveChoices, type Choice, type Purpose } from "@/lib/consent";
+import { vendorsFor } from "@/lib/consent-vendors";
 import {
   acceptVisitorCookies,
   declineVisitorCookies,
@@ -163,23 +164,54 @@ export function CookieConsentBanner() {
                 Always on
               </span>
             </div>
+            {/*
+              * The companies are listed from the registry, not written out
+              * here. The sentence that used to live in this file had already
+              * drifted from what the site loads, and a wrong list of who
+              * receives personal data is worse than no list.
+              */}
             {([
-              ["analytics", "Analytics", "Measures visits, clicks and how the site performs. Provided by Lovable, Google, PostHog, Ahrefs, Opinly and Firebase."],
-              ["advertising", "Advertising and visitor insights", "Ad measurement and identifying which companies visit. Provided by Google, GetLeads, RB2B and HeyCatch."],
-            ] as const).map(([key, label, desc]) => (
-              <div key={key} className="consent-row flex items-start justify-between gap-4 p-4">
-                <div className="space-y-0.5">
-                  <label htmlFor={`consent-${key}`} className="consent-strong text-sm font-medium">{label}</label>
-                  <p className="consent-muted text-sm">{desc}</p>
+              ["analytics", "Analytics", "Measures visits, clicks and how the site performs."],
+              ["advertising", "Advertising and visitor insights", "Ad measurement, and identifying which companies visit."],
+            ] as const).map(([key, label, desc]) => {
+              const vendors = vendorsFor(key);
+              return (
+                <div key={key} className="consent-row p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <label htmlFor={`consent-${key}`} className="consent-strong text-sm font-medium">{label}</label>
+                      <p className="consent-muted text-sm">{desc}</p>
+                    </div>
+                    <Switch
+                      id={`consent-${key}`}
+                      checked={!gpc && draft[key]}
+                      disabled={gpc}
+                      onCheckedChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
+                    />
+                  </div>
+                  <details className="group mt-3">
+                    <summary className="consent-muted cursor-pointer list-none text-xs underline underline-offset-4 hover:text-primary">
+                      {vendors.length} {vendors.length === 1 ? "company" : "companies"} receive this
+                    </summary>
+                    <ul className="mt-2 space-y-2">
+                      {vendors.map((vendor) => (
+                        <li key={vendor.id} className="text-xs">
+                          <a
+                            href={vendor.policy}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="consent-strong font-medium underline underline-offset-4 hover:text-primary"
+                          >
+                            {vendor.name}
+                          </a>
+                          <span className="consent-muted"> · {vendor.what}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 </div>
-                <Switch
-                  id={`consent-${key}`}
-                  checked={!gpc && draft[key]}
-                  disabled={gpc}
-                  onCheckedChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
           {/*
             * Reject all and Accept all belong here too, not only on the

@@ -1,3 +1,4 @@
+import { CONSENT_VERSION } from "./consent-vendors";
 export type Purpose = "analytics" | "advertising";
 export type Choice = "granted" | "denied";
 
@@ -59,7 +60,20 @@ function storedAnswer(purpose: Purpose): { choice: Choice; stale: boolean } | nu
     const saved = JSON.parse(localStorage.getItem(keyOf(purpose)) ?? "null");
     const choice = saved?.choice;
     if ((choice !== "granted" && choice !== "denied") || typeof saved.at !== "number") return null;
-    return { choice, stale: Date.now() - saved.at >= MAX_AGE_DAYS[choice as Choice] * DAY_MS };
+    /*
+     * Stale for two reasons, not one.
+     *
+     * Age is the familiar one. The other is the vendor list: an answer given
+     * about one set of recipients is not an answer about a different set, so
+     * adding or removing a vendor makes every stored answer stale and asks
+     * again. CONSENT_VERSION is derived from the ids, so that happens on its
+     * own rather than when somebody remembers to bump a number.
+     *
+     * A record saved before versioning has no `v`, and is treated as stale
+     * for the same reason: nobody can say which list it was given about.
+     */
+    const expired = Date.now() - saved.at >= MAX_AGE_DAYS[choice as Choice] * DAY_MS;
+    return { choice, stale: expired || saved.v !== CONSENT_VERSION };
   } catch {
     return null;
   }
@@ -116,7 +130,10 @@ export function saveChoices(choices: Partial<Record<Purpose, Choice>>) {
   for (const [purpose, choice] of Object.entries(choices) as [Purpose, Choice][]) {
     if (!isPurpose(purpose)) continue;
     try {
-      localStorage.setItem(keyOf(purpose), JSON.stringify({ choice, at: Date.now() }));
+      localStorage.setItem(
+        keyOf(purpose),
+        JSON.stringify({ choice, at: Date.now(), v: CONSENT_VERSION }),
+      );
       // Code from before the per-purpose answers still reads the legacy key, so a refusal reaches it too.
       if (choice === "denied" && localStorage.getItem(LEGACY_KEY) !== null) localStorage.setItem(LEGACY_KEY, "denied");
       delete unsaved[purpose];

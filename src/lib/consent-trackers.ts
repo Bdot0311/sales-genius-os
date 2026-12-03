@@ -4,7 +4,8 @@
  */
 import { canTrack, onConsentChange, type Purpose } from "@/lib/consent";
 
-type Loader = { purpose: Purpose; load: () => void; done?: boolean };
+/** `id` must match a vendor in consent-vendors.ts; the drift guard checks it. */
+type Loader = { id: string; purpose: Purpose; load: () => void; done?: boolean };
 
 function addScript(src: string, key?: string) {
   const s = document.createElement("script");
@@ -15,16 +16,18 @@ function addScript(src: string, key?: string) {
 }
 
 const loaders: Loader[] = [
-  { purpose: "analytics", load: () => addScript("https://analytics.ahrefs.com/analytics.js", "PYS2Q4NavMQXMQS+pt9cjw") },
-  { purpose: "analytics", load: () => addScript("https://static.opinly.ai/p.js", "pk-9WJRR3ew9rDnoatULpysxOEgy04ugQOR9dBuAf_") },
-  { purpose: "analytics", load: () => void import("./posthog").then(({ initPostHog }) => initPostHog()) },
-  { purpose: "analytics", load: () => void import("./fcm").then(({ initFirebaseWeb }) => initFirebaseWeb()) },
-  { purpose: "advertising", load: () => void import("./heycatch").then(({ initHeycatch }) => initHeycatch()) },
+  { id: "ahrefs", purpose: "analytics", load: () => addScript("https://analytics.ahrefs.com/analytics.js", "PYS2Q4NavMQXMQS+pt9cjw") },
+  { id: "opinly", purpose: "analytics", load: () => addScript("https://static.opinly.ai/p.js", "pk-9WJRR3ew9rDnoatULpysxOEgy04ugQOR9dBuAf_") },
+  { id: "posthog", purpose: "analytics", load: () => void import("./posthog").then(({ initPostHog }) => initPostHog()) },
+  { id: "firebase", purpose: "analytics", load: () => void import("./fcm").then(({ initFirebaseWeb }) => initFirebaseWeb()) },
+  { id: "heycatch", purpose: "advertising", load: () => void import("./heycatch").then(({ initHeycatch }) => initHeycatch()) },
   {
+    id: "getleads",
     purpose: "advertising",
     load: () => addScript("https://id.getleads.io/pixels/e47566e3-2407-4d64-a70d-fe32d029b64a/p.js", "e47566e3-2407-4d64-a70d-fe32d029b64a"),
   },
   {
+    id: "rb2b",
     purpose: "advertising",
     load: () => {
       const w = window as Window & { reb2b?: unknown };
