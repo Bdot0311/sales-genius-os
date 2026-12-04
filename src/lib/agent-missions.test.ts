@@ -107,6 +107,23 @@ describe("mission guardrails", () => {
     expect(filters.relax).toBe(false);
     expect(filters.job_titles).toEqual(["VP Sales"]);
   });
+
+  it("searches the ICP's headcount and keywords too", () => {
+    const filters = icpSearchFilters(
+      { target_titles: ["VP Sales"], company_size_min: 20, company_size_max: 200, intent_keywords: ["SOC 2", "Ops"] },
+      null,
+      "Find ops leaders",
+      10,
+    );
+    expect(filters.company_size).toBe("20-200");
+    // "Ops" is already in the goal, so only the new keyword is added.
+    expect(filters.query).toBe("Find ops leaders. Keywords: SOC 2");
+    const none = icpSearchFilters({ target_titles: ["VP Sales"] }, null, "Find ops leaders", 10);
+    expect(none.company_size).toBeUndefined();
+    expect(none.query).toBe("Find ops leaders");
+    const runner = readFileSync("supabase/functions/_shared/agent-mission-runner.ts", "utf8");
+    expect(runner).toContain("company_size_min, company_size_max, intent_keywords");
+  });
 });
 
 describe("mission sends", () => {

@@ -7,6 +7,7 @@
  */
 
 import { checkGrounded } from "./grounding.ts";
+import { icpCompanySize, queryWithKeywords } from "./icp-search.ts";
 import { evaluateSend, type StoredVerdict } from "./outbound-verdict.ts";
 import type { StepEvent } from "./agent-step-present.ts";
 
@@ -324,8 +325,12 @@ export function icpSearchFilters(
   if (!titles.length && config?.prospecting_job_title) titles.push(String(config.prospecting_job_title));
   if (!industries.length && config?.prospecting_industry) industries.push(String(config.prospecting_industry));
   if (!countries.length && config?.prospecting_country) countries.push(String(config.prospecting_country));
+  // Headcount and keywords were saved on the ICP and never reached the search.
+  const companySize = icpCompanySize(icp?.company_size_min, icp?.company_size_max);
+  const query = queryWithKeywords(String(goal ?? "").trim().slice(0, 240), asStrings(icp?.intent_keywords));
   return {
-    query: String(goal ?? "").trim().slice(0, 240),
+    query,
+    ...(companySize ? { company_size: companySize } : {}),
     ...(titles.length ? { job_titles: titles } : {}),
     ...(industries.length ? { industries } : {}),
     ...(countries.length ? { countries } : {}),

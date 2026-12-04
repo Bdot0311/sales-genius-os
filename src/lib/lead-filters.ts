@@ -1,4 +1,5 @@
 import { ExternalLeadFilters } from "@/hooks/use-external-leads";
+import { icpCompanySize, queryWithKeywords } from "../../supabase/functions/_shared/icp-search.ts";
 
 // Structured filter shape produced by the `parse-lead-query` and `analyze-domain`
 // edge functions. Both the "Describe your ICP" and "Analyze your website" flows
@@ -279,4 +280,100 @@ export function parseRequestedCount(query: string): number | null {
     return Math.min(n, 100);
   }
   return null;
+}
+
+/** The fields of a saved ICP a lead search can use. */
+export interface SavedIcpForSearch {
+  name?: string | null;
+  target_titles?: string[] | null;
+  industries?: string[] | null;
+  geographies?: string[] | null;
+  seniority_levels?: string[] | null;
+  company_size_min?: number | null;
+  company_size_max?: number | null;
+  intent_keywords?: string[] | null;
+  exclude_titles?: string[] | null;
+  exclude_industries?: string[] | null;
+  exclude_keywords?: string[] | null;
+}
+
+const list = (value: string[] | null | undefined) =>
+  (Array.isArray(value) ? value : []).map((v) => String(v ?? "").trim()).filter(Boolean);
+
+/**
+ * Lays the user's saved ICP under a search typed on the Leads page.
+ *
+ * The page read only the sentence, so an ICP saved in plain English changed
+ * nothing about what Leads searched. What the sentence says still wins: the
+ * ICP only fills a field the sentence left empty. Its exclusions are always
+ * added, because a "never show me" list should hold everywhere, and its
+ * keywords join the sentence the provider's parser reads.
+ */
+export function withSavedIcp(
+  filters: ExternalLeadFilters,
+  icp: SavedIcpForSearch | null | undefined,
+): ExternalLeadFilters {
+  if (!icp) return filters;
+  const next: ExternalLeadFilters = { ...filters };
+
+  const titles = list(icp.target_titles);
+  if (!next.job_title && !next.job_titles?.length && titles.length) {
+    next.job_title = titles[0];
+    if (titles.length > 1) next.job_titles = titles;
+  }
+  const industries = list(icp.industries);
+  if (!next.industry && !next.industries?.length && industries.length) {
+    next.industry = industries[0];
+    if (industries.length > 1) next.industries = industries;
+  }
+  const places = list(icp.geographies);
+  if (!next.country && !next.countries?.length && places.length) {
+    next.country = places[0];
+    if (places.length > 1) next.countries = places;
+  }
+  const seniority = list(icp.seniority_levels);
+  if (!next.seniority && !next.seniority_levels?.length && seniority.length) {
+    next.seniority = seniority[0];
+    if (seniority.length > 1) next.seniority_levels = seniority;
+  }
+  if (!next.company_size) {
+    const size = icpCompanySize(icp.company_size_min, icp.company_size_max);
+    if (size) next.company_size = size;
+  }
+
+  const merge = (a: string[] | undefined, b: string[]) => {
+    const all = [...(a ?? []), ...b];
+    const seen = new Set<string>();
+    return all.filter((v) => {
+      const key = v.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const exTitles = merge(next.exclude_titles, list(icp.exclude_titles));
+  if (exTitles.length) next.exclude_titles = exTitles;
+  const exIndustries = merge(next.exclude_industries, list(icp.exclude_industries));
+  if (exIndustries.length) next.exclude_industries = exIndustries;
+  const exKeywords = merge(next.exclude_keywords, list(icp.exclude_keywords));
+  if (exKeywords.length) next.exclude_keywords = exKeywords;
+
+  const keywords = list(icp.intent_keywords);
+  if (keywords.length) {
+    if (next.query) next.query = queryWithKeywords(next.query, keywords);
+    else next.keywords = merge(next.keywords, keywords);
+  }
+  return next;
+}
+
+/** The ICP Leads applies: the one edited most recently. */
+export function latestIcp<T extends { updated_at?: string | null; created_at?: string | null }>(
+  profiles: readonly T[] | null | undefined,
+): T | null {
+  // Sample data seeded for a demo is not the user's ICP.
+  const own = (profiles ?? []).filter((p) => !(p as { demo_seed?: boolean }).demo_seed);
+  if (!own.length) return null;
+  return [...own].sort((a, b) =>
+    String(b.updated_at ?? b.created_at ?? "").localeCompare(String(a.updated_at ?? a.created_at ?? "")),
+  )[0];
 }
