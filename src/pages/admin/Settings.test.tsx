@@ -36,6 +36,7 @@ vi.mock("@/components/admin/ChangelogTab", () => ({ ChangelogTab: () => null }))
 vi.mock("@/components/admin/LeadIntelligencePanel", () => ({ LeadIntelligencePanel: () => null }));
 vi.mock("@/components/admin/VisitorAccessCard", () => ({ VisitorAccessCard: () => null }));
 vi.mock("@/components/admin/AgentMissionAccessCard", () => ({ AgentMissionAccessCard: () => null }));
+vi.mock("@/components/admin/YouTubeCreatorAccessCard", () => ({ YouTubeCreatorAccessCard: () => null }));
 vi.mock("@/components/admin/AgentBuildCard", () => ({ AgentBuildCard: () => null }));
 
 import AdminSettings from "./Settings";
