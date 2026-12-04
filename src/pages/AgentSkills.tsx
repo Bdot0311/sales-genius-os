@@ -42,7 +42,7 @@ const faqs: { question: string; answer: string }[] = [
   },
   {
     question: "What is the difference between a premade and a custom skill?",
-    answer: `A premade skill ships with the product and is the same for everyone: there are ${PREMADE_SKILL_SLUGS.length} of them, covering cold email copywriting, four- and six-touch sequences, objection replies, messaging frameworks and an anti-AI-slop editing pass. They are on every plan, including the free one. A custom skill is one you write yourself and reuse, and the number you can keep depends on your plan.`,
+    answer: `A premade skill ships with the product and is the same for everyone: there are ${PREMADE_SKILL_SLUGS.length} of them, covering cold email copywriting, four- and six-touch sequences, objection replies, messaging frameworks and an anti-AI-slop editing pass. They are on every plan, including the free one. A custom skill is one you write yourself and reuse. Nobody else can see, edit or use it, not even teammates in your workspace, and the number you can keep depends on your plan.`,
   },
   {
     question: "Can a skill make the agent do something it otherwise could not?",

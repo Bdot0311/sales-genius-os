@@ -8,6 +8,10 @@ import { PREMADE_SLUGS } from "../../supabase/functions/_shared/agent-skills.ts"
 const SUPABASE_MIGRATION = "supabase/migrations/20261201070000_agent_skills.sql";
 const DRIZZLE_MIGRATION = "drizzle/migrations/0090_agent_skills.sql";
 const SQL = readFileSync(SUPABASE_MIGRATION, "utf8");
+// The policy that replaced 0090's workspace-wide one. Applied after it, the
+// way the journal runs them.
+const CREATOR_ONLY = readFileSync("supabase/migrations/20261204220000_custom_skills_creator_only.sql", "utf8");
+const CREATOR_ONLY_DRIZZLE = readFileSync("drizzle/migrations/0109_custom_skills_creator_only.sql", "utf8");
 const DRIZZLE = readFileSync(DRIZZLE_MIGRATION, "utf8");
 
 /**
@@ -53,6 +57,8 @@ describe("the SQL and the TypeScript agree", () => {
   it("keeps the two streams the same but for their header", () => {
     const body = (s: string) => s.slice(s.indexOf("CREATE TABLE IF NOT EXISTS public.agent_skills"));
     expect(body(DRIZZLE)).toBe(body(SQL));
+    const policy = (s: string) => s.slice(s.indexOf("-- 0090 let every"));
+    expect(policy(CREATOR_ONLY_DRIZZLE)).toBe(policy(CREATOR_ONLY));
   });
 });
 
@@ -69,6 +75,7 @@ type Pg = ReturnType<typeof postgres>;
 const STANDINS = `
 ${PG_BOOTSTRAP_SQL}
 CREATE TABLE public.subscriptions (user_id uuid PRIMARY KEY, plan text);
+CREATE TABLE public.team_members (team_owner_id uuid NOT NULL, member_user_id uuid NOT NULL, status text NOT NULL);
 `;
 
 let dbCounter = 0;
@@ -95,6 +102,7 @@ async function withPg(ctx: { skip: () => void }, run: (sql: Pg) => Promise<void>
     sql = postgres(url.toString(), { max: 4, connect_timeout: 5 });
     await sql.unsafe(STANDINS);
     await sql.unsafe(SQL);
+    await sql.unsafe(CREATOR_ONLY);
     await run(sql);
   } finally {
     if (sql) await sql.end({ timeout: 2 });
@@ -202,20 +210,74 @@ describe("postgres enforces the skill rules", () => {
     });
   });
 
-  it("locks the table down to its owner", async (ctx) => {
+  it("locks the table down to the user who wrote the skill", async (ctx) => {
     await withPg(ctx, async (sql) => {
       const [rls] = await sql`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.agent_skills'::regclass`;
       expect(rls.relrowsecurity).toBe(true);
-      const policies = await sql<{ polname: string; qual: string }[]>`
-        SELECT polname, pg_get_expr(polqual, polrelid) AS qual
+      const policies = await sql<{ polname: string; qual: string; check: string }[]>`
+        SELECT polname, pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS check
           FROM pg_policy WHERE polrelid = 'public.agent_skills'::regclass`;
       expect(policies).toHaveLength(1);
-      expect(policies[0].qual).toContain("agent_skills_workspace_owner");
+      expect(policies[0].polname).toBe("agent_skills_creator_only");
+      for (const expr of [policies[0].qual, policies[0].check]) {
+        expect(expr).toContain("auth.uid()");
+        expect(expr).not.toContain("workspace_owner");
+      }
       // anon gets nothing.
       const grants = await sql<{ grantee: string }[]>`
         SELECT DISTINCT grantee FROM information_schema.role_table_grants
          WHERE table_name = 'agent_skills'`;
       expect(grants.map((g) => g.grantee)).not.toContain("anon");
+    });
+  });
+
+  it("keeps a custom skill from teammates in the same workspace", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const owner = crypto.randomUUID();
+      const member = crypto.randomUUID();
+      const stranger = crypto.randomUUID();
+      await sql`INSERT INTO public.subscriptions VALUES
+        (${owner}::uuid, 'pro'), (${member}::uuid, 'pro'), (${stranger}::uuid, 'pro')`;
+      // The case 0090's policy got wrong: an active invited teammate.
+      await sql`INSERT INTO public.team_members VALUES (${owner}::uuid, ${member}::uuid, 'active')`;
+      expect(await insert(sql, owner, "owners-icp")).toBeNull();
+      expect(await insert(sql, member, "members-icp")).toBeNull();
+
+      const as = async <T>(uid: string, run: (tx: Pg) => Promise<T>) =>
+        sql.begin(async (tx) => {
+          await tx`SELECT set_config('request.jwt.claim.sub', ${uid}, true)`;
+          await tx`SET LOCAL ROLE authenticated`;
+          return run(tx as unknown as Pg);
+        }) as Promise<T>;
+      const slugs = (uid: string) =>
+        as(uid, async (tx) => (await tx`SELECT slug FROM public.agent_skills ORDER BY slug`).map((r) => r.slug));
+
+      // Each sees only their own, in both directions.
+      expect(await slugs(owner)).toEqual(["owners-icp"]);
+      expect(await slugs(member)).toEqual(["members-icp"]);
+      expect(await slugs(stranger)).toEqual([]);
+
+      // A teammate can neither rewrite nor delete the owner's skill...
+      await as(member, (tx) => tx`UPDATE public.agent_skills SET body = 'changed' WHERE slug = 'owners-icp'`);
+      await as(member, (tx) => tx`DELETE FROM public.agent_skills WHERE slug = 'owners-icp'`);
+      const [kept] = await sql`SELECT body FROM public.agent_skills WHERE user_id = ${owner}::uuid AND slug = 'owners-icp'`;
+      expect(kept.body).toBe("do the thing");
+
+      // ...nor write one into the owner's account, which the owner's agent would follow.
+      await expect(as(member, (tx) => tx`INSERT INTO public.agent_skills (user_id, slug, name, body)
+        VALUES (${owner}::uuid, 'planted', 'planted', 'b')`)).rejects.toThrow(/row-level security/i);
+
+      // The owner cannot reach the teammate's either.
+      await as(owner, (tx) => tx`DELETE FROM public.agent_skills WHERE slug = 'members-icp'`);
+      const [still] = await sql`SELECT count(*)::int AS n FROM public.agent_skills WHERE user_id = ${member}::uuid`;
+      expect(still.n).toBe(1);
+
+      // And each can still manage their own.
+      await as(member, (tx) => tx`UPDATE public.agent_skills SET body = 'mine' WHERE slug = 'members-icp'`);
+      const [mine] = await sql`SELECT body FROM public.agent_skills WHERE user_id = ${member}::uuid`;
+      expect(mine.body).toBe("mine");
+      await as(member, (tx) => tx`DELETE FROM public.agent_skills WHERE slug = 'members-icp'`);
+      expect(await slugs(member)).toEqual([]);
     });
   });
 });

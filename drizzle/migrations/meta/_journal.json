@@ -764,6 +764,13 @@
       "when": 1796356800000,
       "tag": "0108_reapply_watched_cron_list",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796360400000,
+      "tag": "0109_custom_skills_creator_only",
+      "breakpoints": true
     }
   ]
 }

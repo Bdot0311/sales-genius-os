@@ -138,7 +138,8 @@ Two kinds, one namespace:
   six-touch sequence, objection replies, messaging frameworks, outreach messaging, a
   template library, a cold email strategist framework, email writing frameworks, and an
   anti-AI-slop editing pass.
-- Custom skills are written by the account owner and reused. The number allowed is capped
+- Custom skills are private to the user who writes them: nobody else, teammates in the same
+  workspace included, can see, edit, delete or invoke one. The number allowed is capped
   per plan: Explore none, Starter 3, Growth 10, Pro unlimited, Agency unlimited. The cap
   is enforced in the database, not only in the interface.
 
