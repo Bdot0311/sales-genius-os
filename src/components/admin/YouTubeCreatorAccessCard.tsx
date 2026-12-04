@@ -6,6 +6,10 @@ import { Switch } from "@/components/ui/switch";
 import { edgeErrorMessage } from "@/lib/edge-error";
 import { Panel, PanelBody, PanelDescription, PanelHeader, PanelTitle } from "@/components/dashboard/Panel";
 
+/** The youtube-creators function did not answer: it has not been deployed. */
+const NOT_DEPLOYED =
+  "The youtube-creators function isn't deployed yet. Ask Lovable to deploy the youtube-creators edge function, then reload this page.";
+
 interface GrantRow {
   user_id: string;
   enabled: boolean;
@@ -30,7 +34,10 @@ export function YouTubeCreatorAccessCard() {
     const { data, error } = await supabase.functions.invoke("youtube-creators", { body });
     const bodyError = (data as { error?: string } | null)?.error;
     if (error || bodyError) {
-      return { error: bodyError ?? (await edgeErrorMessage(error, "YouTube creator search is not set up yet.")) };
+      // The function answering with its own reason is a different problem
+      // from the function not answering at all, and the two need different
+      // fixes, so they must not share a sentence.
+      return { error: bodyError ?? (await edgeErrorMessage(error, NOT_DEPLOYED)) };
     }
     return { data: data as { grants?: GrantRow[]; configured?: boolean } };
   };
