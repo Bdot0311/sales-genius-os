@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALERT_EMAIL_COOLDOWN_MS,
   alertMuteReason,
+  alertWindowStart,
   shouldSendAlertEmail,
 } from "../../supabase/functions/_shared/alert-throttle.ts";
 
@@ -97,5 +98,22 @@ describe("the per-category mute reaches every category", () => {
     // Turning billing mail off must not blind the operator to everything else.
     expect(alertMuteReason("stripe_webhook_failure", off)).toBeNull();
     expect(alertMuteReason("outreach_send_error", off)).toBeNull();
+  });
+});
+
+describe("mail windows are fixed buckets", () => {
+  it("puts every moment inside one cooldown-long window", () => {
+    const t = Date.parse("2026-12-04T19:07:30Z");
+    const start = alertWindowStart(t);
+    expect(start).toBeLessThanOrEqual(t);
+    expect(t - start).toBeLessThan(ALERT_EMAIL_COOLDOWN_MS);
+    expect(start % ALERT_EMAIL_COOLDOWN_MS).toBe(0);
+  });
+
+  it("moves to a new window after the cooldown, however often a category fires", () => {
+    // A sliding count never reached zero while junk kept arriving every few
+    // minutes, so nothing in that category ever mailed again.
+    const t = Date.parse("2026-12-04T19:00:00Z");
+    expect(alertWindowStart(t + ALERT_EMAIL_COOLDOWN_MS)).toBe(alertWindowStart(t) + ALERT_EMAIL_COOLDOWN_MS);
   });
 });
