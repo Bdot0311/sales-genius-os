@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { needsAnswer, onConsentChange, readChoice, saveChoices, type Choice, type Purpose } from "@/lib/consent";
+import { hasStoredAnswer, needsAnswer, onConsentChange, readChoice, saveChoices, type Choice, type Purpose } from "@/lib/consent";
 import {
   acceptVisitorCookies,
   declineVisitorCookies,
@@ -26,10 +26,19 @@ function syncVisitorCollector(choice: Choice) {
   else declineVisitorCookies({ storage: window.localStorage, sdk });
 }
 
-/** One-time carry-over of the earlier single Accept/Decline answer to analytics. */
+/**
+ * One-time carry-over of the earlier single Accept/Decline answer to analytics.
+ *
+ * Only for a browser that has never stored a per-purpose answer. readChoice
+ * returns null for an answer that is stale or from an older consent version
+ * too, and treating that as "never answered" re-granted analytics from the
+ * legacy key on every visit, so a re-ask never happened and the grant never
+ * expired.
+ */
 function migrateLegacyAnswer() {
   try {
     if (readChoice("analytics") !== null) return;
+    if (hasStoredAnswer("analytics")) return;
     const old = readCookieChoice(window.localStorage);
     if (old) saveChoices({ analytics: old === "accept" ? "granted" : "denied" });
   } catch { /* storage may be locked */ }

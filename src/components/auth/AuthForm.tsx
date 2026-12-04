@@ -501,7 +501,7 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
         // Supabase surfaces that as a generic "Database error saving new user".
         if (/database error/i.test(error.message)) {
           throw new Error(
-            "That email address can't be used to sign up. Please use a real, permanent work address.",
+            "We couldn't create an account with that email address. Use a permanent work address, or if several people from your company just signed up, try again in an hour.",
           );
         }
         throw error;

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { MAX_SKILL_BODY_CHARS, MAX_SKILLS_PER_MESSAGE, PREMADE_SKILL_SLUGS } from "@/lib/premade-skills";
+import { edgeErrorMessage } from "@/lib/edge-error";
 
 /**
  * What to say when the function cannot be reached at all.
@@ -95,12 +96,14 @@ export function AgentSkillsTab() {
       body: { action: "save", slug: draft.slug, name: draft.name || draft.slug, description: draft.description, body: draft.body },
     });
     setSaving(false);
-    // An edge function returning 4xx arrives as an error with the body in
-    // context, so the server's sentence is what the user sees rather than
-    // "Edge Function returned a non-2xx status code".
-    const serverMessage = (res as { error?: string } | null)?.error;
-    if (error || serverMessage) {
-      toast({ title: "Not saved", description: serverMessage ?? friendlyError(error?.message), variant: "destructive" });
+    // An edge function returning 4xx arrives as an error whose body sits on
+    // error.context, unread; `res` is null then. edgeErrorMessage reads the
+    // server's sentence ("Your plan allows 3 custom skills…") so that is what
+    // the user sees rather than "Edge Function returned a non-2xx status code".
+    const okBodyError = (res as { error?: string } | null)?.error;
+    if (error || okBodyError) {
+      const description = okBodyError ?? (await edgeErrorMessage(error, friendlyError(error?.message)));
+      toast({ title: "Not saved", description, variant: "destructive" });
       return;
     }
     toast({ title: `Saved /${draft.slug}`, description: `Write /${draft.slug} in a message to apply it.` });
@@ -112,7 +115,7 @@ export function AgentSkillsTab() {
   const remove = async (slug: string) => {
     const { error } = await supabase.functions.invoke("agent-skills", { body: { action: "delete", slug } });
     if (error) {
-      toast({ title: "Not deleted", description: friendlyError(error.message), variant: "destructive" });
+      toast({ title: "Not deleted", description: await edgeErrorMessage(error, friendlyError(error.message)), variant: "destructive" });
       return;
     }
     toast({ title: `Deleted /${slug}` });

@@ -92,6 +92,15 @@ function globalPrivacyControl(): boolean {
   );
 }
 
+/** Has this browser ever stored a per-purpose answer, stale or not? */
+export function hasStoredAnswer(purpose: Purpose): boolean {
+  try {
+    return localStorage.getItem(keyOf(purpose)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function readChoice(purpose: Purpose): Choice | null {
   return globalPrivacyControl() ? "denied" : storedChoice(purpose);
 }
