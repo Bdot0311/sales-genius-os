@@ -39,6 +39,7 @@ import { agentJobRetry } from "../_shared/bulk-run-logic.ts";
 import { runMissionItem } from "../_shared/agent-mission-runner.ts";
 import { notifyMissionDigest } from "../_shared/notify-events.ts";
 import { sendAppEmail } from "../_shared/transactional-email-templates/send-app-email.ts";
+import { pickMailbox } from "../_shared/mailbox-rotation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -179,14 +180,26 @@ async function scheduleDraft(
 
   // A mailbox that can actually send. No mailbox means no schedule: a row with
   // no sending account would sit in the outbox failing rather than waiting.
+  // Every connected mailbox takes a share, not just the oldest one.
   const { data: mailboxes } = await admin
     .from("sending_accounts")
     .select("id, integration_id, email, status")
     .eq("user_id", job.user_id)
     .eq("status", "active")
-    .order("created_at", { ascending: true })
-    .limit(1);
-  const mailbox = (mailboxes ?? [])[0];
+    .order("created_at", { ascending: true });
+  const usable = ((mailboxes ?? []) as Array<{ id: string; integration_id?: string | null; email?: string | null }>)
+    .filter((m) => m?.integration_id && m?.email);
+  let waiting: Array<{ sending_account_id?: string | null }> = [];
+  if (usable.length > 1) {
+    const { data: queued } = await admin
+      .from("sent_emails")
+      .select("sending_account_id")
+      .eq("user_id", job.user_id)
+      .eq("status", "scheduled")
+      .limit(5000);
+    waiting = queued ?? [];
+  }
+  const mailbox = pickMailbox(usable, waiting, alreadyScheduled);
   if (!mailbox?.integration_id || !mailbox?.email) return null;
 
   // Never a second outbox row for the same lead. The send path has its own
