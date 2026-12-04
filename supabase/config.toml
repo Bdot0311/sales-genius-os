@@ -160,7 +160,8 @@ project_id = "ghgfjnepvxvxrncmskys"
   [functions.reset-password]
     verify_jwt = false
   [functions.run-scheduled-imports]
-    verify_jwt = true
+    # The hourly callback uses the internal secret, checked by the handler.
+    verify_jwt = false
   [functions.score-lead]
     verify_jwt = true
   [functions.search-prospects]
