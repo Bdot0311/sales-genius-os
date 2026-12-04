@@ -51,7 +51,12 @@ jobs:
           set -euo pipefail
           # Deleted files count: removing a function or a migration is also a
           # change that is not live until somebody publishes.
-          FILES=$(git diff --name-only "$BASE" "$HEAD" -- \
+          #
+          # Three dots: only what this branch changed since it left main. Two
+          # dots compared against main as it is now, so a frontend-only branch
+          # that was cut before a backend change landed on main got labelled
+          # for that other change.
+          FILES=$(git diff --name-only "$BASE...$HEAD" -- \
             'supabase/functions/**' \
             'supabase/migrations/**' \
             'drizzle/migrations/**' || true)
