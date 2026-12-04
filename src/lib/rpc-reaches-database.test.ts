@@ -38,7 +38,6 @@ const PENDING = [
   "get_daily_email_count",
   "grant_topup_credits",
   "leads_due_for_hiring_refresh",
-  "outcome_consent_summary",
   "release_agent_mission_lead",
   "resume_due_enrollments",
 ];
