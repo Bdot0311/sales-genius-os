@@ -508,7 +508,7 @@ const Settings = () => {
                   {subscription?.stripeSubscriptionId && (
                     <div className="grid grid-cols-2 gap-4 text-sm">
                       <div>
-                        <p className="text-muted-foreground">Search Credits</p>
+                        <p className="text-muted-foreground">Credits</p>
                         <p className="font-medium">
                           {subscription.searchCreditsRemaining?.toLocaleString() || 0} / {subscription.searchCreditsBase?.toLocaleString() || 0}
                         </p>

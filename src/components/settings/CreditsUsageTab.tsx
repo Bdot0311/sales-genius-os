@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useSearchCredits } from "@/hooks/use-search-credits";
+import { creditMeaning } from "@/lib/credit-copy";
 import { PLAN_CONFIG, type PlanType } from "@/lib/stripe-config";
 import { QuickBuyCreditsDialog } from "@/components/dashboard/QuickBuyCreditsDialog";
 import { 
@@ -174,7 +175,7 @@ export const CreditsUsageTab = () => {
           <PanelHeader className="pb-2">
             <PanelTitle className="font-medium flex items-center gap-2">
               <Coins className="h-4 w-4 text-primary" />
-              Search Credits
+              Credits
             </PanelTitle>
           </PanelHeader>
           <PanelBody>
@@ -186,6 +187,7 @@ export const CreditsUsageTab = () => {
                 </span>
               </div>
               <Progress value={100 - creditsUsedPercentage} className="h-2" />
+              <p className="text-xs text-muted-foreground">{creditMeaning(credits.plan)}</p>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>{credits.totalCredits - credits.remainingCredits} used</span>
                 <span className="flex items-center gap-1">

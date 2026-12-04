@@ -42,6 +42,7 @@ import { useSubscriptionStatus } from "@/hooks/use-subscription-status";
 import { useAdmin } from "@/hooks/use-admin";
 import { useWhiteLabel } from "@/hooks/use-white-label";
 import { useSearchCredits } from "@/hooks/use-search-credits";
+import { creditMeaning } from "@/lib/credit-copy";
 import { useLiveCrmIndicators } from "@/hooks/use-live-crm-indicators";
 import { useUsageHeartbeat } from "@/hooks/use-usage-heartbeat";
 import { useDemoMode } from "@/hooks/use-demo-mode";
@@ -469,7 +470,7 @@ export const DashboardLayout = ({ children }: DashboardLayoutProps) => {
                     </div>
                   </TooltipTrigger>
                   <TooltipContent>
-                    <p>Admin accounts have unlimited search credits</p>
+                    <p>Admin accounts have unlimited credits</p>
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -487,7 +488,8 @@ export const DashboardLayout = ({ children }: DashboardLayoutProps) => {
                       </div>
                     </TooltipTrigger>
                     <TooltipContent>
-                      <p>{credits.remainingCredits.toLocaleString()} of {credits.totalCredits.toLocaleString()} monthly search credits remaining</p>
+                      <p>{credits.remainingCredits.toLocaleString()} of {credits.totalCredits.toLocaleString()} credits left</p>
+                      <p className="max-w-[16rem] text-xs text-muted-foreground">{creditMeaning(credits.plan)}</p>
                       {credits.addonCredits > 0 && (
                         <p className="text-xs text-muted-foreground">Includes +{credits.addonCredits} add-on credits</p>
                       )}

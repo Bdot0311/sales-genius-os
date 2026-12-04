@@ -58,7 +58,7 @@ const faqs: { question: string; answer: string }[] = [
   },
   {
     question: "Does invoking a skill cost anything?",
-    answer: "No. It uses no search credits and sends nothing. Writing and invoking skills is free on any plan that has them.",
+    answer: "No. It uses no credits and sends nothing. Writing and invoking skills is free on any plan that has them.",
   },
 ];
 
