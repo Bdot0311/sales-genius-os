@@ -12,9 +12,22 @@ export function FeatureAccessLocked({ feature, title, body }: { feature: AccessF
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /*
+   * Only this user's own request. Admins can read every request, so without
+   * the user filter an admin viewing a locked card got several rows back,
+   * maybeSingle failed, and the card offered a request they had already sent.
+   */
   useEffect(() => {
-    supabase.from("visitor_access_requests").select("user_id").eq("feature", feature).maybeSingle()
-      .then(({ data }) => setRequested(!!data));
+    let live = true;
+    void (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      const uid = auth.user?.id;
+      if (!uid) { if (live) setRequested(false); return; }
+      const { data } = await supabase.from("visitor_access_requests")
+        .select("user_id").eq("feature", feature).eq("user_id", uid).maybeSingle();
+      if (live) setRequested(!!data);
+    })();
+    return () => { live = false; };
   }, [feature]);
 
   const request = async () => {
