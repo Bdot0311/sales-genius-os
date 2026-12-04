@@ -97,7 +97,7 @@ serve(async (req) => {
       if (error) {
         // PGRST205: the table is not in the database yet, so nothing is granted.
         const missing = error.code === "PGRST205" || error.code === "42P01";
-        return json({ error: missing ? "YouTube creator search is not set up yet." : error.message, code: missing ? "not_installed" : undefined }, missing ? 503 : 500);
+        return json({ error: missing ? "The youtube_creator_grants table isn't in the database yet. Ask Lovable to apply the pending migration 20261204230000_youtube_creator_grants.sql, then reload this page." : error.message, code: missing ? "not_installed" : undefined }, missing ? 503 : 500);
       }
       return json({ grants: grants ?? [], configured: Boolean(Deno.env.get(YOUTUBE_KEY_SECRET)) });
     }

@@ -164,3 +164,27 @@ describe("granted one workspace at a time", () => {
     expect(SQL).toContain("REVOKE ALL ON public.youtube_creator_grants FROM PUBLIC, anon");
   });
 });
+
+/**
+ * The admin card said "not set up yet" both when the grant table was missing
+ * and when the function was not deployed, which sent Brandon looking at the
+ * API key, the one thing that was fine. Each cause now says what fixes it.
+ */
+describe("the admin card says which part is missing", () => {
+  const CARD = readFileSync("src/components/admin/YouTubeCreatorAccessCard.tsx", "utf8");
+  const FN = readFileSync("supabase/functions/youtube-creators/index.ts", "utf8");
+
+  it("names the edge function when it does not answer", () => {
+    expect(CARD).toContain("edgeErrorMessage(error, NOT_DEPLOYED)");
+    expect(CARD).toContain("deploy the youtube-creators edge function");
+  });
+
+  it("names the migration when the table is missing", () => {
+    expect(FN).toContain("apply the pending migration 20261204230000_youtube_creator_grants.sql");
+  });
+
+  it("keeps the missing key a separate message", () => {
+    expect(CARD).toContain("The YOUTUBE_API_KEY secret is not set");
+    expect(CARD).not.toContain('"YouTube creator search is not set up yet."');
+  });
+});
