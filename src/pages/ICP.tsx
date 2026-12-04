@@ -25,6 +25,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Trash2, X, Save, Search, Sparkles, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edge-error";
 import { toast } from "sonner";
 import { ICPLookalikesDialog } from "@/components/dashboard/ICPLookalikesDialog";
 import { ICPValidationPanel } from "@/components/dashboard/ICPValidationPanel";
@@ -116,7 +117,17 @@ function DescribeIcp({ onApply }: { onApply: (draft: IcpDraft) => void }) {
     setNote(null);
     try {
       const { data, error } = await supabase.functions.invoke("parse-lead-query", { body: { query } });
-      if (error) throw error;
+      // A 422/429/503 carries its reason in the body on error.context; a 200
+      // can still carry {error} (out of AI credits). Show either as written
+      // instead of the transport's "non-2xx status code" or "no filters".
+      if (error) {
+        setNote(await edgeErrorMessage(error, "Could not read that description. Try again in a moment."));
+        return;
+      }
+      if (typeof data?.error === "string" && data.error.trim() && !data?.filters) {
+        setNote(data.error);
+        return;
+      }
       // No `filters` key is this function's documented way of saying it read
       // nothing usable, which is not an error and should not look like one.
       const next = icpFromDescription(data?.filters ?? {}, query, {
@@ -182,7 +193,7 @@ function DescribeIcp({ onApply }: { onApply: (draft: IcpDraft) => void }) {
               <span className="text-foreground">{r.label}:</span> {r.values}
             </p>
           ))}
-          <p className="pt-1 text-xs text-muted-foreground">Nothing else is changed.</p>
+          <p className="pt-1 text-xs text-muted-foreground">Your sentence is added to Notes. Nothing else is changed.</p>
         </div>
       )}
     </div>
@@ -661,7 +672,24 @@ const ICP = () => {
 
                 {/* ─── TARGETING ──────────────────────────── */}
                 <TabsContent value="targeting" className="space-y-2">
-                  <DescribeIcp onApply={(draft) => update(draft as Partial<ICPProfile>)} />
+                  <DescribeIcp
+                    onApply={(draft) => {
+                      const patch = { ...draft } as Partial<ICPProfile>;
+                      // Keep whatever was already in Notes; the sentence is added below it.
+                      const existing = (editing?.notes ?? "").trim();
+                      if (draft.notes && existing && !existing.includes(draft.notes)) {
+                        patch.notes = `${existing}\n\n${draft.notes}`;
+                      } else if (draft.notes && existing) {
+                        patch.notes = existing;
+                      }
+                      // An open-ended size ("1000+") sets only a floor. Without this the
+                      // profile kept its old ceiling, e.g. min 1000 / max 50.
+                      if (draft.company_size_min !== undefined && draft.company_size_max === undefined) {
+                        patch.company_size_max = Math.max(10000, draft.company_size_min);
+                      }
+                      update(patch);
+                    }}
+                  />
                   <Accordion type="multiple" defaultValue={["firmo", "people"]} className="w-full">
                     <AccordionItem value="firmo">
                       <AccordionTrigger className="py-3 text-[0.625rem] font-medium uppercase tracking-[0.1em] text-muted-foreground/70 hover:no-underline">
