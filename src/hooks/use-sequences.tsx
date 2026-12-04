@@ -14,6 +14,8 @@ export interface Sequence {
   total_completed: number | null;
   ab_test_enabled?: boolean;
   ab_test_split?: number;
+  /** Shared by the per-prospect sequences one AI build wrote; the build takes one active slot. */
+  build_id?: string | null;
   created_at: string;
   updated_at: string;
 }

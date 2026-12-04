@@ -750,6 +750,13 @@
       "when": 1796349600000,
       "tag": "0106_restore_training_consent_and_skill_upsert",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796353200000,
+      "tag": "0107_sequence_build_takes_one_slot",
+      "breakpoints": true
     }
   ]
 }

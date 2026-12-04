@@ -7,8 +7,10 @@ import {
   ACTIVE_SEQUENCE_LIMIT_CODE,
   ACTIVE_SEQUENCE_LIMIT_MARK,
   UNDEFINED_COLUMN,
+  activationNeedsSlot,
   activeSequenceLimitCopy,
   activeSequenceLimitFromError,
+  activeSlotsUsed,
 } from "./active-sequence-limit";
 
 const SUPABASE_MIGRATION = "supabase/migrations/20261130183000_active_sequence_limit.sql";
@@ -24,6 +26,10 @@ const EXEMPT_DRIZZLE = readFileSync(
   "utf8",
 );
 const GUARD_DRIZZLE = readFileSync("drizzle/migrations/0087_guard_agent_followup_flag.sql", "utf8");
+
+// One AI build takes one slot.
+const BUILD_SQL = readFileSync("supabase/migrations/20261204200000_sequence_build_takes_one_slot.sql", "utf8");
+const BUILD_DRIZZLE = readFileSync("drizzle/migrations/0107_sequence_build_takes_one_slot.sql", "utf8");
 
 function limitFunction(sql: string): string {
   const start = sql.indexOf("FUNCTION public.active_sequence_limit");
@@ -153,6 +159,59 @@ describe("the AI SDR's own follow-ups reach the live database too", () => {
   });
 });
 
+describe("one AI build is one campaign", () => {
+  it("counts a build once and every other sequence once", () => {
+    expect(activeSlotsUsed([])).toBe(0);
+    expect(activeSlotsUsed([{ id: "a" }, { id: "b", build_id: null }])).toBe(2);
+    expect(
+      activeSlotsUsed([
+        { id: "a", build_id: "build-1" },
+        { id: "b", build_id: "build-1" },
+        { id: "c", build_id: "build-1" },
+        { id: "d" },
+      ]),
+    ).toBe(2);
+  });
+
+  it("lets a build member resume free only while the build still holds its slot", () => {
+    const active = [{ id: "b", build_id: "build-1" }];
+    expect(activationNeedsSlot({ id: "a", build_id: "build-1" }, active)).toBe(false);
+    expect(activationNeedsSlot({ id: "a", build_id: "build-2" }, active)).toBe(true);
+    expect(activationNeedsSlot({ id: "a", build_id: null }, active)).toBe(true);
+    // Its own row does not hold the slot for it.
+    expect(activationNeedsSlot({ id: "b", build_id: "build-1" }, active)).toBe(true);
+  });
+
+  it("is in both migration streams and the journal", () => {
+    expect(BUILD_SQL.slice(BUILD_SQL.indexOf("ALTER TABLE"))).toBe(
+      BUILD_DRIZZLE.slice(BUILD_DRIZZLE.indexOf("ALTER TABLE")),
+    );
+    const journal = JSON.parse(readFileSync("drizzle/migrations/meta/_journal.json", "utf8")) as {
+      entries: Array<{ tag: string }>;
+    };
+    expect(journal.entries.map((entry) => entry.tag)).toContain("0107_sequence_build_takes_one_slot");
+    const trigger = BUILD_SQL.slice(BUILD_SQL.indexOf("FUNCTION public.enforce_active_sequence_limit"));
+    expect(trigger).toContain("count(DISTINCT COALESCE(e.build_id, e.id))");
+    expect(trigger).toContain("pg_advisory_xact_lock(hashtextextended('active-sequences:'");
+    expect(trigger).toContain(`ERRCODE = '${ACTIVE_SEQUENCE_LIMIT_CODE}'`);
+  });
+
+  it("writes one build_id for the whole build, and still saves before the column is published", () => {
+    const builder = readFileSync("src/components/sequences/AiSequenceBuilder.tsx", "utf8");
+    expect(builder).toContain("const buildId = crypto.randomUUID()");
+    expect(builder).toContain("build_id: buildId");
+    expect(builder).toContain("seqError?.code === UNDEFINED_COLUMN");
+    expect(builder).toContain("insert(rowsFor(false))");
+    // A build needs one free slot, not one per prospect.
+    expect(builder).not.toContain("leadIds.length > remaining");
+    const list = readFileSync("src/components/sequences/SequencesList.tsx", "utf8");
+    expect(list).toContain("activeSlotsUsed(activeRows)");
+    expect(list).toContain("activationNeedsSlot(sequence, activeRows)");
+    // Pausing never needs a free slot.
+    expect(list).not.toContain("disabled={sequence.status === 'active' && !canCreateMore}");
+  });
+});
+
 const PG_URL = process.env.AUDIT_PG_URL ?? "postgresql://audit:audit@127.0.0.1/audit_test";
 type Pg = ReturnType<typeof postgres>;
 
@@ -168,6 +227,12 @@ CREATE TABLE public.email_sequences (
   name text NOT NULL,
   description text,
   status text NOT NULL DEFAULT 'draft'
+);
+CREATE TABLE public.schema_contract (
+  table_name text NOT NULL,
+  column_name text NOT NULL,
+  note text,
+  PRIMARY KEY (table_name, column_name)
 );
 `;
 
@@ -197,6 +262,7 @@ async function withPg(ctx: { skip: () => void }, run: (sql: Pg) => Promise<void>
     await sql.unsafe(STANDINS);
     await sql.unsafe(SQL);
     await sql.unsafe(EXEMPT_SQL);
+    await sql.unsafe(BUILD_SQL);
     await run(sql);
   } finally {
     if (sql) await sql.end({ timeout: 2 });
@@ -445,6 +511,57 @@ describe("postgres enforces the active sequence cap", () => {
       const [edited] = await sql`SELECT is_agent_followup AS flag FROM public.email_sequences
         WHERE user_id = ${user}::uuid AND name = 'claims the flag'`;
       expect(edited.flag).toBe(false);
+    });
+  });
+  it("lets one build of many prospects take a single slot, and no more", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const user = crypto.randomUUID();
+      const build = crypto.randomUUID();
+      await sql`INSERT INTO public.subscriptions (user_id, plan) VALUES (${user}::uuid, 'starter')`;
+
+      // Ten prospects, one statement, one build: Starter's one slot covers it.
+      await sql`INSERT INTO public.email_sequences (user_id, name, status, build_id)
+        SELECT ${user}::uuid, 'prospect-' || g::text, 'active', ${build}::uuid FROM generate_series(1, 10) g`;
+      const [made] = await sql`SELECT count(*)::int AS n FROM public.email_sequences
+        WHERE user_id = ${user}::uuid AND status = 'active'`;
+      expect(made.n).toBe(10);
+
+      // The slot is taken: a plain sequence, a second build, or a late row
+      // claiming the first build's id are all refused.
+      expectLimit(await insertActive(sql, user, "plain"), 1);
+      let late: DbError | null = null;
+      try {
+        await sql`INSERT INTO public.email_sequences (user_id, name, status, build_id)
+          VALUES (${user}::uuid, 'late joiner', 'active', ${build}::uuid)`;
+      } catch (err) {
+        const error = err as DbError;
+        late = { code: error.code, message: error.message };
+      }
+      expectLimit(late, 1);
+
+      // build_id cannot be changed after the fact.
+      await sql`UPDATE public.email_sequences SET build_id = gen_random_uuid()
+        WHERE user_id = ${user}::uuid AND name = 'prospect-1'`;
+      const [kept] = await sql`SELECT count(DISTINCT build_id)::int AS n FROM public.email_sequences
+        WHERE user_id = ${user}::uuid`;
+      expect(kept.n).toBe(1);
+
+      // Pausing one prospect and resuming it is free while the build holds the slot.
+      await sql`UPDATE public.email_sequences SET status = 'paused' WHERE name = 'prospect-2' AND user_id = ${user}::uuid`;
+      await sql`UPDATE public.email_sequences SET status = 'active' WHERE name = 'prospect-2' AND user_id = ${user}::uuid`;
+
+      // With the whole build paused the slot is free, and resuming it takes it again.
+      await sql`UPDATE public.email_sequences SET status = 'paused' WHERE user_id = ${user}::uuid`;
+      expect(await insertActive(sql, user, "plain")).toBeNull();
+      let resumed: DbError | null = null;
+      try {
+        await sql`UPDATE public.email_sequences SET status = 'active'
+          WHERE user_id = ${user}::uuid AND build_id = ${build}::uuid`;
+      } catch (err) {
+        const error = err as DbError;
+        resumed = { code: error.code, message: error.message };
+      }
+      expectLimit(resumed, 1);
     });
   });
 });
