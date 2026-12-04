@@ -331,7 +331,7 @@ A: Most users go from signing up to sending their first prospecting email in und
 A: You can continue accessing saved prospects and managing replies. To contact new prospects, you can purchase a one-time credit pack (starting at $37.50 for 200 prospects) or upgrade your plan.
 
 **Q: Do unused credits roll over?**
-A: On monthly plans: Starter credits reset each cycle; Growth and Pro credits roll over. On annual plans, your full annual credit pool is granted upfront.
+A: On monthly plans: Starter credits reset each cycle; Growth, Pro and Agency credits roll over. On annual plans, your full annual credit pool is granted upfront.
 
 **Q: Can I cancel anytime?**
 A: Yes. You can cancel at any time. Downgrades take effect at the end of the current billing cycle.

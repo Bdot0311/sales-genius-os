@@ -21,10 +21,10 @@ const PricingPage = () => {
   const pricingFAQs = [
     { question: "What are verified prospects?", answer: "Verified prospects are contacts with confirmed, up-to-date data including verified email addresses, job titles, and company information." },
     { question: "Are you charging for searches?", answer: "Not on a paid plan: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
-    { question: "Do you offer yearly billing?", answer: "Yes! Save ~20% with annual billing. Your full annual credit pool is granted upfront: Starter gets 12,000, Growth gets 30,000, and Pro gets 60,000 prospects." },
+    { question: "Do you offer yearly billing?", answer: "Yes! Save ~20% with annual billing. Your full annual credit pool is granted upfront: Starter gets 12,000, Growth gets 30,000, Pro gets 60,000, and Agency gets 180,000 prospects." },
     { question: "What happens when I reach my limit?", answer: "You can still access saved prospects and pipeline features. Purchase a one-time credit pack or upgrade your plan to continue contacting new prospects." },
     { question: "Can I purchase more verified prospects?", answer: "Yes. Purchase one-time credit packs anytime: 200 prospects ($37.50), 400 prospects ($67.50), or 600 prospects ($90). No recurring commitment." },
-    { question: "Do unused credits roll over?", answer: "On monthly plans, Starter credits reset each cycle while Growth and Pro credits roll over. Yearly plans grant your full annual pool upfront." },
+    { question: "Do unused credits roll over?", answer: "On monthly plans, Starter credits reset each cycle, while Growth, Pro and Agency credits roll over to the next month. Yearly plans grant the full annual pool upfront." },
     { question: "Is there a free plan?", answer: "Yes. The Explore plan includes 100 lead searches per month, up to 25 results per search, and 100 emails per month — enough to genuinely stress-test the platform before you upgrade." },
     { question: "Can I upgrade, downgrade, or cancel anytime?", answer: "Yes. Upgrades are instant. Downgrades apply at end of billing cycle." },
     { question: "Is there a free trial?", answer: "Yes. All four paid plans start with a 14-day free trial. You add a card at signup, explore the full plan, and you are not charged until day 15. Cancel before then and you pay nothing. The Explore plan is free forever and needs no trial." },
@@ -148,7 +148,7 @@ const PricingPage = () => {
                 </p>
 
                 <p className="text-xs uppercase tracking-[0.22em] text-white/75">
-                  Plans from $39 / month · Upgrade anytime
+                  Free plan, paid plans from $39 / month · Upgrade anytime
                 </p>
               </div>
             </div>
