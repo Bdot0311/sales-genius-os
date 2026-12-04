@@ -35,3 +35,25 @@ export function activeSequenceLimitFromError(error: {
   if (!match) return "Active sequence limit reached. Pause one or upgrade to add more.";
   return activeSequenceLimitCopy(Number(match[1]));
 }
+
+/**
+ * Active-sequence slots in use. One AI build writes a sequence per prospect
+ * and those rows share a build_id; the build is one campaign and takes one
+ * slot. A row without a build_id is a slot of its own. Matches the count
+ * the database's enforce_active_sequence_limit makes.
+ */
+export function activeSlotsUsed(rows: ReadonlyArray<{ id: string; build_id?: string | null }>): number {
+  return new Set(rows.map((row) => row.build_id || row.id)).size;
+}
+
+/**
+ * Whether turning this sequence on needs a free slot. It does not when it
+ * belongs to a build that another active sequence already holds a slot for.
+ */
+export function activationNeedsSlot(
+  sequence: { id: string; build_id?: string | null },
+  active: ReadonlyArray<{ id: string; build_id?: string | null }>,
+): boolean {
+  if (!sequence.build_id) return true;
+  return !active.some((row) => row.id !== sequence.id && row.build_id === sequence.build_id);
+}

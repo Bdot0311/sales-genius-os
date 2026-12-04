@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useSequences } from "@/hooks/use-sequences";
 import { useSequenceUsage } from "@/hooks/use-email-usage";
 import { useToast } from "@/hooks/use-toast";
-import { activeSequenceLimitCopy } from "@/lib/active-sequence-limit";
+import { activationNeedsSlot, activeSequenceLimitCopy, activeSlotsUsed } from "@/lib/active-sequence-limit";
 
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { cheapestPlanRaising } from "@/lib/plan-features";
@@ -164,7 +164,9 @@ export function SequencesList() {
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
 
-  const activeSequences = sequences.filter(s => s.status === 'active' && !(s as { is_agent_followup?: boolean }).is_agent_followup).length;
+  const activeRows = sequences.filter(s => s.status === 'active' && !(s as { is_agent_followup?: boolean }).is_agent_followup);
+  // One AI build is one campaign: its per-prospect sequences share a slot.
+  const activeSequences = activeSlotsUsed(activeRows);
   const maxSequences = features.activeSequences;
   const isUnlimited = maxSequences === -1 || isAdmin;
   const canCreateMore = isUnlimited || activeSequences < maxSequences;
@@ -206,7 +208,7 @@ export function SequencesList() {
   const handleToggleStatus = async (sequence: typeof sequences[0]) => {
     const newStatus = sequence.status === 'active' ? 'paused' : 'active';
     
-    if (newStatus === 'active' && !canCreateMore) {
+    if (newStatus === 'active' && !canCreateMore && activationNeedsSlot(sequence, activeRows)) {
       toast({
         title: "Active sequence limit reached",
         description: activeSequenceLimitCopy(maxSequences),
@@ -436,7 +438,7 @@ export function SequencesList() {
                           e.stopPropagation();
                           handleToggleStatus(sequence);
                         }}
-                        disabled={sequence.status === 'active' && !canCreateMore}
+                        disabled={sequence.status !== 'active' && !canCreateMore && activationNeedsSlot(sequence, activeRows)}
                       >
                         {sequence.status === 'active' ? (
                           <>

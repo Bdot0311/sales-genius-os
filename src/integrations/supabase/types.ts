@@ -3192,6 +3192,7 @@ export type Database = {
           ab_test_enabled: boolean | null
           ab_test_split: number | null
           brief_id: string | null
+          build_id: string | null
           created_at: string
           demo_seed: boolean
           description: string | null
@@ -3209,6 +3210,7 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
+          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null
@@ -3225,6 +3227,7 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
+          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null

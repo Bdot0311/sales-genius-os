@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
-import { UNDEFINED_COLUMN, activeSequenceLimitCopy, activeSequenceLimitFromError } from "@/lib/active-sequence-limit";
+import { UNDEFINED_COLUMN, activeSequenceLimitCopy, activeSequenceLimitFromError, activeSlotsUsed } from "@/lib/active-sequence-limit";
 import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches } from "@/lib/sequence-from-touches";
 
 interface Touch {
@@ -191,21 +191,35 @@ export const AiSequenceBuilder = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Not signed in");
 
-      // Each prospect becomes its own active sequence, so the plan's
-      // active-sequence allowance must cover all of them before any are written.
+      /*
+       * Each prospect gets its own sequence, but the build as a whole is one
+       * campaign and takes one active-sequence slot: the rows share a
+       * build_id and the database counts a build once. So the plan only has
+       * to have one slot free, however many prospects are selected.
+       */
+      const buildId = crypto.randomUUID();
       const maxActive = features.activeSequences;
       if (!isAdmin && maxActive !== -1) {
-        const countActive = (excludeAgentFollowUps: boolean) => {
-          const query = supabase
-            .from("email_sequences")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", user.id)
-            .eq("status", "active");
-          return excludeAgentFollowUps ? query.eq("is_agent_followup", false) : query;
+        const countActive = async (excludeAgentFollowUps: boolean) => {
+          const read = async (columns: "id, build_id" | "id") => {
+            let query = supabase
+              .from("email_sequences")
+              .select(columns)
+              .eq("user_id", user.id)
+              .eq("status", "active");
+            if (excludeAgentFollowUps) query = query.eq("is_agent_followup", false);
+            const { data, error } = await query;
+            return { rows: (data ?? []) as unknown as Array<{ id: string; build_id?: string | null }>, error };
+          };
+          let { rows, error } = await read("id, build_id");
+          // build_id arrives with the migration stream; until then every
+          // active row is its own slot, which is how the cap counted before.
+          if (error?.code === UNDEFINED_COLUMN) ({ rows, error } = await read("id"));
+          return { count: activeSlotsUsed(rows), error };
         };
         /*
          * The browser bundle and the database ship on different schedules:
-         * Netlify publishes this file the moment the branch merges, and
+         * the bundle publishes the moment the branch merges, and
          * is_agent_followup only exists once the migration stream is
          * published. For the window in between, filtering on the column
          * answers 42703 (undefined_column), and throwing there refused every
@@ -220,13 +234,10 @@ export const AiSequenceBuilder = () => {
           ({ count, error: countError } = await countActive(false));
         }
         if (countError) throw countError;
-        const remaining = Math.max(0, maxActive - (count ?? 0));
-        if (leadIds.length > remaining) {
+        if ((count ?? 0) >= maxActive) {
           toast({
             title: "Active sequence limit reached",
-            description: remaining === 0
-              ? activeSequenceLimitCopy(maxActive)
-              : `Your plan has room for ${remaining} more active sequence${remaining === 1 ? "" : "s"}. Select ${remaining} prospect${remaining === 1 ? "" : "s"} or fewer, or upgrade.`,
+            description: activeSequenceLimitCopy(maxActive),
             variant: "destructive",
           });
           return;
@@ -240,17 +251,27 @@ export const AiSequenceBuilder = () => {
         return (base ? `${base} — ${who}` : `${who} — ${writable.length} touches`).slice(0, 120);
       };
 
-      const { data: created, error: seqError } = await supabase
+      const rowsFor = (withBuild: boolean) => leadIds.map((leadId) => ({
+        user_id: user.id,
+        name: nameFor(leadId),
+        description: offer.trim().slice(0, 500) || null,
+        // Active, because the dispatcher only walks sequences that are, and
+        // enrolling into a draft would look like it had silently failed.
+        status: "active",
+        ...(withBuild ? { build_id: buildId } : {}),
+      }));
+      let { data: created, error: seqError } = await supabase
         .from("email_sequences")
-        .insert(leadIds.map((leadId) => ({
-          user_id: user.id,
-          name: nameFor(leadId),
-          description: offer.trim().slice(0, 500) || null,
-          // Active, because the dispatcher only walks sequences that are, and
-          // enrolling into a draft would look like it had silently failed.
-          status: "active",
-        })))
+        .insert(rowsFor(true))
         .select("id");
+      if (seqError?.code === UNDEFINED_COLUMN) {
+        // The bundle can be live before the migration that adds build_id.
+        // Without it the rows still save; they just count one slot each.
+        ({ data: created, error: seqError } = await supabase
+          .from("email_sequences")
+          .insert(rowsFor(false))
+          .select("id"));
+      }
       if (seqError || !created?.length) {
         const limit = activeSequenceLimitFromError(seqError);
         if (limit) {
