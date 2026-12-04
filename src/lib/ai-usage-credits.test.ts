@@ -266,6 +266,25 @@ describe("the two credit repair scripts recognise each other", () => {
       .not.toMatch(/r\.description = '(?!.*AI credit correction)/);
   });
 
+  it("only ever adds to a balance, so a top-up pack survives", () => {
+    // The single-account script used to SET the balance to allowance minus
+    // leads, which threw away any pack bought since, and logged the whole
+    // balance as the refund amount.
+    for (const sql of [ONE, ALL]) {
+      expect(sql).toContain("SET search_credits_remaining = COALESCE(s.search_credits_remaining, 0) +");
+      expect(sql).not.toMatch(/SET search_credits_remaining = GREATEST\(0, s\.search_credits_base/);
+    }
+    expect(ONE).toContain("SELECT user_id, 'refund', credits_to_add, balance_after,");
+  });
+
+  it("does not refund charges a renewal already undid", () => {
+    // A renewal or plan change sets the balance to the allowance, so AI
+    // charges from before it are not owed. Refunding them over-credited.
+    for (const sql of [ONE, ALL]) {
+      expect(sql).toContain("COALESCE(s.current_period_start, s.credits_reset_at - interval '1 month'");
+    }
+  });
+
   it("keeps both dry runs ahead of both writes", () => {
     // Step 2 stays commented out in the file, so neither script changes a
     // balance by being pasted in whole.
