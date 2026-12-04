@@ -11,6 +11,7 @@ import { AILeadCommand } from "@/components/dashboard/AILeadCommand";
 import { DomainICPBuilder } from "@/components/dashboard/DomainICPBuilder";
 import { TargetCompanies } from "@/components/dashboard/TargetCompanies";
 import { FindPerson } from "@/components/dashboard/FindPerson";
+import { YouTubeCreatorSearch } from "@/components/dashboard/YouTubeCreatorSearch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { buildExternalFilters, latestIcp, parseRequestedCount, ParsedIcpFilters, withSavedIcp } from "@/lib/lead-filters";
 import { useICPProfiles } from "@/hooks/use-icp-profiles";
@@ -43,6 +44,12 @@ const SEARCH_MODES = [
   { value: "person", label: "Person" },
 ] as const;
 
+/**
+ * Shown only to a workspace an admin has granted YouTube creator search.
+ * One word, like the others, so five labels still fit across a phone.
+ */
+const CREATORS_MODE = { value: "creators", label: "Creators" } as const;
+
 /** What the search does, stated on the page that does it. */
 const SEARCH_PRIMER = [
   {
@@ -73,6 +80,22 @@ const Leads = () => {
   // a sentence that does not say, and the size the pager keeps once it does.
   const [pageSize, setPageSize] = useState(25);
   const [inputTab, setInputTab] = useState("describe");
+  // Off until the youtube-creators function says this workspace is granted.
+  // Any failure, including the function not being published yet, keeps it off.
+  const [creatorsEnabled, setCreatorsEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void supabase.functions
+      .invoke("youtube-creators", { body: { action: "status" } })
+      .then(({ data, error }) => {
+        if (live && !error) setCreatorsEnabled((data as { enabled?: boolean } | null)?.enabled === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const searchModes = creatorsEnabled ? [...SEARCH_MODES, CREATORS_MODE] : SEARCH_MODES;
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -275,7 +298,7 @@ const Leads = () => {
             <Tabs value={inputTab} onValueChange={setInputTab} className="w-full">
               <div className="dashboard-panel overflow-hidden rounded-xl border border-border/50 bg-card">
                 <TabsList className="flex h-auto w-full justify-start gap-0 overflow-visible overflow-x-visible rounded-none border-b border-border/50 bg-muted/20 p-0 sm:h-auto">
-                  {SEARCH_MODES.map((mode) => (
+                  {searchModes.map((mode) => (
                     <TabsTrigger
                       key={mode.value}
                       value={mode.value}
@@ -473,6 +496,12 @@ const Leads = () => {
               <TabsContent value="person" className="mt-0">
                 <FindPerson />
               </TabsContent>
+
+              {creatorsEnabled && (
+                <TabsContent value="creators" className="mt-0">
+                  <YouTubeCreatorSearch />
+                </TabsContent>
+              )}
 
                 </div>
 

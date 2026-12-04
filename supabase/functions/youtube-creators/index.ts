@@ -1,0 +1,171 @@
+// youtube-creators — find YouTube creators for the Leads page.
+//
+// Off for every workspace until an admin grants it, the same way agent
+// missions and visitor intelligence are switched on: one row per workspace
+// owner in youtube_creator_grants. A teammate is covered by their team
+// owner's row.
+//
+// The search runs on the YouTube Data API v3 with the owner's own key, read
+// from the YOUTUBE_API_KEY secret. It spends that key's daily quota (about
+// 101 of the free 10,000 units a search), not search credits.
+//
+// Actions:
+//   status      → { enabled, configured } for the signed-in user's workspace
+//   search      → creators matching a query, with follower counts
+//   admin_list  → every grant (admins only)
+//   admin_set   → grant or revoke a workspace by its owner's email (admins only)
+//
+// The admin card and the Leads tab go through here rather than reading the
+// table, because src/integrations/supabase/types.ts is regenerated from the
+// live database and a .from("youtube_creator_grants") call would not typecheck
+// until the migration is published.
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+import { z } from "npm:zod@3.23.8";
+import {
+  MAX_CREATORS,
+  YOUTUBE_KEY_SECRET,
+  atLeast,
+  channelIdsFromSearch,
+  creatorsFromChannels,
+  youtubeErrorMessage,
+} from "../_shared/youtube-creators.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+const API = "https://www.googleapis.com/youtube/v3";
+
+const Body = z.object({
+  action: z.enum(["status", "search", "admin_list", "admin_set"]),
+  query: z.string().max(200).optional(),
+  max: z.number().int().min(1).max(MAX_CREATORS).optional(),
+  country: z.string().regex(/^[A-Za-z]{2}$/).optional(),
+  min_subscribers: z.number().int().min(0).max(1_000_000_000).optional(),
+  page_token: z.string().max(200).optional(),
+  email: z.string().email().max(320).optional(),
+  enabled: z.boolean().optional(),
+});
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false },
+  });
+  try {
+    const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
+    if (!token) return json({ error: "Missing authorization header" }, 401);
+    const { data: { user }, error: authError } = await admin.auth.getUser(token);
+    if (authError || !user) return json({ error: "Unauthorized" }, 401);
+
+    const parsed = Body.safeParse(await req.json().catch(() => ({})));
+    if (!parsed.success) return json({ error: "Invalid request", details: parsed.error.flatten().fieldErrors }, 400);
+    const b = parsed.data;
+
+    const isAdmin = async () => {
+      const { data } = await admin.rpc("has_role", { _user_id: user.id, _role: "admin" });
+      return data === true;
+    };
+
+    if (b.action === "admin_list" || b.action === "admin_set") {
+      if (!(await isAdmin())) return json({ error: "Admins only" }, 403);
+
+      if (b.action === "admin_set") {
+        const email = (b.email ?? "").trim().toLowerCase();
+        if (!email) return json({ error: "An email is required." }, 400);
+        const { data: profile, error } = await admin
+          .from("profiles").select("id, email").eq("email", email).maybeSingle();
+        if (error) return json({ error: error.message }, 500);
+        if (!profile) return json({ error: "No workspace with that email." }, 404);
+        const { error: writeError } = await admin.from("youtube_creator_grants").upsert({
+          user_id: profile.id,
+          enabled: b.enabled !== false,
+          enabled_by: user.id,
+          note: profile.email,
+        });
+        if (writeError) return json({ error: writeError.message }, 500);
+      }
+
+      const { data: grants, error } = await admin
+        .from("youtube_creator_grants")
+        .select("user_id, enabled, note, updated_at")
+        .order("updated_at", { ascending: false });
+      if (error) {
+        // PGRST205: the table is not in the database yet, so nothing is granted.
+        const missing = error.code === "PGRST205" || error.code === "42P01";
+        return json({ error: missing ? "YouTube creator search is not set up yet." : error.message, code: missing ? "not_installed" : undefined }, missing ? 503 : 500);
+      }
+      return json({ grants: grants ?? [], configured: Boolean(Deno.env.get(YOUTUBE_KEY_SECRET)) });
+    }
+
+    // The workspace this user belongs to: their team owner, else themselves.
+    const { data: membership } = await admin
+      .from("team_members")
+      .select("team_owner_id")
+      .eq("member_user_id", user.id)
+      .eq("status", "active")
+      .limit(1)
+      .maybeSingle();
+    const owner = (membership as { team_owner_id?: string } | null)?.team_owner_id ?? user.id;
+
+    const { data: grant, error: grantError } = await admin
+      .from("youtube_creator_grants")
+      .select("enabled")
+      .eq("user_id", owner)
+      .maybeSingle();
+    // A read error, including the table not existing yet, is "not granted".
+    const enabled = !grantError && (grant as { enabled?: boolean } | null)?.enabled === true;
+    const key = Deno.env.get(YOUTUBE_KEY_SECRET) ?? "";
+
+    if (b.action === "status") return json({ enabled, configured: Boolean(key) });
+
+    // search
+    if (!enabled) return json({ error: "YouTube creator search is not turned on for this workspace.", code: "not_granted" }, 403);
+    if (!key) return json({ error: "YouTube creator search is not set up yet.", code: "not_configured" }, 503);
+    const query = (b.query ?? "").trim();
+    if (query.length < 2) return json({ error: "Type what kind of creators to look for." }, 400);
+
+    const searchUrl = new URL(`${API}/search`);
+    searchUrl.searchParams.set("part", "snippet");
+    searchUrl.searchParams.set("type", "channel");
+    searchUrl.searchParams.set("q", query);
+    searchUrl.searchParams.set("maxResults", String(b.max ?? MAX_CREATORS));
+    if (b.country) searchUrl.searchParams.set("regionCode", b.country.toUpperCase());
+    if (b.page_token) searchUrl.searchParams.set("pageToken", b.page_token);
+    searchUrl.searchParams.set("key", key);
+
+    const searchRes = await fetch(searchUrl);
+    const searchBody = await searchRes.json().catch(() => ({}));
+    if (!searchRes.ok) {
+      console.error("youtube-creators search.list failed", searchRes.status);
+      return json({ error: youtubeErrorMessage(searchRes.status, searchBody) }, 502);
+    }
+    const ids = channelIdsFromSearch(searchBody);
+    const nextPageToken = typeof (searchBody as { nextPageToken?: unknown }).nextPageToken === "string"
+      ? (searchBody as { nextPageToken: string }).nextPageToken
+      : null;
+    if (ids.length === 0) return json({ creators: [], next_page_token: null });
+
+    const channelsUrl = new URL(`${API}/channels`);
+    channelsUrl.searchParams.set("part", "snippet,statistics");
+    channelsUrl.searchParams.set("id", ids.join(","));
+    channelsUrl.searchParams.set("maxResults", String(ids.length));
+    channelsUrl.searchParams.set("key", key);
+    const channelsRes = await fetch(channelsUrl);
+    const channelsBody = await channelsRes.json().catch(() => ({}));
+    if (!channelsRes.ok) {
+      console.error("youtube-creators channels.list failed", channelsRes.status);
+      return json({ error: youtubeErrorMessage(channelsRes.status, channelsBody) }, 502);
+    }
+
+    const creators = atLeast(creatorsFromChannels(channelsBody, ids), b.min_subscribers);
+    return json({ creators, next_page_token: nextPageToken });
+  } catch (err) {
+    console.error("youtube-creators error:", err);
+    return json({ error: err instanceof Error ? err.message : "Unexpected error" }, 500);
+  }
+});
