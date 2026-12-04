@@ -13,7 +13,7 @@ const Privacy = () => {
     <>
       <SEOHead
         title="Privacy Policy & Data Protection | OutReign"
-        description="Learn how OutReign collects, uses, and protects your personal data. We're committed to transparency and GDPR/CCPA compliance."
+        description="Learn how OutReign collects, uses, and protects your personal data. It lists the companies that process it for us and the rights you have over it."
         keywords="OutReign privacy policy, data protection, GDPR compliance, CCPA compliance, personal data"
       />
       <BreadcrumbSchema items={[
@@ -82,7 +82,7 @@ const Privacy = () => {
 
               <p className="text-sm" style={{ color: "hsl(0 0% 100% / 0.7)" }}>
                 <strong style={{ color: "hsl(0 0% 80%)" }}>Last Updated:</strong>{" "}
-                <time dateTime="2025-01">January 2025</time>
+                <time dateTime="2026-12">December 2026</time>
               </p>
               <p>
                 This Privacy Policy describes how OutReign ("we," "our," or "us") collects, uses, and shares your personal information when you use our AI-powered sales operating system.
@@ -99,7 +99,8 @@ const Privacy = () => {
                         {[
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Account Information:</strong> Name, email address, and password when you create an account</>,
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Usage Data:</strong> Information about how you interact with our platform, including features used and actions taken</>,
-                          <><strong style={{ color: "hsl(0 0% 85%)" }}>Lead and Contact Data:</strong> Information you input about your sales leads and contacts</>,
+                          <><strong style={{ color: "hsl(0 0% 85%)" }}>Lead and Contact Data:</strong> Information you add about your sales leads and contacts, and business contact details (such as name, job title, company and work email) that we find for you through our lead data providers</>,
+                          <><strong style={{ color: "hsl(0 0% 85%)" }}>Payment Information:</strong> Your plan and billing history. Card details are collected and stored by Stripe, our payment processor, and never reach our servers</>,
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Integration Data:</strong> Data from third-party services you connect (e.g., Google Calendar, Gmail)</>,
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Device and Technical Information:</strong> IP address, browser type, device type, and operating system</>,
                         ].map((item, i) => (
@@ -121,7 +122,7 @@ const Privacy = () => {
                       <ul className="space-y-2 ml-4">
                         {[
                           "Provide and improve our AI-powered sales platform",
-                          "Generate personalized AI insights and recommendations",
+                          "Find leads that match your ideal customer profile, and research, score and write to them with AI",
                           "Send you important updates about your account and our services",
                           "Analyze usage patterns to enhance user experience",
                           "Comply with legal obligations and enforce our terms",
@@ -140,7 +141,7 @@ const Privacy = () => {
                   title: "Data Security",
                   content: (
                     <p>
-                      We implement industry-standard security measures to protect your data, including encryption in transit and at rest, secure authentication, and regular security audits. However, no method of transmission over the internet is 100% secure.
+                      We implement industry-standard security measures to protect your data, including encryption in transit and at rest, secure authentication, and automated security checks on every change to our code. However, no method of transmission over the internet is 100% secure.
                     </p>
                   ),
                 },
@@ -150,17 +151,27 @@ const Privacy = () => {
                   content: (
                     <>
                       <p className="mb-4">
-                        We integrate with third-party services to enhance functionality. When you connect these services, their respective privacy policies apply:
+                        We use the following service providers to run OutReign. Each receives only the information it needs for its part of the service:
                       </p>
                       <ul className="space-y-2 ml-4 mb-4">
-                        {["Google Calendar and Gmail (Google Privacy Policy)", "Other integrations as you authorize them"].map((item) => (
+                        {[
+                          "Hosting and database: Supabase and Lovable",
+                          "AI models, which read the lead, company and email text a feature needs in order to research, score, classify replies and write drafts: Google Gemini (through Lovable's AI gateway) and Anthropic Claude (through Amazon Web Services and Microsoft Azure)",
+                          "Lead and contact data providers, which receive your search filters and the names, companies or emails we ask them to look up or verify",
+                          "Web research services, which fetch public web pages about the companies you research",
+                          "Payments: Stripe",
+                          "Email delivery services that send our account notices and, if you subscribe, our newsletter",
+                          "Product analytics: PostHog",
+                          "Bot protection: Cloudflare Turnstile",
+                          "Tools you connect yourself, such as Gmail, Google Calendar, Slack, HubSpot, Salesforce and Calendly. Their own privacy policies apply to the data they hold",
+                        ].map((item) => (
                           <li key={item} className="flex items-start gap-2 text-sm">
                             <span className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "hsl(261 75% 55% / 0.6)" }} />
                             {item}
                           </li>
                         ))}
                       </ul>
-                      <p>We do not transfer or disclose your information to third parties for purposes other than the ones provided.</p>
+                      <p>We do not sell your personal information, and we share it with these providers only to run OutReign for you.</p>
                     </>
                   ),
                 },
@@ -222,7 +233,7 @@ const Privacy = () => {
                       <ul className="space-y-2 ml-4 mb-4">
                         {[
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Send emails:</strong> We access your Gmail account to send outbound emails composed through OutReign on your behalf</>,
-                          <><strong style={{ color: "hsl(0 0% 85%)" }}>Read replies:</strong> We detect and read replies to your sent emails to track response status and update campaign analytics</>,
+                          <><strong style={{ color: "hsl(0 0% 85%)" }}>Read replies:</strong> We detect and read replies to emails you sent through OutReign, so they appear in your OutReign inbox and update your campaign status</>,
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Thread data:</strong> We access email thread metadata (subject lines, timestamps, participants) to associate replies with the correct outreach sequence</>,
                           <><strong style={{ color: "hsl(0 0% 85%)" }}>Label data:</strong> We may read or apply Gmail labels (e.g., marking sent items) for organizational purposes</>,
                         ].map((item, i) => (
@@ -242,6 +253,7 @@ const Privacy = () => {
                           "Track reply rates and engagement metrics for your outreach campaigns",
                           "Detect open events via embedded tracking pixels (1x1 transparent GIFs) in sent emails",
                           "Update campaign status (e.g., mark as 'replied' or 'bounced') based on thread activity",
+                          "Have an AI model read a reply so it can sort it (for example interested, not now or out of office) and suggest a response for you to review",
                           "Sync sent email status back to your OutReign dashboard in real time",
                         ].map((item, i) => (
                           <li key={i} className="flex items-start gap-2 text-sm">
@@ -252,7 +264,7 @@ const Privacy = () => {
                       </ul>
                       <h3 className="text-sm font-semibold mb-2 mt-4" style={{ color: "hsl(0 0% 85%)" }}>Data sharing and retention</h3>
                       <p className="mb-4">
-                        We do not share Gmail data with any third parties beyond what is necessary to deliver the service. Gmail data is not used for advertising, is not sold to data brokers, and is not used to train general-purpose AI models. We retain Gmail thread metadata only for as long as your account is active and you maintain the Gmail connection. Upon disconnecting Gmail or deleting your account, thread metadata is removed within 30 days. Raw email content is never permanently stored — only aggregated campaign statistics (reply count, open rate) are retained for reporting.
+                        We share Gmail data only with the service providers above that are needed to deliver these features, such as the AI model that sorts a reply. Gmail data is not used for advertising, is not sold to data brokers, and is not used to train general-purpose AI models. We store the text, sender and subject of replies to emails you sent through OutReign, so they show in your OutReign inbox, along with campaign statistics such as reply and open counts. We do not store other mail from your inbox. Disconnecting Gmail stops our access right away; replies already synced stay in your OutReign account until you ask us to delete it.
                       </p>
                       <h3 className="text-sm font-semibold mb-2 mt-4" style={{ color: "hsl(0 0% 85%)" }}>Google Limited Use compliance</h3>
                       <p className="mb-4">
@@ -263,7 +275,7 @@ const Privacy = () => {
                           "We do not use Gmail data to serve advertisements",
                           "We do not sell Gmail data to third parties",
                           "We do not use Gmail data to train or improve general-purpose AI/ML models outside your account",
-                          "No human reads your emails — all processing is automated and scoped to your account only",
+                          "No OutReign employee reads your emails unless you ask us to for support, or the law requires it. All other processing is automated and scoped to your account",
                           "We only access the minimum Gmail scopes required for the stated functionality",
                         ].map((item, i) => (
                           <li key={i} className="flex items-start gap-2 text-sm">
@@ -288,7 +300,7 @@ const Privacy = () => {
                       <ul className="space-y-2 ml-4">
                         {[
                           "Access, update, or delete your personal information",
-                          "Export your data in a portable format",
+                          "Export your saved leads as a CSV file, and ask us for a copy of the rest of your data",
                           "Opt-out of marketing communications",
                           "Request deletion of your account and associated data",
                         ].map((item) => (
@@ -306,7 +318,7 @@ const Privacy = () => {
                   title: "Data Retention",
                   content: (
                     <p>
-                      We retain your data for as long as your account is active or as needed to provide services. Upon account deletion, we will delete or anonymize your data within 30 days, except where required by law.
+                      We retain your data for as long as your account is active or as needed to provide services. To delete your account, email us at the address below. We will delete or anonymize your data within 30 days of your request, except where the law requires us to keep it.
                     </p>
                   ),
                 },
