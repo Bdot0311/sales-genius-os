@@ -152,3 +152,20 @@ describe("the health check knows every job the code schedules", () => {
     expect(stale, `watched but no longer scheduled anywhere: ${stale.join(", ")}`).toEqual([]);
   });
 });
+
+describe("the corrected watch list reaches databases that ran 0100 first", () => {
+  const listOf = (sql: string) => sql.match(/unnest\(ARRAY\[[^\]]*\]\)/)?.[0];
+  const FIRST = readFileSync("drizzle/migrations/0100_health_reports_missing_crons.sql", "utf8");
+  const REAPPLY = readFileSync("drizzle/migrations/0108_reapply_watched_cron_list.sql", "utf8");
+  const MIRROR = readFileSync("supabase/migrations/20261204210000_reapply_watched_cron_list.sql", "utf8");
+
+  it("re-applies exactly the list 0100 now holds", () => {
+    expect(listOf(REAPPLY)).toBeTruthy();
+    expect(listOf(REAPPLY)).toBe(listOf(FIRST));
+  });
+
+  it("is mirrored to the legacy stream", () => {
+    const body = (s: string) => s.slice(s.indexOf("DO $cron_list$"));
+    expect(body(MIRROR)).toBe(body(REAPPLY));
+  });
+});
