@@ -208,7 +208,7 @@ const ROUTES: RouteMeta[] = [
     path: "/privacy",
     title: "Privacy Policy & Data Protection | OutReign",
     description:
-      "Learn how OutReign collects, uses, and protects your personal data. We're committed to transparency and GDPR/CCPA compliance.",
+      "Learn how OutReign collects, uses, and protects your personal data. It lists the companies that process it for us and the rights you have over it.",
   },
   {
     path: "/terms",
