@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   MAX_CREATORS,
+  MAX_SEARCH_CALLS,
+  PAGE_TARGET,
+  UNITS_PER_SEARCH_CALL,
+  shouldFetchMore,
   YOUTUBE_KEY_SECRET,
   atLeast,
   channelIdsFromSearch,
@@ -186,5 +190,56 @@ describe("the admin card says which part is missing", () => {
   it("keeps the missing key a separate message", () => {
     expect(CARD).toContain("The YOUTUBE_API_KEY secret is not set");
     expect(CARD).not.toContain('"YouTube creator search is not set up yet."');
+  });
+});
+
+/**
+ * Brandon saw 7 channels for "B2B Sales" with a 10k floor and had to press
+ * "More channels" for each next handful: the function asked YouTube for 25 and
+ * the floor dropped the rest. A load now fills a page, and the next one loads
+ * on scroll.
+ */
+describe("a search fills a page and keeps loading on scroll", () => {
+  const FN = readFileSync("supabase/functions/youtube-creators/index.ts", "utf8");
+  const UI = readFileSync("src/components/dashboard/YouTubeCreatorSearch.tsx", "utf8");
+
+  it("asks YouTube for its largest page, which costs the same quota", () => {
+    expect(MAX_CREATORS).toBe(50);
+    expect(FN).toContain('searchUrl.searchParams.set("maxResults", String(MAX_CREATORS))');
+  });
+
+  it("reads further pages only while a page is short, YouTube has more, and the budget lasts", () => {
+    expect(shouldFetchMore(7, PAGE_TARGET, 1, "tok")).toBe(true);
+    expect(shouldFetchMore(PAGE_TARGET, PAGE_TARGET, 1, "tok")).toBe(false);
+    expect(shouldFetchMore(7, PAGE_TARGET, 1, null)).toBe(false);
+    expect(shouldFetchMore(7, PAGE_TARGET, MAX_SEARCH_CALLS, "tok")).toBe(false);
+    expect(FN).toContain("while (shouldFetchMore(creators.length, target, calls, nextPageToken))");
+  });
+
+  it("caps one load's quota at a few hundred units of the free 10,000", () => {
+    expect(MAX_SEARCH_CALLS * UNITS_PER_SEARCH_CALL).toBeLessThanOrEqual(303);
+    expect(FN).toContain("quota_units: calls * UNITS_PER_SEARCH_CALL");
+  });
+
+  it("never lists one channel twice across the pages of a load", () => {
+    expect(FN).toContain("if (!creators.some((k) => k.channel_id === c.channel_id)) creators.push(c);");
+  });
+
+  it("loads the next page when the end of the list scrolls into view, with the button kept as a fallback", () => {
+    expect(UI).toContain("new IntersectionObserver(");
+    expect(UI).toContain("void run(nextPage)");
+    expect(UI).toContain("More channels");
+  });
+
+  it("pages the search as it was run, not the form as it is now", () => {
+    expect(UI).toContain("if (pageToken && params.current)");
+    expect(UI).toContain("body: { action: \"search\", ...search,");
+  });
+
+  it("stops loading by itself after an error or a thin page", () => {
+    const errorBlock = UI.slice(UI.indexOf("if (message) {"), UI.indexOf("const found"));
+    expect(errorBlock).toContain("setNextPage(null)");
+    expect(UI).toContain("setAutoMore(found.length >= AUTO_LOAD_MIN_KEPT)");
+    expect(UI).toContain("if (!el || !nextPage || !autoMore) return;");
   });
 });
