@@ -26,6 +26,16 @@ export interface VendorRow {
   consecutive_empty_checks: number;
   since: string | null;
   balance?: VendorBalance;
+  /** Why a vendor with a balance call gave no number: a status code or the
+   * reply's field names, never a key. */
+  balance_note?: string | null;
+}
+
+/** What the card says for a vendor with no balance and not out of credit. */
+export function noBalanceText(row: VendorRow): string {
+  const note = row.balance_note?.trim();
+  if (note) return `Balance not read: ${note.replace(/\.$/, "")}.`;
+  return "No balance reading from this vendor. It shows here once it runs out.";
 }
 
 export type VendorState = "empty" | "low" | "ok" | "unknown";

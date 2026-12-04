@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   LOW_ABSOLUTE,
+  noBalanceText,
   percentLeft,
   vendorName,
   vendorState,
@@ -86,6 +87,21 @@ describe("the card on the admin dashboard", () => {
 
   it("never shows a zero it did not read", () => {
     expect(CARD).toContain("b && b.remaining !== null");
-    expect(CARD).toContain("No balance reading from this vendor");
+    expect(CARD).toContain("noBalanceText(r)");
+  });
+});
+
+describe("a vendor whose balance could not be read says why", () => {
+  it("shows the lead service's reason when it gives one", () => {
+    expect(noBalanceText(row("enrichso", { balance_note: "balance call answered 403" }))).toBe(
+      "Balance not read: balance call answered 403.",
+    );
+  });
+
+  it("keeps the old line when there is no reason", () => {
+    expect(noBalanceText(row("coldiq"))).toBe(
+      "No balance reading from this vendor. It shows here once it runs out.",
+    );
+    expect(noBalanceText(row("coldiq", { balance_note: "  " }))).toContain("No balance reading");
   });
 });

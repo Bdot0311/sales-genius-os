@@ -10,6 +10,7 @@ import { edgeErrorMessage } from "@/lib/edge-error";
 import {
   formatCredits,
   percentLeft,
+  noBalanceText,
   vendorName,
   vendorState,
   vendorsToShow,
@@ -113,7 +114,7 @@ export const VendorCreditsCard = () => {
                           (b.resets_on ? ` · renews ${formatDistanceToNow(new Date(b.resets_on), { addSuffix: true })}` : "")
                         : r.out_of_credits
                           ? `Out of credit${r.since ? ` since ${formatDistanceToNow(new Date(r.since), { addSuffix: true })}` : ""}. Searches skip it until it is topped up.`
-                          : "No balance reading from this vendor. It shows here once it runs out."}
+                          : noBalanceText(r)}
                   </p>
                   {b?.breakdown ? (
                     <p className="text-xs text-muted-foreground">
