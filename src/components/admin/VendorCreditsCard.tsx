@@ -32,7 +32,7 @@ const STATE_LABEL: Record<VendorState, string> = {
 
 const STATE_CLASS: Record<VendorState, string> = {
   empty: "bg-destructive/15 text-destructive border-destructive/30",
-  low: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+  low: "bg-amber-500/15 text-amber-400 border-amber-500/30",
   ok: "bg-muted text-muted-foreground border-border",
   unknown: "bg-muted text-muted-foreground border-border",
 };
