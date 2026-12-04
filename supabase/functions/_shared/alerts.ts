@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 
 import {
   ALERT_EMAIL_COOLDOWN_MS,
+  alertWindowStart,
   shouldSendAlertEmail,
   type AlertSeverity,
 } from "./alert-throttle.ts";
@@ -39,6 +40,7 @@ export async function logSystemAlert(input: AlertInput): Promise<void> {
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
   let insertedId: string | null = null;
+  let insertedAt: string | null = null;
   try {
     const { data, error } = await supabase.from("system_alerts").insert({
       category: input.category,
@@ -47,16 +49,21 @@ export async function logSystemAlert(input: AlertInput): Promise<void> {
       details: input.details ?? {},
       user_id: input.user_id ?? null,
       related_entity: input.related_entity ?? null,
-    }).select("id").maybeSingle();
+    }).select("id, created_at").maybeSingle();
     if (error) {
       console.error("[ALERTS] Failed to insert system_alert", error);
     }
     insertedId = data?.id ? String(data.id) : null;
+    insertedAt = data?.created_at ? String(data.created_at) : null;
   } catch (err) {
     console.error("[ALERTS] Exception inserting system_alert", err);
   }
 
-  // One mail per category per window. The row above is always written.
+  // One mail per category, per account, per window. The row above is always
+  // written. Scoped by account because send-system-alert keys billing mail
+  // per customer: a second customer's failed payment must not be swallowed
+  // because the first one's mailed. Windows are fixed buckets (see
+  // alertWindowStart) so a category that keeps firing still mails once each.
   let othersInWindow: number | null = null;
   if (severity === "error" || severity === "critical") {
     try {
@@ -65,9 +72,12 @@ export async function logSystemAlert(input: AlertInput): Promise<void> {
         .select("id", { count: "exact", head: true })
         .eq("category", input.category)
         .in("severity", ["error", "critical"])
-        .gte("created_at", new Date(Date.now() - ALERT_EMAIL_COOLDOWN_MS).toISOString());
-      // Excluding the row just written, which would otherwise suppress itself.
-      if (insertedId) q = q.neq("id", insertedId);
+        .gte("created_at", new Date(alertWindowStart(Date.now())).toISOString());
+      q = input.user_id ? q.eq("user_id", input.user_id) : q.is("user_id", null);
+      // Only rows written before this one, so of two simultaneous first
+      // alerts the earlier one mails instead of each silencing the other.
+      if (insertedAt) q = q.lt("created_at", insertedAt);
+      else if (insertedId) q = q.neq("id", insertedId);
       const { count, error } = await q;
       othersInWindow = error ? null : (count ?? 0);
     } catch {

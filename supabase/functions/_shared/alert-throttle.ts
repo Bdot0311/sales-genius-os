@@ -23,6 +23,19 @@ export type AlertSeverity = "info" | "warning" | "error" | "critical";
 export const ALERT_EMAIL_COOLDOWN_MS = 15 * 60 * 1000;
 
 /**
+ * Where the current mail window starts.
+ *
+ * Windows are fixed buckets, not "the last 15 minutes". Counting rows in a
+ * sliding window meant a category that kept firing more often than the
+ * cooldown (junk POSTs at the public webhook) never mailed again, including a
+ * real failure in the same category. With fixed buckets a steady stream still
+ * sends one mail per window.
+ */
+export function alertWindowStart(now: number, cooldownMs: number = ALERT_EMAIL_COOLDOWN_MS): number {
+  return Math.floor(now / cooldownMs) * cooldownMs;
+}
+
+/**
  * Whether this alert should send mail, given how many others of the same
  * category are already inside the window.
  *
