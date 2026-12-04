@@ -3192,7 +3192,6 @@ export type Database = {
           ab_test_enabled: boolean | null
           ab_test_split: number | null
           brief_id: string | null
-          build_id: string | null
           created_at: string
           demo_seed: boolean
           description: string | null
@@ -3210,7 +3209,6 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
-          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null
@@ -3227,7 +3225,6 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
-          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null
@@ -9219,6 +9216,36 @@ export type Database = {
           max_attempts: number
           row_id: string
         }[]
+      }
+      claim_visitor_resolve_jobs: {
+        Args: { p_limit: number }
+        Returns: {
+          attempts: number
+          available_at: string
+          claimed_at: string | null
+          created_at: string
+          finished_at: string | null
+          id: string
+          ip_hash: string
+          ip_raw: string | null
+          ip_raw_until: string | null
+          last_error: string | null
+          network_prefix: string | null
+          site_id: string
+          status: string
+          user_id: string
+          visitor_key: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "visitor_resolve_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_visitor_rule_run: {
+        Args: { p_match_id: string; p_rule_id: string; p_user_id: string }
+        Returns: boolean
       }
       claim_warmup_sends: {
         Args: {
