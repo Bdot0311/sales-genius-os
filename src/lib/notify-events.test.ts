@@ -40,8 +40,13 @@ describe("the events that reach a phone", () => {
     // "booked a meeting" for exactly that.
     expect(code(AGENT)).toContain("notifyMeetingRequested(");
     expect(code(AGENT)).not.toContain("notifyMeetingBooked(");
-    expect(code(EVENTS)).not.toContain("booked a meeting");
     expect(code(EVENTS)).toContain("asked to meet");
+    // "booked a meeting" belongs to a real Calendly booking only.
+    const requested = code(EVENTS).slice(
+      code(EVENTS).indexOf("export async function notifyMeetingRequested"),
+      code(EVENTS).indexOf("export async function notifyMeetingBooked"),
+    );
+    expect(requested).not.toContain("booked a meeting");
   });
 
   it("tells them when sending breaks, once per problem", () => {

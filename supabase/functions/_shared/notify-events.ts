@@ -134,6 +134,71 @@ export async function notifyMeetingRequested(
 }
 
 /**
+ * A prospect booked time on the customer's own Calendly.
+ *
+ * This is the real booking, from the customer's Calendly webhook, not the
+ * agent offering times. No tag: two bookings are two different people.
+ */
+export async function notifyMeetingBooked(
+  userId: string,
+  meeting: CalendlyMeeting,
+): Promise<number> {
+  const who = short(meeting.inviteeName) || short(meeting.inviteeEmail) || "Someone";
+  return notifyUserPush(userId, {
+    title: `${who} booked a meeting`,
+    body: whenText(meeting.startsAt, meeting.timeZone) ?? "Open the calendar for the details.",
+    url: "/dashboard/calendar",
+    urgent: true,
+  });
+}
+
+/** The same prospect cancelled through Calendly. */
+export async function notifyMeetingCanceled(
+  userId: string,
+  meeting: CalendlyMeeting,
+): Promise<number> {
+  const who = short(meeting.inviteeName) || short(meeting.inviteeEmail) || "Someone";
+  const when = whenText(meeting.startsAt, meeting.timeZone);
+  return notifyUserPush(userId, {
+    title: `${who} cancelled a meeting`,
+    body: when ? `It was set for ${when}.` : "Open the calendar for the details.",
+    url: "/dashboard/calendar",
+    urgent: true,
+  });
+}
+
+interface CalendlyMeeting {
+  inviteeName?: string | null;
+  inviteeEmail?: string | null;
+  startsAt?: string | null;
+  /** The host's Calendly time zone, when the connection recorded it. */
+  timeZone?: string | null;
+}
+
+/**
+ * A meeting time for a lock screen, in the host's own zone when Calendly told
+ * us it. Without one the server's zone would be a guess, so it says UTC.
+ */
+const whenText = (startsAt: string | null | undefined, timeZone?: string | null): string | null => {
+  if (!startsAt || !Number.isFinite(Date.parse(startsAt))) return null;
+  const opts = {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  } as const;
+  if (timeZone) {
+    try {
+      return new Date(startsAt).toLocaleString("en-US", { ...opts, timeZone, timeZoneName: "short" });
+    } catch {
+      // An unknown zone name falls through to UTC.
+    }
+  }
+  return `${new Date(startsAt).toLocaleString("en-US", { ...opts, timeZone: "UTC" })} UTC`;
+};
+
+/**
  * Something is wrong with sending.
  *
  * Tagged by kind, so a nightly scan that re-raises the same problem updates
