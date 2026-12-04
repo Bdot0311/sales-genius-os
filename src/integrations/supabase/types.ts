@@ -5460,6 +5460,25 @@ export type Database = {
           },
         ]
       }
+      reply_push_claims: {
+        Row: {
+          claimed_at: string
+          gmail_message_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string
+          gmail_message_id: string
+          user_id: string
+        }
+        Update: {
+          claimed_at?: string
+          gmail_message_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       reply_threads: {
         Row: {
           classification: string | null

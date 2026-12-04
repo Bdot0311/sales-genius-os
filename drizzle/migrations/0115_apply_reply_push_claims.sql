@@ -1,0 +1,1 @@
+SELECT 1 WHERE to_regclass('public.reply_push_claims') IS NOT NULL;
