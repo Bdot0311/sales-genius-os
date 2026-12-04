@@ -743,6 +743,13 @@
       "when": 1796342400000,
       "tag": "0105_block_public_mailbox_signups",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796349600000,
+      "tag": "0106_restore_training_consent_and_skill_upsert",
+      "breakpoints": true
     }
   ]
 }
