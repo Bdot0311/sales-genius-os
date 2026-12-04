@@ -100,6 +100,8 @@ interface ProviderRow {
     breakdown: Record<string, number> | null;
     unlimited?: boolean;
   };
+  /** Why a vendor with a balance call gave no number (never a key). */
+  balance_note?: string | null;
 }
 
 async function providerStatus(): Promise<{
