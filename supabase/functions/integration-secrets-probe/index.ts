@@ -91,6 +91,15 @@ interface ProviderRow {
   retry_in_seconds: number;
   consecutive_empty_checks: number;
   since: string | null;
+  /** How much is left, for the vendors that publish a balance call. */
+  balance?: {
+    remaining: number | null;
+    limit: number | null;
+    resets_on: string | null;
+    unit: string;
+    breakdown: Record<string, number> | null;
+    unlimited?: boolean;
+  };
 }
 
 async function providerStatus(): Promise<{
@@ -157,6 +166,15 @@ serve(async (req) => {
 
   const unauth = await requireInternalOrAdmin(req);
   if (unauth) return unauth;
+
+  // The admin dashboard's vendor credits card asks for the providers alone,
+  // on every load, so it skips the secrets list and the call to Google.
+  const body = await req.json().catch(() => ({}));
+  if (body && typeof body === "object" && (body as { only?: unknown }).only === "providers") {
+    return new Response(JSON.stringify({ providers: await providerStatus() }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
   const secrets = [];
   for (const { key, used } of SECRETS) {
