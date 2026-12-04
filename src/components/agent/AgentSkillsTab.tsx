@@ -163,6 +163,9 @@ export function AgentSkillsTab() {
             <Plus className="h-4 w-4 mr-1" /> New skill
           </Button>
         </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Only you can see, edit or use the skills you write. Teammates in your workspace have their own.
+        </p>
 
         {loadError ? (
           <div className="space-y-3 rounded-lg border p-4">
