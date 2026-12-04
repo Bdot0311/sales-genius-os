@@ -5,7 +5,7 @@ const EVENTS = readFileSync("supabase/functions/_shared/notify-events.ts", "utf8
 const PUSH = readFileSync("supabase/functions/_shared/notify-push.ts", "utf8");
 const TEST_SEND = readFileSync("supabase/functions/send-push-notification/index.ts", "utf8");
 const INBOX = readFileSync("supabase/functions/inbox-sync/index.ts", "utf8");
-const DRIZZLE = readFileSync("drizzle/migrations/0111_reply_push_claims.sql", "utf8");
+const DRIZZLE = readFileSync("drizzle/migrations/0114_reply_push_claims.sql", "utf8");
 const SUPA = readFileSync("supabase/migrations/20261205000000_reply_push_claims.sql", "utf8");
 
 /** Source with comments removed, so an assertion cannot match its own explanation. */

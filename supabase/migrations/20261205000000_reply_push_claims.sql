@@ -1,6 +1,6 @@
 -- One row per reply that has been announced on someone's phone.
 --
--- Mirrors drizzle/migrations/0111_reply_push_claims.sql.
+-- Mirrors drizzle/migrations/0114_reply_push_claims.sql.
 --
 -- Several sweeps read the same mailbox: the five-minute clock, an agent run,
 -- the Inbox page's own sync. Each decides a reply is new by what was stored
