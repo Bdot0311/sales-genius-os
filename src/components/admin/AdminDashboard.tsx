@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { LastCronRun } from "@/components/admin/LastCronRun";
 import { AiGatewayUsageCard } from "@/components/admin/AiGatewayUsageCard";
+import { VendorCreditsCard } from "@/components/admin/VendorCreditsCard";
 
 interface DashboardStats {
   total_users: number;
@@ -197,6 +198,8 @@ export const AdminDashboard = () => {
           Revenue read from Stripe at {new Date(stripeData.last_updated).toLocaleTimeString()}.
         </p>
       )}
+
+      <VendorCreditsCard />
 
       <AiGatewayUsageCard />
     </div>

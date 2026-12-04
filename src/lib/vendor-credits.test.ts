@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  LOW_ABSOLUTE,
+  percentLeft,
+  vendorName,
+  vendorState,
+  vendorsToShow,
+  type VendorRow,
+} from "./vendor-credits";
+
+/**
+ * Brandon asked for one card in the admin panel listing every data vendor and
+ * its credits, so he knows when to top up. The earlier work only said which
+ * vendor was already out, inside the secrets check on System Health, and
+ * dropped the Fiber balance the lead service already sent.
+ */
+const row = (provider: string, extra: Partial<VendorRow> = {}): VendorRow => ({
+  provider,
+  configured: true,
+  out_of_credits: false,
+  retry_in_seconds: 0,
+  consecutive_empty_checks: 0,
+  since: null,
+  ...extra,
+});
+
+describe("vendor credit states", () => {
+  it("is empty when latched or at zero", () => {
+    expect(vendorState(row("coldiq", { out_of_credits: true }))).toBe("empty");
+    expect(vendorState(row("wiza", { balance: { remaining: 0, limit: null, resets_on: null, breakdown: null } }))).toBe("empty");
+  });
+
+  it("is low under 15% of the allowance, or at a small count with no allowance", () => {
+    expect(vendorState(row("fiber", { balance: { remaining: 20, limit: 5000, resets_on: null, breakdown: null } }))).toBe("low");
+    expect(vendorState(row("fiber", { balance: { remaining: 4000, limit: 5000, resets_on: null, breakdown: null } }))).toBe("ok");
+    expect(vendorState(row("enrichso", { balance: { remaining: LOW_ABSOLUTE, limit: null, resets_on: null, breakdown: null } }))).toBe("low");
+    expect(vendorState(row("enrichso", { balance: { remaining: 840, limit: null, resets_on: null, breakdown: null } }))).toBe("ok");
+  });
+
+  it("does not call an unlimited plan or a vendor without a balance call low", () => {
+    expect(vendorState(row("moltsets", { balance: { remaining: null, limit: null, resets_on: null, breakdown: null, unlimited: true } }))).toBe("ok");
+    expect(vendorState(row("getleads"))).toBe("unknown");
+  });
+
+  it("lists empty, then low, then the rest, and leaves out vendors with no key", () => {
+    const shown = vendorsToShow([
+      row("wiza", { balance: { remaining: 900, limit: null, resets_on: null, breakdown: null } }),
+      row("treg", { configured: false }),
+      row("fiber", { balance: { remaining: 20, limit: 5000, resets_on: null, breakdown: null } }),
+      row("coldiq", { out_of_credits: true }),
+    ]).map((r) => r.provider);
+    expect(shown).toEqual(["coldiq", "fiber", "wiza"]);
+  });
+
+  it("gives a bar only when there is an allowance", () => {
+    expect(percentLeft({ remaining: 20, limit: 5000, resets_on: null, breakdown: null })).toBe(0);
+    expect(percentLeft({ remaining: 2500, limit: 5000, resets_on: null, breakdown: null })).toBe(50);
+    expect(percentLeft({ remaining: 2500, limit: null, resets_on: null, breakdown: null })).toBeNull();
+  });
+
+  it("uses the vendors' own names", () => {
+    expect(vendorName("enrichso")).toBe("Enrich.so");
+    expect(vendorName("somethingnew")).toBe("somethingnew");
+  });
+});
+
+describe("the card on the admin dashboard", () => {
+  const CARD = readFileSync("src/components/admin/VendorCreditsCard.tsx", "utf8");
+  const DASH = readFileSync("src/components/admin/AdminDashboard.tsx", "utf8");
+  const PROBE = readFileSync("supabase/functions/integration-secrets-probe/index.ts", "utf8");
+
+  it("is on the dashboard and loads by itself", () => {
+    expect(DASH).toContain("<VendorCreditsCard />");
+    expect(CARD).toMatch(/useEffect\(\(\) => \{\s*void load\(\);\s*\}, \[\]\)/);
+  });
+
+  it("asks the probe for the providers alone, which skips the secrets list and Google", () => {
+    expect(CARD).toContain('body: { only: "providers" }');
+    const fast = PROBE.slice(PROBE.indexOf('.only === "providers"'), PROBE.indexOf("const secrets = []"));
+    expect(fast).toContain("providerStatus()");
+    expect(fast).not.toContain("verifyGoogleCredential");
+    // Still behind the admin check, which runs first.
+    expect(PROBE.indexOf("requireInternalOrAdmin(req)")).toBeLessThan(PROBE.indexOf('.only === "providers"'));
+  });
+
+  it("never shows a zero it did not read", () => {
+    expect(CARD).toContain("b && b.remaining !== null");
+    expect(CARD).toContain("No balance reading from this vendor");
+  });
+});
