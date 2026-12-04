@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { notifyRepliesReceived } from "../_shared/notify-events.ts";
+import { claimReplyNotifications, notifyRepliesReceived } from "../_shared/notify-events.ts";
 import { ownMessageAfterReply } from "../_shared/reply-stop.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 
@@ -601,7 +601,13 @@ serve(async (req) => {
        * learns to turn notifications off — which would cost every other event
        * here too. One notification for the whole batch, for the same reason.
        */
-      const human = replies.filter((r) => !r.isAutoReply);
+      // Only replies that are recent and that no overlapping sweep has
+      // already announced. See claimReplyNotifications.
+      const human = await claimReplyNotifications(
+        adminClient,
+        user.id,
+        replies.filter((r) => !r.isAutoReply),
+      );
       if (human.length) {
         await notifyRepliesReceived(
           user.id,

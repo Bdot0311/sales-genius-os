@@ -17,7 +17,21 @@ export interface PushPayload {
   body?: string;
   url?: string;
   tag?: string;
+  /**
+   * Something they should act on now (a reply, a mailbox that stopped being
+   * read). Sent with high urgency so a phone in battery saver shows it at
+   * once instead of holding it until the next time it wakes up.
+   */
+  urgent?: boolean;
 }
+
+/**
+ * How long the push service keeps trying a device that is offline. web-push's
+ * default is four weeks, which is how a notification about a reply from
+ * yesterday turns up out of nowhere when a laptop is opened. Twelve hours
+ * covers a night away; anything older is in the inbox, not on the lock screen.
+ */
+export const PUSH_TTL_SECONDS = 12 * 60 * 60;
 
 export async function notifyUserPush(userId: string, payload: PushPayload): Promise<number> {
   try {
@@ -56,6 +70,7 @@ export async function notifyUserPush(userId: string, payload: PushPayload): Prom
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh_key, auth: s.auth_key } },
             body,
+            { TTL: PUSH_TTL_SECONDS, urgency: payload.urgent ? "high" : "normal" },
           );
           sent++;
         } catch (err) {
