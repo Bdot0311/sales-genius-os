@@ -3192,6 +3192,7 @@ export type Database = {
           ab_test_enabled: boolean | null
           ab_test_split: number | null
           brief_id: string | null
+          build_id: string | null
           created_at: string
           demo_seed: boolean
           description: string | null
@@ -3209,6 +3210,7 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
+          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null
@@ -3225,6 +3227,7 @@ export type Database = {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
           brief_id?: string | null
+          build_id?: string | null
           created_at?: string
           demo_seed?: boolean
           description?: string | null
@@ -8333,6 +8336,34 @@ export type Database = {
           },
         ]
       }
+      youtube_creator_grants: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          enabled_by: string | null
+          note: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          enabled_by?: string | null
+          note?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          enabled_by?: string | null
+          note?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       reply_labels_resolved: {
@@ -9582,6 +9613,10 @@ export type Database = {
         Returns: string
       }
       outcome_consent_state: { Args: { p_user_id: string }; Returns: Json }
+      outcome_consent_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       outcome_seniority_band: { Args: { p_raw: string }; Returns: string }
       outcome_silence_days: {
         Args: Record<PropertyKey, never>
@@ -9840,6 +9875,10 @@ export type Database = {
       }
       webhook_has_secret: { Args: { _webhook_id: string }; Returns: boolean }
       webhook_secret_masked: { Args: { _webhook_id: string }; Returns: string }
+      youtube_creator_workspace_owner: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
     }
     Enums: {
       app_role: "admin" | "user"

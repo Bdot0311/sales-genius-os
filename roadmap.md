@@ -1,3 +1,9 @@
+# GitHub update deployment — December 4, 2026
+
+- [x] Applied the exact two requested SQL files through managed migrations 0111/0112, which also ran pending registered updates 0103–0110. Verified creator-only skill policy, YouTube table/RLS/admin and owner policies, consent helper and sequence build column live. Earlier unrelated migration-history anomalies left unchanged.
+- [x] Redeployed all 15 direct/transitive functions affected since 8baba5f7; all return successful preflights. Signed-in YouTube admin read returns configured=true/grants=[]; no access granted or search run. Forty-one focused tests pass; twelve isolated-database checks skip without their test database. Deno across 375 files passed in preceding verification; preview build OK.
+- [x] Saved the standing requirement to apply associated pending migrations and redeploy affected functions whenever a merged GitHub update is observed during project work; no unattended GitHub watcher or CI deployment added.
+
 # Scheduled-task incident — December 4, 2026
 
 - [x] Repair scheduled-import gateway authentication: deployed with handler-level verification; real internal callback returns 200/processed=0, invalid credential returns handler 401, no due imports. Nine focused regressions and Deno checks across 375 files pass; preview build OK.

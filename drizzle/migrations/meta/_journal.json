@@ -778,6 +778,20 @@
       "when": 1796364000000,
       "tag": "0110_youtube_creator_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796419578606,
+      "tag": "0111_apply_custom_skills_creator_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796419599468,
+      "tag": "0112_apply_youtube_creator_grants",
+      "breakpoints": true
     }
   ]
 }
