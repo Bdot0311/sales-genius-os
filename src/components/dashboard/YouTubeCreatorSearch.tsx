@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,21 @@ import {
  * owner's YouTube Data API key through the youtube-creators function and
  * spends no search credits. Saving is a button per channel, as in FindPerson:
  * a search alone writes nothing.
+ *
+ * Results load a page at a time and the next page loads by itself when the
+ * end of the list scrolls into view, so there is no button to keep pressing.
+ * Paging reuses the search as it was run, so editing the form afterwards does
+ * not mix two searches into one list.
  */
+/** A load that keeps fewer channels than this stops the next one loading by itself. */
+const AUTO_LOAD_MIN_KEPT = 5;
+
+interface SearchParams {
+  query: string;
+  country?: string;
+  min_subscribers?: number;
+}
+
 export const YouTubeCreatorSearch = () => {
   const { toast } = useToast();
   const [query, setQuery] = useState("");
@@ -29,36 +43,52 @@ export const YouTubeCreatorSearch = () => {
   const [floor, setFloor] = useState("");
   const [creators, setCreators] = useState<Creator[]>([]);
   const [nextPage, setNextPage] = useState<string | null>(null);
+  // Whether the next page may load by itself. Off after a load that kept few
+  // channels (a high follower floor), so a list that never grows past the
+  // screen does not keep spending quota page after page with nobody scrolling.
+  const [autoMore, setAutoMore] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<Set<string>>(new Set());
 
+  const params = useRef<SearchParams | null>(null);
+  const inFlight = useRef(false);
+  const sentinel = useRef<HTMLDivElement | null>(null);
+
   const run = async (pageToken?: string) => {
-    const q = query.trim();
-    if (q.length < 2) return;
-    const minSubscribers = parseFollowerFloor(floor);
-    if (floor.trim() && minSubscribers === null) {
-      setError("Minimum followers is a number, like 10000 or 10k.");
-      return;
-    }
-    const region = country.trim();
-    if (region && !/^[A-Za-z]{2}$/.test(region)) {
-      setError("Country is a two-letter code, like US or GB.");
-      return;
-    }
-    setSearching(true);
-    setError(null);
-    const { data, error: invokeError } = await supabase.functions.invoke("youtube-creators", {
-      body: {
-        action: "search",
+    if (inFlight.current) return;
+    let search: SearchParams;
+    if (pageToken && params.current) {
+      search = params.current;
+    } else {
+      const q = query.trim();
+      if (q.length < 2) return;
+      const minSubscribers = parseFollowerFloor(floor);
+      if (floor.trim() && minSubscribers === null) {
+        setError("Minimum followers is a number, like 10000 or 10k.");
+        return;
+      }
+      const region = country.trim();
+      if (region && !/^[A-Za-z]{2}$/.test(region)) {
+        setError("Country is a two-letter code, like US or GB.");
+        return;
+      }
+      search = {
         query: q,
         ...(region ? { country: region.toUpperCase() } : {}),
         ...(minSubscribers ? { min_subscribers: minSubscribers } : {}),
-        ...(pageToken ? { page_token: pageToken } : {}),
-      },
+      };
+      params.current = search;
+    }
+    inFlight.current = true;
+    setSearching(true);
+    setError(null);
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-creators", {
+      body: { action: "search", ...search, ...(pageToken ? { page_token: pageToken } : {}) },
     });
+    inFlight.current = false;
     setSearching(false);
     setSearched(true);
     // The function's own sentence when it sent one; invoke's error is only
@@ -69,12 +99,32 @@ export const YouTubeCreatorSearch = () => {
     }
     if (message) {
       setError(message);
+      // Stop loading more by itself after a failure, so a quota error is not
+      // retried on every scroll. A new search starts over.
+      setNextPage(null);
       return;
     }
     const found = ((data as { creators?: Creator[] })?.creators ?? []);
+    setAutoMore(found.length >= AUTO_LOAD_MIN_KEPT);
     setCreators((prev) => (pageToken ? [...prev, ...found.filter((c) => !prev.some((p) => p.channel_id === c.channel_id))] : found));
     setNextPage((data as { next_page_token?: string | null })?.next_page_token ?? null);
   };
+
+  // Load the next page when the end of the list comes into view.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !nextPage || !autoMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void run(nextPage);
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+    // run reads refs and the token it is given, so nextPage is all it needs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextPage, autoMore]);
 
   const save = async (c: Creator) => {
     setSaving(c.channel_id);
@@ -196,10 +246,18 @@ export const YouTubeCreatorSearch = () => {
         </ul>
       )}
 
-      {nextPage && creators.length > 0 ? (
-        <Button variant="ghost" size="sm" disabled={searching} onClick={() => void run(nextPage)}>
-          More channels
-        </Button>
+      {creators.length > 0 ? (
+        <div ref={sentinel} className="flex items-center gap-2 text-xs text-muted-foreground">
+          {searching ? (
+            <><Loader2 className="h-3 w-3 animate-spin" /> Loading more channels…</>
+          ) : nextPage ? (
+            <Button variant="ghost" size="sm" onClick={() => void run(nextPage)}>
+              More channels
+            </Button>
+          ) : (
+            <span>{creators.length} channels. That's all YouTube has for this search.</span>
+          )}
+        </div>
       ) : null}
     </div>
   );

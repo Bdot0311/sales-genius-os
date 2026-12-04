@@ -6,8 +6,9 @@
 // owner's row.
 //
 // The search runs on the YouTube Data API v3 with the owner's own key, read
-// from the YOUTUBE_API_KEY secret. It spends that key's daily quota (about
-// 101 of the free 10,000 units a search), not search credits.
+// from the YOUTUBE_API_KEY secret. It spends that key's daily quota, not
+// search credits: 101 of the free 10,000 units per page of up to 50 channels,
+// and up to three pages (303 units) when a follower floor filters most out.
 //
 // Actions:
 //   status      → { enabled, configured } for the signed-in user's workspace
@@ -24,8 +25,12 @@ import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { z } from "npm:zod@3.23.8";
 import {
   MAX_CREATORS,
+  PAGE_TARGET,
+  UNITS_PER_SEARCH_CALL,
   YOUTUBE_KEY_SECRET,
   atLeast,
+  shouldFetchMore,
+  type Creator,
   channelIdsFromSearch,
   creatorsFromChannels,
   youtubeErrorMessage,
@@ -129,41 +134,60 @@ serve(async (req) => {
     const query = (b.query ?? "").trim();
     if (query.length < 2) return json({ error: "Type what kind of creators to look for." }, 400);
 
-    const searchUrl = new URL(`${API}/search`);
-    searchUrl.searchParams.set("part", "snippet");
-    searchUrl.searchParams.set("type", "channel");
-    searchUrl.searchParams.set("q", query);
-    searchUrl.searchParams.set("maxResults", String(b.max ?? MAX_CREATORS));
-    if (b.country) searchUrl.searchParams.set("regionCode", b.country.toUpperCase());
-    if (b.page_token) searchUrl.searchParams.set("pageToken", b.page_token);
-    searchUrl.searchParams.set("key", key);
+    // One load fills a page. Without a follower floor one call does it; with
+    // one, most channels fall under it, so further pages are read until
+    // PAGE_TARGET are kept or MAX_SEARCH_CALLS are spent.
+    const target = Math.min(b.max ?? PAGE_TARGET, MAX_CREATORS);
+    const creators: Creator[] = [];
+    let pageToken: string | null = b.page_token ?? null;
+    let nextPageToken: string | null = null;
+    let calls = 0;
+    do {
+      const thisPage = pageToken;
+      const searchUrl = new URL(`${API}/search`);
+      searchUrl.searchParams.set("part", "snippet");
+      searchUrl.searchParams.set("type", "channel");
+      searchUrl.searchParams.set("q", query);
+      searchUrl.searchParams.set("maxResults", String(MAX_CREATORS));
+      if (b.country) searchUrl.searchParams.set("regionCode", b.country.toUpperCase());
+      if (pageToken) searchUrl.searchParams.set("pageToken", pageToken);
+      searchUrl.searchParams.set("key", key);
 
-    const searchRes = await fetch(searchUrl);
-    const searchBody = await searchRes.json().catch(() => ({}));
-    if (!searchRes.ok) {
-      console.error("youtube-creators search.list failed", searchRes.status);
-      return json({ error: youtubeErrorMessage(searchRes.status, searchBody) }, 502);
-    }
-    const ids = channelIdsFromSearch(searchBody);
-    const nextPageToken = typeof (searchBody as { nextPageToken?: unknown }).nextPageToken === "string"
-      ? (searchBody as { nextPageToken: string }).nextPageToken
-      : null;
-    if (ids.length === 0) return json({ creators: [], next_page_token: null });
+      const searchRes = await fetch(searchUrl);
+      const searchBody = await searchRes.json().catch(() => ({}));
+      calls++;
+      if (!searchRes.ok) {
+        console.error("youtube-creators search.list failed", searchRes.status);
+        // A later page failing keeps what the earlier ones found.
+        if (creators.length > 0) break;
+        return json({ error: youtubeErrorMessage(searchRes.status, searchBody) }, 502);
+      }
+      const ids = channelIdsFromSearch(searchBody);
+      nextPageToken = typeof (searchBody as { nextPageToken?: unknown }).nextPageToken === "string"
+        ? (searchBody as { nextPageToken: string }).nextPageToken
+        : null;
+      pageToken = nextPageToken;
+      if (ids.length === 0) continue;
 
-    const channelsUrl = new URL(`${API}/channels`);
-    channelsUrl.searchParams.set("part", "snippet,statistics");
-    channelsUrl.searchParams.set("id", ids.join(","));
-    channelsUrl.searchParams.set("maxResults", String(ids.length));
-    channelsUrl.searchParams.set("key", key);
-    const channelsRes = await fetch(channelsUrl);
-    const channelsBody = await channelsRes.json().catch(() => ({}));
-    if (!channelsRes.ok) {
-      console.error("youtube-creators channels.list failed", channelsRes.status);
-      return json({ error: youtubeErrorMessage(channelsRes.status, channelsBody) }, 502);
-    }
+      const channelsUrl = new URL(`${API}/channels`);
+      channelsUrl.searchParams.set("part", "snippet,statistics");
+      channelsUrl.searchParams.set("id", ids.join(","));
+      channelsUrl.searchParams.set("maxResults", String(ids.length));
+      channelsUrl.searchParams.set("key", key);
+      const channelsRes = await fetch(channelsUrl);
+      const channelsBody = await channelsRes.json().catch(() => ({}));
+      if (!channelsRes.ok) {
+        console.error("youtube-creators channels.list failed", channelsRes.status);
+        // Keep what earlier pages found, and point "more" back at this page.
+        if (creators.length > 0) { nextPageToken = thisPage; break; }
+        return json({ error: youtubeErrorMessage(channelsRes.status, channelsBody) }, 502);
+      }
+      for (const c of atLeast(creatorsFromChannels(channelsBody, ids), b.min_subscribers)) {
+        if (!creators.some((k) => k.channel_id === c.channel_id)) creators.push(c);
+      }
+    } while (shouldFetchMore(creators.length, target, calls, nextPageToken));
 
-    const creators = atLeast(creatorsFromChannels(channelsBody, ids), b.min_subscribers);
-    return json({ creators, next_page_token: nextPageToken });
+    return json({ creators, next_page_token: nextPageToken, quota_units: calls * UNITS_PER_SEARCH_CALL });
   } catch (err) {
     console.error("youtube-creators error:", err);
     return json({ error: err instanceof Error ? err.message : "Unexpected error" }, 500);

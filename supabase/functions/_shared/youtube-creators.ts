@@ -4,8 +4,34 @@
 // The function calls the YouTube Data API v3 with the owner's own key and
 // passes the two responses here to be turned into rows the Leads page shows.
 
-/** Most channels one search returns. search.list allows 50; 25 keeps a page readable. */
-export const MAX_CREATORS = 25;
+/**
+ * Channels asked of YouTube per search.list call. 50 is the API's most, and
+ * it costs the same 100 quota units as asking for 5, so asking for fewer
+ * only means more calls for the same list.
+ */
+export const MAX_CREATORS = 50;
+
+/**
+ * How many channels one load tries to show. A follower floor drops most of a
+ * page (a 10k floor kept 7 of 25 for "B2B Sales"), so the function keeps
+ * reading further pages until it has this many or reaches MAX_SEARCH_CALLS.
+ */
+export const PAGE_TARGET = 25;
+
+/** The most search.list calls one load makes while filling a page. */
+export const MAX_SEARCH_CALLS = 3;
+
+/** Quota one search.list call (100) plus its channels.list call (1) costs. */
+export const UNITS_PER_SEARCH_CALL = 101;
+
+/**
+ * Whether one load should read another page of YouTube results: only while
+ * fewer than `target` channels are kept, YouTube has another page, and the
+ * call budget is not spent.
+ */
+export function shouldFetchMore(kept: number, target: number, calls: number, nextPageToken: string | null): boolean {
+  return kept < target && nextPageToken !== null && calls < MAX_SEARCH_CALLS;
+}
 
 /** The name of the secret the edge function reads the key from. */
 export const YOUTUBE_KEY_SECRET = "YOUTUBE_API_KEY";
@@ -120,8 +146,10 @@ export function atLeast(creators: Creator[], minSubscribers: number | null | und
  * What to tell the user when YouTube refuses.
  *
  * The API's own reason is the reliable part of its error body. Quota is the
- * one an owner will meet: the free allowance is 10,000 units a day and a
- * search costs about 101 of them, so roughly 100 searches.
+ * one an owner will meet: the free allowance is 10,000 units a day and each
+ * page of up to 50 channels costs 101 of them. A load without a follower
+ * floor reads one page; with one it reads up to three (303 units), so a day
+ * is roughly 30 to 100 loads.
  */
 export function youtubeErrorMessage(status: number, body: unknown): string {
   const errors = obj(obj(body).error).errors;
