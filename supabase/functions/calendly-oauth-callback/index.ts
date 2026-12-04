@@ -67,6 +67,7 @@ serve(async (req) => {
     let calendlyEmail = null;
     let calendlyUserUri: string | null = null;
     let calendlyOrgUri: string | null = null;
+    let calendlyTimezone: string | null = null;
     try {
       const userRes = await fetch("https://api.calendly.com/users/me", {
         headers: { Authorization: `Bearer ${tokens.access_token}` },
@@ -76,11 +77,14 @@ serve(async (req) => {
         calendlyEmail = userInfo.resource?.email;
         calendlyUserUri = userInfo.resource?.uri ?? null;
         calendlyOrgUri = userInfo.resource?.current_organization ?? null;
+        // So a booking notification can say the time in the host's own zone.
+        calendlyTimezone = userInfo.resource?.timezone ?? null;
       }
     } catch (e) { console.warn("Could not fetch Calendly user info:", e); }
 
-    // Register the booking webhook so booked meetings land in campaign setup
-    // requests with the invitee's real name, email and meeting time.
+    // Register the booking webhook. calendly-webhook matches the booking's
+    // host to this connection (calendlyUserUri below), puts the meeting on
+    // this customer's calendar and notifies them.
     let webhookRegistered = false;
     const signingKey = Deno.env.get("CALENDLY_WEBHOOK_SIGNING_KEY");
     if (calendlyOrgUri && calendlyUserUri) {
@@ -115,6 +119,7 @@ serve(async (req) => {
       calendlyEmail,
       calendlyUserUri,
       calendlyOrgUri,
+      calendlyTimezone,
       webhookRegistered,
     };
 

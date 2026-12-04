@@ -3,6 +3,13 @@
 // "Unknown visitor" clicks with no way to know who to prepare for.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sendAppEmail } from "../_shared/transactional-email-templates/send-app-email.ts";
+import {
+  calendlyHostUris,
+  customerBooking,
+  meetingDescription,
+  meetingSubject,
+} from "../_shared/calendly-booking.ts";
+import { notifyMeetingBooked, notifyMeetingCanceled } from "../_shared/notify-events.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -84,6 +91,14 @@ Deno.serve(async (req) => {
 
   if (kind !== "invitee.created" && kind !== "invitee.canceled") {
     return json(200, { success: true, ignored: kind });
+  }
+
+  // A prospect booking on a customer's own Calendly is the customer's news,
+  // not a BDØT setup call. See _shared/calendly-booking.ts.
+  const customer = await customerForBooking(admin, event);
+  if (customer) {
+    const handled = await handleCustomerBooking(admin, customer, event);
+    return json(200, { success: true, event: kind, customer_booking: true, ...handled });
   }
 
   // Match the account this booking belongs to, when they have one.
@@ -204,3 +219,115 @@ Deno.serve(async (req) => {
 
   return json(200, { success: true, id: requestId, event: kind });
 });
+
+interface CustomerConnection {
+  userId: string;
+  timeZone: string | null;
+}
+
+/**
+ * The Outreign account whose own Calendly took this booking, or null for a
+ * BDØT setup call. An admin's connection is treated as BDØT's own, so setup
+ * calls keep their path even if an admin connects their Calendly.
+ */
+async function customerForBooking(admin: any, event: unknown): Promise<CustomerConnection | null> {
+  const hosts = calendlyHostUris(event);
+  if (!hosts.length) return null;
+  const { data, error } = await admin
+    .from("integrations")
+    .select("user_id, config")
+    .eq("integration_id", "calendly")
+    .eq("is_active", true)
+    .in("config->>calendlyUserUri", hosts);
+  if (error) {
+    console.error("[calendly-webhook] host lookup failed:", error.message);
+    return null;
+  }
+  for (const host of hosts) {
+    const row = (data ?? []).find((r: any) => r?.config?.calendlyUserUri === host);
+    if (!row?.user_id) continue;
+    const { data: isAdmin } = await admin.rpc("has_role", { _user_id: row.user_id, _role: "admin" });
+    if (isAdmin === true) return null;
+    const tz = typeof row.config?.calendlyTimezone === "string" ? row.config.calendlyTimezone : null;
+    return { userId: String(row.user_id), timeZone: tz };
+  }
+  return null;
+}
+
+/**
+ * Put the meeting on the customer's calendar and tell them, now.
+ *
+ * Calendly retries a webhook that does not answer in time, so the calendar
+ * row is looked up before it is written and the push goes out only when this
+ * call wrote or changed it. Nothing here goes to BDØT's sales inbox.
+ */
+async function handleCustomerBooking(
+  admin: any,
+  customer: CustomerConnection,
+  event: unknown,
+): Promise<{ recorded: boolean; notified: number }> {
+  const booking = customerBooking(event);
+  const subject = meetingSubject(booking);
+  const cancelledSubject = `Cancelled: ${subject}`.slice(0, 200);
+
+  let leadId: string | null = null;
+  if (booking.inviteeEmail) {
+    const { data: lead } = await admin
+      .from("leads")
+      .select("id")
+      .eq("user_id", customer.userId)
+      .eq("contact_email", booking.inviteeEmail)
+      .limit(1)
+      .maybeSingle();
+    leadId = lead?.id ?? null;
+  }
+
+  const find = async (title: string) => {
+    let q = admin
+      .from("activities")
+      .select("id")
+      .eq("user_id", customer.userId)
+      .eq("type", "meeting")
+      .eq("subject", title);
+    q = booking.startsAt ? q.eq("due_date", booking.startsAt) : q.is("due_date", null);
+    const { data } = await q.limit(1).maybeSingle();
+    return (data?.id as string | undefined) ?? null;
+  };
+
+  const meeting = {
+    inviteeName: booking.inviteeName,
+    inviteeEmail: booking.inviteeEmail,
+    startsAt: booking.startsAt,
+    timeZone: customer.timeZone,
+  };
+
+  if (booking.canceled) {
+    if (await find(cancelledSubject)) return { recorded: false, notified: 0 };
+    const id = await find(subject);
+    if (id) {
+      const { error } = await admin
+        .from("activities")
+        .update({ subject: cancelledSubject, completed: true })
+        .eq("id", id)
+        .eq("user_id", customer.userId);
+      if (error) console.error("[calendly-webhook] cancel update failed:", error.message);
+    }
+    // A reschedule's cancel half stays quiet; its new booking notifies.
+    const notified = booking.rescheduled ? 0 : await notifyMeetingCanceled(customer.userId, meeting);
+    return { recorded: Boolean(id), notified };
+  }
+
+  if (await find(subject)) return { recorded: false, notified: 0 };
+  const { error } = await admin.from("activities").insert({
+    user_id: customer.userId,
+    lead_id: leadId,
+    type: "meeting",
+    subject,
+    description: meetingDescription(booking),
+    due_date: booking.startsAt,
+    completed: false,
+  });
+  if (error) console.error("[calendly-webhook] meeting insert failed:", error.message);
+  const notified = await notifyMeetingBooked(customer.userId, meeting);
+  return { recorded: !error, notified };
+}
