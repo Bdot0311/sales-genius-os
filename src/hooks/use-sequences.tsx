@@ -116,7 +116,8 @@ export function useSequences() {
     mutationFn: async ({ id, ...updates }: Partial<Sequence> & { id: string }) => {
       const { data, error } = await supabase
         .from('email_sequences')
-        .update(updates)
+        // Sequence includes build_id before generated client types catch up.
+        .update(updates as never)
         .eq('id', id)
         .select()
         .single();

@@ -201,7 +201,7 @@ describe("one AI build is one campaign", () => {
     expect(builder).toContain("const buildId = crypto.randomUUID()");
     expect(builder).toContain("build_id: buildId");
     expect(builder).toContain("seqError?.code === UNDEFINED_COLUMN");
-    expect(builder).toContain("insert(rowsFor(false))");
+    expect(builder).toContain("insert(rowsFor(false) as never)");
     // A build needs one free slot, not one per prospect.
     expect(builder).not.toContain("leadIds.length > remaining");
     const list = readFileSync("src/components/sequences/SequencesList.tsx", "utf8");

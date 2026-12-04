@@ -262,14 +262,15 @@ export const AiSequenceBuilder = () => {
       }));
       let { data: created, error: seqError } = await supabase
         .from("email_sequences")
-        .insert(rowsFor(true))
+        // Generated client types can lag the managed build_id migration.
+        .insert(rowsFor(true) as never)
         .select("id");
       if (seqError?.code === UNDEFINED_COLUMN) {
         // The bundle can be live before the migration that adds build_id.
         // Without it the rows still save; they just count one slot each.
         ({ data: created, error: seqError } = await supabase
           .from("email_sequences")
-          .insert(rowsFor(false))
+          .insert(rowsFor(false) as never)
           .select("id"));
       }
       if (seqError || !created?.length) {
