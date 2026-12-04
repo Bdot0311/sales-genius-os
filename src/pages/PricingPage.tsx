@@ -20,7 +20,7 @@ const SectionLoader = () => (
 const PricingPage = () => {
   const pricingFAQs = [
     { question: "What are verified prospects?", answer: "Verified prospects are contacts with confirmed, up-to-date data including verified email addresses, job titles, and company information." },
-    { question: "Are you charging for searches?", answer: "On a paid plan, yes: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
+    { question: "Are you charging for searches?", answer: "Not on a paid plan: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
     { question: "Do you offer yearly billing?", answer: "Yes! Save ~20% with annual billing. Your full annual credit pool is granted upfront: Starter gets 12,000, Growth gets 30,000, and Pro gets 60,000 prospects." },
     { question: "What happens when I reach my limit?", answer: "You can still access saved prospects and pipeline features. Purchase a one-time credit pack or upgrade your plan to continue contacting new prospects." },
     { question: "Can I purchase more verified prospects?", answer: "Yes. Purchase one-time credit packs anytime: 200 prospects ($37.50), 400 prospects ($67.50), or 600 prospects ($90). No recurring commitment." },

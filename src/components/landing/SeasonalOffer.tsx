@@ -5,8 +5,12 @@ import { Button } from "@/components/ui/button";
 import { BLACK_FRIDAY_OFFER, isSeasonalOfferActive } from "@/lib/seasonal-offer";
 
 export function SeasonalOffer({ pricing = false }: { pricing?: boolean }) {
-  // Keep the prerender and first hydration identical, then check the deadline.
-  const [active, setActive] = useState(true);
+  // Decided from the clock at render, on the server and in the browser alike.
+  // Starting at `true` baked the offer into every page prerendered after the
+  // deadline, so it flashed on load and stayed for crawlers and AI search.
+  // A page built before the deadline and opened after it renders a little
+  // differently from its HTML once; React repairs that on hydration.
+  const [active, setActive] = useState(() => isSeasonalOfferActive());
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
