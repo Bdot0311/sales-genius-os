@@ -164,7 +164,10 @@ Deno.serve(async (req) => {
         try {
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh_key, auth: s.auth_key } },
-            payload
+            payload,
+            // Same delivery as a real reply, so a test that arrives late is a
+            // true picture of how a reply would arrive.
+            { TTL: 12 * 60 * 60, urgency: "high" },
           );
           sent++;
         } catch (err) {

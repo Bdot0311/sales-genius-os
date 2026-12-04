@@ -59,31 +59,77 @@ export async function notifyRepliesReceived(
     title,
     body,
     url: "/dashboard/inbox",
+    urgent: true,
     // No tag. A reply is the one event where the second one must not quietly
     // replace the first — they are different people waiting on an answer.
-    });
+  });
 }
 
-/** A meeting was booked. The thing the whole product exists to produce. */
-export async function notifyMeetingBooked(
+/**
+ * How old a reply may be and still buzz a phone. A sweep can find a reply
+ * long after it arrived: the first sync of a newly connected mailbox, a
+ * mailbox that was disconnected for a day, Gmail throttling a thread until
+ * the next pass. Those replies still reach the inbox. They do not reach the
+ * lock screen as if they had just come in, which is what made notifications
+ * look like they fired at random.
+ */
+export const REPLY_PUSH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Keep only the replies this call is the first to announce.
+ *
+ * Several things sweep the same mailbox: the five-minute clock, an agent run,
+ * the Inbox page's own sync. Each reads what is already stored when it starts
+ * and stores what it found when it ends, so two sweeps that overlap both see
+ * a reply as new and both announce it. A row per Gmail message, inserted with
+ * ON CONFLICT DO NOTHING, lets exactly one of them win.
+ *
+ * If the claim table cannot be written (not migrated yet), every reply goes
+ * through as before: a duplicate is better than a reply nobody hears about.
+ */
+export async function claimReplyNotifications<
+  T extends { gmailMessageId: string; receivedAt?: string | null },
+>(admin: any, userId: string, replies: T[], now = Date.now()): Promise<T[]> {
+  const recent = replies.filter((r) => {
+    const at = r.receivedAt ? Date.parse(r.receivedAt) : NaN;
+    return Number.isFinite(at) && now - at <= REPLY_PUSH_MAX_AGE_MS;
+  });
+  if (!recent.length) return [];
+  try {
+    const { data, error } = await admin
+      .from("reply_push_claims")
+      .upsert(
+        recent.map((r) => ({ user_id: userId, gmail_message_id: r.gmailMessageId })),
+        { onConflict: "user_id,gmail_message_id", ignoreDuplicates: true },
+      )
+      .select("gmail_message_id");
+    if (error) throw error;
+    const won = new Set((data ?? []).map((row: { gmail_message_id: string }) => row.gmail_message_id));
+    return recent.filter((r) => won.has(r.gmailMessageId));
+  } catch (e) {
+    console.error("[notify] reply claim failed, notifying anyway:", (e as Error).message);
+    return recent;
+  }
+}
+
+/**
+ * A prospect asked to meet and the agent answered with times.
+ *
+ * This used to say "booked a meeting", which nobody had: the agent had only
+ * replied. Telling someone a meeting exists when it does not is worse than
+ * silence, so it says what happened. No tag, because two of these are two
+ * different people.
+ */
+export async function notifyMeetingRequested(
   userId: string,
-  meeting: { inviteeName?: string | null; inviteeEmail?: string | null; startsAt?: string | null },
+  request: { inviteeName?: string | null; inviteeEmail?: string | null },
 ): Promise<number> {
-  const who = short(meeting.inviteeName) || short(meeting.inviteeEmail) || "Someone";
-  const when = meeting.startsAt
-    ? new Date(meeting.startsAt).toLocaleString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
+  const who = short(request.inviteeName) || short(request.inviteeEmail) || "A prospect";
   return notifyUserPush(userId, {
-    title: `${who} booked a meeting`,
-    body: when ?? "Open the calendar for the details.",
-    url: "/dashboard/calendar",
-    tag: "meeting-booked",
+    title: `${who} asked to meet`,
+    body: "Your agent replied with times. Open the inbox to follow the thread.",
+    url: "/dashboard/inbox",
+    urgent: true,
   });
 }
 
@@ -140,5 +186,6 @@ export async function notifyInboxSyncStalled(userId: string): Promise<number> {
     body: "Outreign can't read this Gmail inbox, so a reply may not stop follow-ups. Reconnect Google.",
     url: "/integrations",
     tag: "inbox-sync-stalled",
+    urgent: true,
   });
 }

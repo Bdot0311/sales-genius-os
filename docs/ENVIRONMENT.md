@@ -282,6 +282,8 @@ each function refuses with 503 rather than half-redeeming when one is absent.
 | Variable | Read by | Missing |
 |---|---|---|
 | `INTERNAL_TRIGGER_SECRET` | ~9 functions | Cron and queue callers must present the service role key instead |
+| `LOVABLE_CRON_SECRET` | `_shared/cron-auth.ts` | Set by Lovable for its scheduled callers. Any function that checks it answers 500 to every scheduled call |
+| `LOVABLE_CRON_SECRET_PREVIOUS` | `_shared/cron-auth.ts` | Optional. The old value during a rotation, still accepted so scheduled calls keep working until they switch over |
 | `CHANGELOG_DRAFT_SECRET` | `_shared/changelog-auth.ts` | Changelog drafting endpoint closed |
 | `TURNSTILE_SECRET_KEY` | `verify-turnstile` | **Fails open by design** — signup captcha is skipped rather than locking everyone out. Deliberate, and logged |
 

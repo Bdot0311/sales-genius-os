@@ -35,8 +35,13 @@ describe("the events that reach a phone", () => {
     expect(code(EVENTS)).toContain("new replies");
   });
 
-  it("tells them a prospect asked for time", () => {
-    expect(code(AGENT)).toContain("notifyMeetingBooked(");
+  it("tells them a prospect asked for time, without claiming a booking", () => {
+    // The agent sending a scheduling reply is not a meeting. It used to say
+    // "booked a meeting" for exactly that.
+    expect(code(AGENT)).toContain("notifyMeetingRequested(");
+    expect(code(AGENT)).not.toContain("notifyMeetingBooked(");
+    expect(code(EVENTS)).not.toContain("booked a meeting");
+    expect(code(EVENTS)).toContain("asked to meet");
   });
 
   it("tells them when sending breaks, once per problem", () => {
@@ -54,7 +59,6 @@ describe("the events that reach a phone", () => {
   it("deep-links to the screen that lets them act", () => {
     const events = code(EVENTS);
     expect(events).toContain('url: "/dashboard/inbox"');
-    expect(events).toContain('url: "/dashboard/calendar"');
     expect(events).toContain('url: "/dashboard/deliverability"');
     expect(events).toContain('url: "/dashboard/agent"');
   });
@@ -62,7 +66,7 @@ describe("the events that reach a phone", () => {
   it("collapses repeatable events and never collapses replies", () => {
     const events = code(EVENTS);
     // Web Push replaces a notification carrying the same tag.
-    for (const tag of ["meeting-booked", "agent-run"]) {
+    for (const tag of ["agent-run"]) {
       expect(events, tag).toContain(`tag: "${tag}"`);
     }
     expect(events).toContain("tag: `deliverability-${alert.alertType}`");
@@ -70,9 +74,15 @@ describe("the events that reach a phone", () => {
     // silently replace the first.
     const replies = events.slice(
       events.indexOf("export async function notifyRepliesReceived"),
-      events.indexOf("export async function notifyMeetingBooked"),
+      events.indexOf("export const REPLY_PUSH_MAX_AGE_MS"),
     );
     expect(replies).not.toContain("tag:");
+    // Two meeting requests are two different people too.
+    const meeting = events.slice(
+      events.indexOf("export async function notifyMeetingRequested"),
+      events.indexOf("export async function notifyDeliverabilityAlert"),
+    );
+    expect(meeting).not.toContain("tag:");
   });
 
   it("claims nothing the caller did not give it", () => {

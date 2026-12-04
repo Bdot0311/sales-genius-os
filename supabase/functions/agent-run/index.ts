@@ -35,7 +35,7 @@ import { isGarbageEmail, isTruncatedModelOutput } from "../_shared/draft-context
 import { AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { capToolsToTier, resolveAgentTier } from "../_shared/agent-tier-scope.ts";
 import { remainingAgentReplies } from "../_shared/agent-reply-limit.ts";
-import { notifyAgentRunFinished, notifyMeetingBooked } from "../_shared/notify-events.ts";
+import { notifyAgentRunFinished, notifyMeetingRequested } from "../_shared/notify-events.ts";
 import { researchBlockForLead } from "../_shared/lead-research-block.ts";
 import { firstTouchBlockers, replySendBlockers } from "../_shared/factual-send.ts";
 import { intentFromAgentClassification, intentScoreFromConfidence, isGmailId, isUuid, outboundFollowsReply, withoutUnclassifiedFlag } from "../_shared/reply-stop.ts";
@@ -2217,7 +2217,7 @@ Output ONLY the reply body. No subject line or signature.`;
             },
             onSent: async (body) => {
               await adminClient.from("sent_emails").update({ agent_thread_status: "meeting_booked" }).eq("id", reply.sentEmailId);
-              await notifyMeetingBooked(user.id, { inviteeEmail: reply.fromEmail });
+              await notifyMeetingRequested(user.id, { inviteeEmail: reply.fromEmail });
               await logAction({
                 user_id: user.id,
                 sent_email_id: reply.sentEmailId,
