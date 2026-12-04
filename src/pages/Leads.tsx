@@ -22,6 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useExternalLeads, ExternalLeadFilters } from "@/hooks/use-external-leads";
 import { useSubscriptionStatus } from "@/hooks/use-subscription-status";
 import { useSearchCredits } from "@/hooks/use-search-credits";
+import { creditMeaning } from "@/lib/credit-copy";
 import { useRealtimeTable } from "@/hooks/use-realtime-table";
 import { Analytics } from "@/lib/analytics";
 import { PLAN_SEARCH_LIMITS } from "../../supabase/functions/_shared/plan-limits.ts";
@@ -465,6 +466,7 @@ const Leads = () => {
                       </span>{" "}
                       of {credits.totalCredits.toLocaleString()} search credits left
                     </span>
+                    <span>{creditMeaning(credits.plan)}</span>
                     <div
                       className="hidden h-1 w-20 overflow-hidden rounded-full bg-foreground/10 sm:block"
                       role="presentation"

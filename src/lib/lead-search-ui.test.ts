@@ -189,3 +189,20 @@ describe("the input is still a labelled control", () => {
     expect(CMD).toContain('aria-label="Describe the leads you are looking for"');
   });
 });
+
+describe("every balance says what a credit buys", () => {
+  it("uses one sentence for it, in the header, on Leads and in Settings", async () => {
+    const { creditMeaning } = await import("./credit-copy");
+    expect(creditMeaning("starter")).toContain("One credit unlocks one prospect's verified contact details");
+    expect(creditMeaning("starter")).toContain("Searching is free");
+    expect(creditMeaning("free")).toContain("Each lead search uses one credit");
+    expect(creditMeaning(undefined)).toBe(creditMeaning("free"));
+    for (const file of [
+      "src/components/dashboard/DashboardLayout.tsx",
+      "src/pages/Leads.tsx",
+      "src/components/settings/CreditsUsageTab.tsx",
+    ]) {
+      expect(readFileSync(file, "utf8"), file).toContain("creditMeaning(credits.plan)");
+    }
+  });
+});
