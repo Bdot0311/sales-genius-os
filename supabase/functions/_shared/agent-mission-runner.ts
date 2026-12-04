@@ -209,7 +209,7 @@ export async function runMissionItem(deps: {
   if (cursor.phase === "search") {
     if (outOfTime()) return { action: "continue" };
     const { data: icp } = mission.icp_profile_id
-      ? await admin.from("icp_profiles").select("target_titles, industries, geographies, seniority_levels, exclude_titles, exclude_industries, exclude_keywords").eq("id", mission.icp_profile_id).eq("user_id", userId).maybeSingle()
+      ? await admin.from("icp_profiles").select("target_titles, industries, geographies, seniority_levels, exclude_titles, exclude_industries, exclude_keywords, company_size_min, company_size_max, intent_keywords").eq("id", mission.icp_profile_id).eq("user_id", userId).maybeSingle()
       : { data: null };
     const { data: config } = await admin.from("agent_configs").select("prospecting_job_title, prospecting_industry, prospecting_country, tone, company_context, value_props").eq("id", mission.agent_config_id).eq("user_id", userId).maybeSingle();
     if (slotsLeft <= 0) {

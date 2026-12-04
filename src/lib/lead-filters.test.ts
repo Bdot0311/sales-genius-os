@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildExternalFilters,
   describeFilters,
+  latestIcp,
   normalizeCompanySizeBucket,
   parseRequestedCount,
+  withSavedIcp,
 } from "./lead-filters";
+import { icpCompanySize } from "../../supabase/functions/_shared/icp-search";
 import { readFileSync } from "node:fs";
 
 describe("normalizeCompanySizeBucket", () => {
@@ -218,5 +221,69 @@ describe("the count comes from the sentence", () => {
     expect(page).not.toContain("<SelectItem");
     // The pager still has to ask for the same number on page 2.
     expect(page).toContain("setPageSize(newFilters.limit ?? pageSize)");
+  });
+});
+
+describe("a typed search uses the saved ICP", () => {
+  const icp = {
+    name: "SOC 2 SaaS",
+    target_titles: ["CTO", "VP Engineering"],
+    industries: ["Computer Software"],
+    geographies: ["United States"],
+    seniority_levels: ["vp"],
+    company_size_min: 20,
+    company_size_max: 200,
+    intent_keywords: ["SOC 2"],
+    exclude_titles: ["Intern"],
+    exclude_industries: ["Staffing"],
+    exclude_keywords: ["agency"],
+  };
+
+  it("fills what the sentence left out and keeps what it said", () => {
+    const typed = buildExternalFilters({ jobTitles: ["Founder"] }, 25, "founders at fintechs");
+    const out = withSavedIcp(typed, icp);
+    expect(out.job_title).toBe("Founder");
+    expect(out.job_titles).toBeUndefined();
+    expect(out.industry).toBe("Computer Software");
+    expect(out.country).toBe("United States");
+    expect(out.seniority).toBe("vp");
+    expect(out.company_size).toBe("20-200");
+    expect(out.exclude_titles).toEqual(["Intern"]);
+    expect(out.exclude_industries).toEqual(["Staffing"]);
+    expect(out.exclude_keywords).toEqual(["agency"]);
+    expect(out.query).toBe("founders at fintechs. Keywords: SOC 2");
+  });
+
+  it("does nothing with no ICP, and does not repeat a keyword the sentence has", () => {
+    const typed = buildExternalFilters({}, 25, "SOC 2 startups");
+    expect(withSavedIcp(typed, null)).toEqual(typed);
+    expect(withSavedIcp(typed, icp).query).toBe("SOC 2 startups");
+  });
+
+  it("reads size bounds the way the search does", () => {
+    expect(icpCompanySize(20, 200)).toBe("20-200");
+    expect(icpCompanySize(null, 50)).toBe("1-50");
+    expect(icpCompanySize(500, null)).toBe("500+");
+    expect(icpCompanySize(1, null)).toBeUndefined();
+    expect(icpCompanySize(300, 100)).toBeUndefined();
+    expect(icpCompanySize(null, null)).toBeUndefined();
+  });
+
+  it("uses the most recently edited ICP that is not demo data", () => {
+    expect(latestIcp([])).toBeNull();
+    expect(
+      latestIcp([
+        { name: "old", updated_at: "2026-11-01T00:00:00Z" },
+        { name: "new", updated_at: "2026-12-01T00:00:00Z" },
+        { name: "demo", updated_at: "2026-12-03T00:00:00Z", demo_seed: true },
+      ])?.name,
+    ).toBe("new");
+  });
+
+  it("is what the Leads page searches with", () => {
+    const page = readFileSync("src/pages/Leads.tsx", "utf8");
+    expect(page).toContain("withSavedIcp(buildExternalFilters(aiFilters, pageSize, query), icpForSearch)");
+    expect(page).toContain("withSavedIcp(newFilters, icpForSearch)");
+    expect(page).toContain("Use my saved ICP");
   });
 });

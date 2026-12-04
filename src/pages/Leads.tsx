@@ -12,7 +12,9 @@ import { DomainICPBuilder } from "@/components/dashboard/DomainICPBuilder";
 import { TargetCompanies } from "@/components/dashboard/TargetCompanies";
 import { FindPerson } from "@/components/dashboard/FindPerson";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { buildExternalFilters, parseRequestedCount, ParsedIcpFilters } from "@/lib/lead-filters";
+import { buildExternalFilters, latestIcp, parseRequestedCount, ParsedIcpFilters, withSavedIcp } from "@/lib/lead-filters";
+import { useICPProfiles } from "@/hooks/use-icp-profiles";
+import { Switch } from "@/components/ui/switch";
 import { Users, RefreshCw, CreditCard, ChevronLeft, ChevronRight } from "lucide-react";
 import { PLAN_CONFIG } from "@/lib/stripe-config";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -76,6 +78,11 @@ const Leads = () => {
   const location = useLocation();
   const { status: subscriptionStatus, loading: subscriptionLoading } = useSubscriptionStatus();
   const { credits, canSearch, useCredit, loading: creditsLoading } = useSearchCredits();
+  // The saved ICP shapes a typed search unless the user turns it off here.
+  const { profiles: icpProfiles } = useICPProfiles();
+  const savedIcp = latestIcp(icpProfiles);
+  const [applySavedIcp, setApplySavedIcp] = useState(true);
+  const icpForSearch = applySavedIcp ? savedIcp : null;
   
   const {
     leads: externalLeads,
@@ -318,7 +325,7 @@ const Leads = () => {
                   // can understand product/use-case qualifiers; flattening every
                   // phrase into one comma-separated keyword filter made all of
                   // them mandatory and turned valid niche searches into zero.
-                  const newFilters = buildExternalFilters(aiFilters, pageSize, query);
+                  const newFilters = withSavedIcp(buildExternalFilters(aiFilters, pageSize, query), icpForSearch);
 
                   // Page 2 has to ask for the same number as page 1.
                   setPageSize(newFilters.limit ?? pageSize);
@@ -425,13 +432,27 @@ const Leads = () => {
                   const requested = parseRequestedCount(query);
                   if (requested) newFilters.limit = requested;
 
-                  setPageSize(newFilters.limit ?? pageSize);
-                  setExternalFilters(newFilters);
-                  fetchExternalLeads(newFilters);
+                  const withIcp = withSavedIcp(newFilters, icpForSearch);
+                  setPageSize(withIcp.limit ?? pageSize);
+                  setExternalFilters(withIcp);
+                  fetchExternalLeads(withIcp);
                 }
               }}
               isSearching={externalLoading}
             />
+            {savedIcp && (
+              <label className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  checked={applySavedIcp}
+                  onCheckedChange={setApplySavedIcp}
+                  aria-label="Use my saved ICP"
+                />
+                <span>
+                  Use my saved ICP <span className="font-medium text-foreground">{savedIcp.name}</span>: it fills in
+                  anything your sentence leaves out, and its exclusions always apply.
+                </span>
+              </label>
+            )}
               </TabsContent>
 
               <TabsContent value="website" className="mt-0">
