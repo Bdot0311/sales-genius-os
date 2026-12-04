@@ -295,7 +295,7 @@ const comparisonCategories = [
 
 const creditFAQs = [
   { question: "What are verified prospects?", answer: "Verified prospects are contacts with confirmed, up-to-date data including verified email addresses, job titles, and company information. Each prospect you contact counts toward your plan limits." },
-  { question: "Are you charging for searches?", answer: "On a paid plan, yes: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
+  { question: "Are you charging for searches?", answer: "Not on a paid plan: searching is free, and your monthly allowance is spent when you reveal a prospect's verified details. The free Explore plan works the other way round. It cannot reveal contacts at all, so metering it per reveal would meter nothing, and its allowance of 100 lead searches a month is counted per search instead." },
   { question: "What happens when I reach my limit?", answer: "You'll see a message letting you know you've reached your prospect limit. You can still access all your saved prospects, pipeline, and campaign features. Purchase a one-time credit pack or upgrade your plan to continue." },
   { question: "What about daily limits?", answer: "Each plan has a daily limit to ensure fair usage: Starter (100/day), Growth (250/day), Pro (500/day), Agency (1,500/day). If exceeded, you'll see a message asking you to try again tomorrow." },
   { question: "Can I purchase more verified prospects?", answer: "Yes. Purchase one-time credit packs anytime from your account settings or the pricing page. Choose from packs of 200, 400, or 600 prospects. No recurring commitment, just pay once." },
@@ -314,10 +314,18 @@ const creditFAQs = [
 
 const renderFeatureValue = (value: boolean | string) => {
   if (typeof value === "boolean") {
+    // The icon is decoration; the words are what screen readers, text tools and
+    // AI search read. A bare SVG made every cell in the table read as blank.
     return value ? (
-      <Check className="w-4 h-4 mx-auto" style={{ color: "hsl(261 75% 65%)" }} />
+      <>
+        <Check aria-hidden="true" className="w-4 h-4 mx-auto" style={{ color: "hsl(261 75% 65%)" }} />
+        <span className="sr-only">Included</span>
+      </>
     ) : (
-      <X className="w-4 h-4 mx-auto" style={{ color: "hsl(0 0% 100% / 0.2)" }} />
+      <>
+        <X aria-hidden="true" className="w-4 h-4 mx-auto" style={{ color: "hsl(0 0% 100% / 0.45)" }} />
+        <span className="sr-only">Not included</span>
+      </>
     );
   }
   return <span className="text-sm font-medium" style={{ color: "hsl(0 0% 100% / 0.7)" }}>{value}</span>;
@@ -684,7 +692,7 @@ export const Pricing = () => {
                         key={`feature-${catIndex}-${featureIndex}`}
                         style={{ borderBottom: `1px solid hsl(261 75% 50% / 0.08)` }}
                       >
-                        <td className="py-3 px-4 sm:px-5 text-xs sm:text-sm" style={{ color: "hsl(0 0% 100% / 0.55)" }}>{feature.name}</td>
+                        <td className="py-3 px-4 sm:px-5 text-xs sm:text-sm" style={{ color: "hsl(0 0% 100% / 0.78)" }}>{feature.name}</td>
                         <td className="py-3 px-2 sm:px-3 text-center">{renderFeatureValue(feature.free)}</td>
                         <td className="py-3 px-2 sm:px-3 text-center">{renderFeatureValue(feature.starter)}</td>
                         <td className="py-3 px-2 sm:px-3 text-center" style={{ background: "hsl(261 75% 50% / 0.05)" }}>{renderFeatureValue(feature.growth)}</td>
