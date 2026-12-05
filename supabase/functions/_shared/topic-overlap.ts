@@ -22,6 +22,9 @@ const STOP_WORDS = new Set([
   "or", "small", "step", "steps", "team", "teams", "that", "the", "to", "top", "use",
   "using", "vs", "what", "when", "which", "why", "with", "without", "you", "your",
   "complete", "ultimate", "actually", "really", "ranked", "comparison", "compared",
+  "scratch", "simple", "quick", "easy", "basic", "beginner", "beginners",
+  // Audience words narrow a topic without making it a new one.
+  "startup", "startups", "founder", "founders",
 ]);
 
 /** Pages outside the blog that already own a search topic. */
