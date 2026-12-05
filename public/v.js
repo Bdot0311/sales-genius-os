@@ -64,8 +64,20 @@
   var consentMode = "required";
   var booted = false;
 
+  // Rough EU/EEA/UK/Swiss check from the browser's time zone. Europe and
+  // the Atlantic islands that belong to it count; when unsure, ask consent.
+  function inEurope() {
+    try {
+      var tz = (root.Intl && root.Intl.DateTimeFormat && root.Intl.DateTimeFormat().resolvedOptions().timeZone) || "";
+      if (!tz) return true;
+      if (/^Europe\//.test(tz)) return true;
+      return /^Atlantic\/(Canary|Madeira|Azores|Reykjavik|Faroe)$/.test(tz);
+    } catch (e) { return true; }
+  }
+
   function consented() {
-    if (consentMode !== "required") return true;
+    if (consentMode === "not_required") return true;
+    if (consentMode === "regional" && !inEurope()) return true;
     var store = storage();
     return !!(store && store.getItem("outreigh_consent") === "1");
   }
@@ -107,7 +119,7 @@
     if (!queue.length || !endpoint) return;
     var batch = queue.slice();
     queue = [];
-    send({ site_id: siteId, consent: consented(), events: batch });
+    send({ site_id: siteId, consent: consented(), eu: inEurope(), events: batch });
   }
 
   function enqueue(event) {
@@ -192,7 +204,8 @@
     var script = doc.currentScript || (doc.querySelector && doc.querySelector("script[data-site-id]"));
     if (!script) return;
     siteId = script.getAttribute("data-site-id") || "";
-    consentMode = script.getAttribute("data-consent") === "not_required" ? "not_required" : "required";
+    var mode = script.getAttribute("data-consent");
+    consentMode = mode === "not_required" || mode === "regional" ? mode : "required";
     var src = script.src || "";
     var explicit = script.getAttribute("data-endpoint") || "";
     endpoint = explicit || (src.indexOf("visitor-sdk") !== -1 ? src.replace(/visitor-sdk[\s\S]*$/, "visitor-ingest") : "");
