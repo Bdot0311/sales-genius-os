@@ -9,7 +9,7 @@ export const BRAND = {
   founderLinkedIn: "https://linkedin.com/in/bdot0311",
   twitterHandle: "@buildwitbrandon",
   email: "support@outreign.io",
-  company: "BDØT Industries LLC",
+  company: "BDØT Industries",
   foundedYear: 2026,
   city: "NYC",
 } as const;

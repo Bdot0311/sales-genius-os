@@ -87,7 +87,7 @@ export const OrganizationSchema = ({
     "@type": "Organization",
     "@id": `${BASE_URL}/#organization`,
     "name": name,
-    "legalName": "BDØT Industries LLC",
+    "legalName": "BDØT Industries",
     "alternateName": ["OutReign Platform"],
     "description": description,
     "url": url,

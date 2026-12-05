@@ -82,7 +82,7 @@ const Terms = () => {
                 <time dateTime="2025-01">January 2025</time>
               </p>
               <p>
-                These Terms of Service ("Terms") govern your access to and use of OutReign, an AI-powered sales operating system operated by BDØT Industries LLC ("Company," "we," "our," or "us").
+                These Terms of Service ("Terms") govern your access to and use of OutReign, an AI-powered sales operating system operated by BDØT Industries ("Company," "we," "our," or "us").
               </p>
 
               {[
@@ -152,7 +152,7 @@ const Terms = () => {
                   content: (
                     <>
                       <p className="mb-4">
-                        OutReign and its original content, features, and functionality are owned by BDØT Industries LLC and are protected by international copyright, trademark, and other intellectual property laws.
+                        OutReign and its original content, features, and functionality are owned by BDØT Industries and are protected by international copyright, trademark, and other intellectual property laws.
                       </p>
                       <p>
                         You retain all rights to the data and content you upload to OutReign. By using our service, you grant us a limited license to use, store, and process your content solely to provide our services.

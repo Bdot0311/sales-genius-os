@@ -337,7 +337,7 @@ export const FooterSection = () => {
               </a>
             </div>
             <p className="text-sm text-center" style={{ color: "hsl(var(--foreground) / 0.6)" }}>
-              © {new Date().getFullYear()} BDØT Industries LLC. All rights reserved.
+              © {new Date().getFullYear()} BDØT Industries. All rights reserved.
             </p>
           </div>
         </div>

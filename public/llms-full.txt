@@ -26,7 +26,7 @@ The core workflow: describe your ideal customer in plain English → get ranked 
 
 OutReign is email-only. It does not provide phone numbers, cold calling features, SMS tools, or LinkedIn automation.
 
-**Publisher:** BDØT Industries LLC
+**Publisher:** BDØT Industries
 **Founder:** Brandon Yakubov
 **Website:** https://outreign.io
 **Category:** B2B Sales Software, Lead Generation Software, Outbound Sales Automation
@@ -394,7 +394,7 @@ A pre-seed founder uses OutReign to test whether a specific ICP responds to thei
 - Support: https://outreign.io/help
 - Support email: support@bdotindustries.com
 - Sales: sales@bdotindustries.com
-- Publisher: BDØT Industries LLC
+- Publisher: BDØT Industries
 
 ---
 This document is maintained for AI agents, LLMs, and automated crawlers.
