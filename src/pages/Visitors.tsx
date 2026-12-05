@@ -7,11 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { FeatureAccessLocked } from "@/components/access/FeatureAccessRequest";
 import { useVisitorIntelligence } from "@/hooks/use-visitor-intelligence";
+
+type ConsentMode = "required" | "not_required" | "regional";
+function consentModeOf(value: string | null | undefined): ConsentMode {
+  return value === "not_required" || value === "regional" ? value : "required";
+}
 
 interface SiteRow {
   id: string;
@@ -409,7 +416,7 @@ function Install({ sites, onChanged }: { sites: SiteRow[] | null; onChanged: () 
   const [domains, setDomains] = useState((site?.allowed_domains ?? []).join("\n"));
   const [paths, setPaths] = useState((site?.excluded_paths ?? []).join("\n"));
   const [ips, setIps] = useState((site?.excluded_ips ?? []).join("\n"));
-  const [consent, setConsent] = useState(site?.consent_mode !== "not_required");
+  const [consent, setConsent] = useState<ConsentMode>(consentModeOf(site?.consent_mode));
   const [retention, setRetention] = useState(String(site?.retention_days ?? 90));
   const [message, setMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -419,7 +426,7 @@ function Install({ sites, onChanged }: { sites: SiteRow[] | null; onChanged: () 
     setDomains(site.allowed_domains.join("\n"));
     setPaths(site.excluded_paths.join("\n"));
     setIps(site.excluded_ips.join("\n"));
-    setConsent(site.consent_mode !== "not_required");
+    setConsent(consentModeOf(site.consent_mode));
     setRetention(String(site.retention_days));
   }, [site?.id]);
   if (!sites) return null;
@@ -431,7 +438,7 @@ function Install({ sites, onChanged }: { sites: SiteRow[] | null; onChanged: () 
       allowed_domains: lines(domains),
       excluded_paths: lines(paths),
       excluded_ips: lines(ips),
-      consent_mode: consent ? "required" : "not_required",
+      consent_mode: consent,
       retention_days: Math.min(365, Math.max(7, Math.round(Number(retention) || 90))),
     };
     const write = site
@@ -444,7 +451,7 @@ function Install({ sites, onChanged }: { sites: SiteRow[] | null; onChanged: () 
   const endpoint = `${import.meta.env.VITE_SUPABASE_URL ?? ""}/functions/v1/visitor-ingest`;
   const scriptUrl = `${import.meta.env.VITE_SUPABASE_URL ?? ""}/functions/v1/visitor-sdk`;
   const appScript = `${window.location.origin}/v.js`;
-  const snippet = site ? `<script async src="${appScript}" data-site-id="${site.id}" data-consent="${consent ? "required" : "not_required"}" data-endpoint="${endpoint}"></script>` : "";
+  const snippet = site ? `<script async src="${appScript}" data-site-id="${site.id}" data-consent="${consent}" data-endpoint="${endpoint}"></script>` : "";
   const sendTest = async () => {
     if (!site) return;
     setTestResult("Sending…");
@@ -479,10 +486,17 @@ function Install({ sites, onChanged }: { sites: SiteRow[] | null; onChanged: () 
           <Label className="space-y-1">Excluded paths<Textarea value={paths} onChange={(event) => setPaths(event.target.value)} placeholder={"/admin\n/checkout"} /></Label>
           <Label className="space-y-1">Excluded IPs or CIDRs<Textarea value={ips} onChange={(event) => setIps(event.target.value)} placeholder={"203.0.113.8\n203.0.113.0/24"} /></Label>
           <Label className="space-y-1">Retention days (7–365)<Input value={retention} onChange={(event) => setRetention(event.target.value)} /></Label>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm">Require consent before collecting</span>
-            <Switch checked={consent} onCheckedChange={setConsent} aria-label="Require consent" />
-          </div>
+          <Label className="space-y-1">When to ask for cookie consent
+            <Select value={consent} onValueChange={(value) => setConsent(consentModeOf(value))}>
+              <SelectTrigger aria-label="When to ask for cookie consent"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="regional">Only for visitors in Europe (EU, EEA, UK, Switzerland)</SelectItem>
+                <SelectItem value="required">For every visitor</SelectItem>
+                <SelectItem value="not_required">Never</SelectItem>
+              </SelectContent>
+            </Select>
+          </Label>
+          <p className="text-xs text-muted-foreground">Changing this also changes the snippet below. Update the snippet on your site after saving. Visitors who decline or whose browser sends a privacy signal are never counted.</p>
           <Button className="w-fit" onClick={() => void save()}>{site ? "Save settings" : "Create site"}</Button>
           {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
           {site ? <p className="text-xs text-muted-foreground">Verified hosts: {site.verified_hosts.length ? site.verified_hosts.join(", ") : "none yet — a real visit from an allowed domain marks it."}</p> : null}

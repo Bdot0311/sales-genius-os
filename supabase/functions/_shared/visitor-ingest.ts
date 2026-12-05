@@ -30,7 +30,7 @@ export interface IngestSite {
   id: string;
   userId: string;
   allowedDomains: string[];
-  consentMode: "required" | "not_required";
+  consentMode: "required" | "not_required" | "regional";
   excludedPaths: string[];
   excludedIps: string[];
   enabled: boolean;
@@ -54,6 +54,16 @@ export interface NormalizedEvent {
 export type IngestPlan =
   | { ok: true; events: NormalizedEvent[]; ip: string | null; prefix: string | null }
   | { ok: false; status: number; error: string };
+
+/** EU, EEA, UK and Switzerland. */
+const EUROPEAN_COUNTRIES = new Set([
+  "AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE",
+  "IS","LI","NO","GB","UK","CH",
+]);
+
+export function isEuropeanCountry(country: string | null | undefined): boolean {
+  return !!country && EUROPEAN_COUNTRIES.has(country.trim().toUpperCase());
+}
 
 export function rateLimited(ipHits: number, siteHits: number): boolean {
   return ipHits >= INGEST_LIMITS.perIpPerMinute || siteHits >= INGEST_LIMITS.perSitePerMinute;
@@ -84,6 +94,8 @@ export function planIngest(input: {
   site: IngestSite | null;
   flagOn: boolean;
   grantOn: boolean;
+  /** Two-letter country from an edge header, when the platform sends one. */
+  country?: string | null;
   /** Signed-in owner of this site, sending a dashboard test event. */
   ownerTest: boolean;
   ipHits?: number;
@@ -104,7 +116,12 @@ export function planIngest(input: {
   if (body.site_id !== input.site.id) return { ok: false, status: 400, error: "site_id does not match." };
 
   const consent = body.consent === true;
-  if (input.site.consentMode === "required" && !consent && !input.ownerTest) {
+  // "regional": no consent needed outside Europe. A visit counts as European
+  // when the browser says so, the edge country is European, or the browser
+  // sent no answer at all.
+  const europe = body.eu !== false || isEuropeanCountry(input.country);
+  const needsConsent = input.site.consentMode === "required" || (input.site.consentMode === "regional" && europe);
+  if (needsConsent && !consent && !input.ownerTest) {
     return { ok: false, status: 202, error: "Consent is required and was not granted." };
   }
 

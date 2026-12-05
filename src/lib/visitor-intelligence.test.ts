@@ -678,3 +678,23 @@ async function readSent(sent: { body: string }[]) {
   await new Promise((resolve) => setTimeout(resolve, 0));
   return JSON.parse(sent.at(-1)!.body);
 }
+
+describe("regional consent", () => {
+  const regional = { ...SITE, consentMode: "regional" as const };
+  const plan = (body: Record<string, unknown>, country: string | null = null) =>
+    planIngest({ ...base, site: regional, country, body: { site_id: SITE.id, events: [event()], ...body } });
+
+  it("counts a visit outside Europe without consent", () => {
+    expect(plan({ consent: false, eu: false }).ok).toBe(true);
+  });
+
+  it("drops a European visit without consent, by browser or by edge country", () => {
+    expect(plan({ consent: false, eu: true }).ok).toBe(false);
+    expect(plan({ consent: false, eu: false }, "DE").ok).toBe(false);
+    expect(plan({ consent: false }).ok).toBe(false);
+  });
+
+  it("counts a European visit with consent", () => {
+    expect(plan({ consent: true, eu: true }, "FR").ok).toBe(true);
+  });
+});

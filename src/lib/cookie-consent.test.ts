@@ -33,10 +33,10 @@ function show(pathname: string, storage: ConsentStorage, privacySignal = false) 
 }
 
 describe("cookie consent banner", () => {
-  it("keeps the required-consent collector on the public document", () => {
+  it("asks consent only from European visitors on the public document", () => {
     const html = readFileSync("index.html", "utf8");
     expect(html).toContain(
-      'src="https://outreign.io/v.js" data-site-id="0879ff2d-7e87-4070-9259-495b7a71b9db" data-consent="required"',
+      'src="https://outreign.io/v.js" data-site-id="0879ff2d-7e87-4070-9259-495b7a71b9db" data-consent="regional"',
     );
   });
 
