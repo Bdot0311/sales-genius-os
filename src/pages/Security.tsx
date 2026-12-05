@@ -14,7 +14,7 @@ const Security = () => {
     <>
       <SEOHead
         title="Security & Data Protection | OutReign"
-        description="How OutReign protects your data: encryption in transit and at rest, least-privilege access, GDPR and CCPA compliance, SOC 2 Type II in progress, and continuous monitoring."
+        description="How OutReign protects your data: encryption in transit and at rest, least-privilege access, GDPR and CCPA compliance, and SOC 2 Type II in progress."
         keywords="OutReign security, data encryption, SOC 2 Type II, GDPR compliance, data protection"
       />
       <BreadcrumbSchema items={[
