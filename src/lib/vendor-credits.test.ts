@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   LOW_ABSOLUTE,
+  balanceLine,
+  formatAmount,
   noBalanceText,
   percentLeft,
   vendorName,
@@ -110,5 +112,30 @@ describe("a balance kept from an earlier read says how old it is", () => {
   it("shows when it was last read", () => {
     const card = readFileSync("src/components/admin/VendorCreditsCard.tsx", "utf8");
     expect(card).toContain("b.read_at ? ` · last read ");
+  });
+});
+
+describe("wallets in dollars and vendors paid through another", () => {
+  it("writes a dollar wallet as money, with its own low mark", () => {
+    const b = { remaining: 24.25, limit: null, resets_on: null, unit: "usd", breakdown: null };
+    expect(balanceLine(b)).toBe("$24.25 left");
+    expect(vendorState(row("routergrowth", { balance: b }))).toBe("ok");
+    expect(vendorState(row("routergrowth", { balance: { ...b, remaining: 6 } }))).toBe("low");
+    expect(formatAmount(0.72, "usd")).toBe("$0.72");
+  });
+
+  it("keeps credits and tokens as counts", () => {
+    expect(balanceLine({ remaining: 1240, limit: 5000, resets_on: null, unit: "credits", breakdown: null })).toBe(
+      "1,240 of 5,000 credits left",
+    );
+    expect(balanceLine({ remaining: 640, limit: null, resets_on: null, unit: "tokens", breakdown: null })).toBe(
+      "640 tokens left",
+    );
+  });
+
+  it("says when a vendor is paid from another wallet", () => {
+    expect(noBalanceText(row("contactout", { balance_via: "monid" }))).toBe(
+      "Paid from your Monid wallet, shown under Monid.",
+    );
   });
 });

@@ -8,7 +8,8 @@ import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edge-error";
 import {
-  formatCredits,
+  balanceLine,
+  formatAmount,
   percentLeft,
   noBalanceText,
   vendorName,
@@ -110,7 +111,7 @@ export const VendorCreditsCard = () => {
                     {b?.unlimited
                       ? "Unlimited plan"
                       : b && b.remaining !== null
-                        ? `${formatCredits(b.remaining)}${b.limit ? ` of ${formatCredits(b.limit)}` : ""} ${b.unit === "tokens" ? "tokens" : "credits"} left` +
+                        ? balanceLine(b) +
                           (b.resets_on ? ` · renews ${formatDistanceToNow(new Date(b.resets_on), { addSuffix: true })}` : "") +
                           (b.read_at ? ` · last read ${formatDistanceToNow(new Date(b.read_at), { addSuffix: true })}` : "")
                         : r.out_of_credits
@@ -120,7 +121,7 @@ export const VendorCreditsCard = () => {
                   {b?.breakdown ? (
                     <p className="text-xs text-muted-foreground">
                       {Object.entries(b.breakdown)
-                        .map(([k, v]) => `${k.replace(/_/g, " ")} ${formatCredits(v)}`)
+                        .map(([k, v]) => `${k.replace(/_/g, " ")} ${formatAmount(v, b.unit)}`)
                         .join(" · ")}
                     </p>
                   ) : null}

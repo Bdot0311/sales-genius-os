@@ -104,6 +104,8 @@ interface ProviderRow {
   };
   /** Why a vendor with a balance call gave no number (never a key). */
   balance_note?: string | null;
+  /** Set when this vendor is paid through another vendor's wallet. */
+  balance_via?: string | null;
 }
 
 async function providerStatus(): Promise<{
