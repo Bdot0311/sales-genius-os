@@ -2,6 +2,22 @@ import { BRAND } from "./brand";
 // Canonical domain for all absolute URLs
 export const CANONICAL_DOMAIN = 'https://outreign.io';
 
+/**
+ * What OutReign is, in the one form every surface uses.
+ *
+ * The site title, homepage, llms.txt and schema used to describe the product
+ * four ways ("outbound superpowers", "sales operations software", "B2B
+ * outbound platform", "lead discovery platform"). Search engines and AI
+ * answers trust an entity more when every source says the same thing, so this
+ * sentence is copied verbatim into index.html, public/llms.txt,
+ * public/llms-full.txt and the llms-txt function; seo-positioning.test.ts
+ * fails if any of them drifts.
+ */
+export const OUTREIGN_DESCRIPTION =
+  'OutReign is an AI SDR and cold email platform for founders and small B2B sales teams. ' +
+  'Describe your ideal customer in plain English, get ranked prospects with verified emails, ' +
+  'and let AI draft the outreach and work the replies.';
+
 // Social card version. Bump this when the social preview image changes so
 // X/LinkedIn/Facebook see a brand-new og:image URL and re-scrape it.
 export const SOCIAL_CARD_VERSION = '8';

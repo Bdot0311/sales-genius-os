@@ -7,6 +7,7 @@ import { comparisonLinks } from "@/lib/comparison-links";
 import { lazy, Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import { publicBlogPosts } from "@/data/public-blog-posts";
+import { resolveRetiredHref, retiredTarget } from "@/data/retired-posts";
 import { Button } from "@/components/ui/button";
 
 const FooterSection = lazy(() =>
@@ -179,7 +180,9 @@ function renderInline(text: string): React.ReactNode {
     }
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
-      const [, label, href] = linkMatch;
+      const [, label, rawHref] = linkMatch;
+      // Database copy can still link to an article that was folded into another.
+      const href = resolveRetiredHref(rawHref);
       const isInternal = href.startsWith("/") || href.includes("outreign.io");
       return (
         <a
@@ -206,6 +209,10 @@ const BlogPost = () => {
   // The tools this article actually discusses, each with a comparison page.
   // Computed from the resolved post, so snapshot articles get it too.
   const comparisons = comparisonLinks(post ?? undefined);
+
+  // An article folded into a stronger page forwards there (see retired-posts.ts).
+  const movedTo = retiredTarget(slug);
+  if (movedTo) return <Navigate to={movedTo} replace />;
 
   if (post === undefined) {
     return (

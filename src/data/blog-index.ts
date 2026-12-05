@@ -109,21 +109,6 @@ export const blogPostsMeta: BlogPostMeta[] = [
     ]
   },
   {
-    "slug": "apollo-alternative-for-founders",
-    "title": "Founder-Led Outbound: Why Apollo Fights You (and What to Do Instead)",
-    "description": "Doing your own outbound as a founder? Apollo is built for SDR teams with ops support. Here's why it slows solo founders down and the simpler setup that fits.",
-    "publishedAt": "2026-05-12",
-    "readingTime": "5 min read",
-    "category": "Comparisons",
-    "keywords": [
-      "founder-led outbound",
-      "doing your own outbound",
-      "outbound sales for founders",
-      "outbound sales software for startups",
-      "B2B prospecting for founders"
-    ]
-  },
-  {
     "slug": "apollo-vs-instantly-vs-salesloft",
     "title": "Apollo vs Instantly vs Salesloft: Which Outbound Tool Should You Actually Use?",
     "description": "A no-fluff comparison of Apollo, Instantly, Salesloft, and Outreach for founders and small sales teams — with the cheaper, faster alternative most teams actually need.",
@@ -208,24 +193,6 @@ export const blogPostsMeta: BlogPostMeta[] = [
     ]
   },
   {
-    "slug": "icp-criteria-revenue-operations",
-    "title": "ICP Criteria for Revenue Operations: The Complete 2026 Guide",
-    "description": "How B2B revenue operations teams define, score, and refresh an Ideal Customer Profile — firmographic filters, intent signals, and a normalized scoring framework.",
-    "publishedAt": "2026-07-09",
-    "readingTime": "8 min read",
-    "category": "Revenue Operations",
-    "keywords": [
-      "icp criteria for revenue operations",
-      "ideal customer profile",
-      "revenue operations",
-      "icp scoring",
-      "b2b lead scoring",
-      "firmographic scoring",
-      "intent-based scoring",
-      "revops icp"
-    ]
-  },
-  {
     "slug": "email-warmup",
     "title": "Email Warmup: The Complete 2026 Guide for Cold Outreach",
     "description": "Step-by-step email warmup: SPF, DKIM, DMARC setup, a 4-week ramp schedule, and the deliverability signals that decide whether your cold emails land in inbox or spam.",
@@ -245,12 +212,13 @@ export const blogPostsMeta: BlogPostMeta[] = [
   },
   {
     "slug": "b2b-icp-criteria-template",
-    "title": "B2B ICP Criteria & Template: A RevOps Guide to the Ideal Customer Profile",
-    "description": "The complete guide to defining a B2B Ideal Customer Profile. ICP criteria for revenue operations, tiering, scoring, buying triggers, and a copy-paste template.",
+    "title": "How to Build a B2B ICP: Criteria, Template and Scoring",
+    "description": "How to build a B2B Ideal Customer Profile from your own deals: the criteria to use, how to tier and score accounts, buying triggers, and a copy-paste template.",
     "publishedAt": "2026-07-10",
     "readingTime": "12 min read",
     "category": "ICP & Targeting",
     "keywords": [
+      "how to build an icp",
       "icp criteria for revenue operations",
       "b2b icp template",
       "ideal customer profile b2b",

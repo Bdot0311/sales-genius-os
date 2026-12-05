@@ -151,9 +151,9 @@ const Index = () => {
   return (
     <>
       <SEOHead
-        title="Outbound Superpowers for Lean Sales Teams — OutReign"
+        title="AI SDR & Cold Email Software for Small B2B Teams | OutReign"
         socialTitle="Outbound superpowers. Headcount of one."
-        description="Give your outbound superpowers: find ranked leads with verified emails, send personal outreach, and let AI work the follow-ups and replies. Start free."
+        description="AI SDR and cold email software for founders and small B2B teams. Get ranked prospects with verified emails, then let AI draft outreach and work the replies."
         keywords="B2B outbound platform, B2B lead generation, lead discovery, outbound email software, ICP scoring, SMTP verified emails, plain English lead search, B2B prospecting, AI email drafting, email enrichment, outbound sales automation, find B2B leads, lead scoring software, B2B email outreach"
       />
       <SoftwareApplicationSchema />

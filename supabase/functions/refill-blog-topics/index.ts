@@ -4,6 +4,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { AI_FAST, aiFetch } from "../_shared/ai-provider.ts";
 import { corsHeaders, requireServiceRole } from "../_shared/internal-auth.ts";
+import { COVERED_TOPICS, duplicateOf } from "../_shared/topic-overlap.ts";
 
 const MIN_UNUSED = 8;     // refill when fewer than this remain unused
 const BATCH_SIZE = 20;    // how many to generate per refill run
@@ -63,6 +64,12 @@ Deno.serve(async (req: Request) => {
       .limit(200);
     const existingList = (existing || []).map((r) => r.target_keyword).join("; ");
 
+    // The articles themselves, which the queue alone never showed: without
+    // them the model kept proposing subjects that were already published.
+    const { data: posts } = await supabase.from("blog_posts").select("title");
+    const postTitles = (posts || []).map((p) => String(p.title));
+    const covered = [...postTitles, ...COVERED_TOPICS];
+
     // 3. Ask Lovable AI for new topics
     const aiRes = await aiFetch("refill-blog-topics", {
       method: "POST",
@@ -76,7 +83,7 @@ Deno.serve(async (req: Request) => {
           { role: "system", content: SYSTEM_PROMPT },
           {
             role: "user",
-            content: `Topics ALREADY in the queue or used (do not repeat or paraphrase):\n${existingList}\n\nGenerate ${BATCH_SIZE} new ones.`,
+            content: `Articles ALREADY published (do not propose a topic one of these answers, even reworded):\n${postTitles.join("; ")}\n\nTopics ALREADY in the queue or used (do not repeat or paraphrase):\n${existingList}\n\nGenerate ${BATCH_SIZE} new ones.`,
           },
         ],
         response_format: { type: "json_object" },
@@ -130,7 +137,14 @@ Deno.serve(async (req: Request) => {
 
     // 4. De-dupe against existing keywords (case-insensitive)
     const existingLower = new Set((existing || []).map((r) => r.target_keyword.toLowerCase()));
-    const fresh = rows.filter((r) => !existingLower.has(r.target_keyword.toLowerCase()));
+    const queued = (existing || []).map((r) => r.target_keyword);
+    const fresh: typeof rows = [];
+    for (const r of rows) {
+      if (existingLower.has(r.target_keyword.toLowerCase())) continue;
+      // Near-duplicates of an article, a queued topic, or an earlier pick in this batch.
+      if (duplicateOf(r.target_keyword, [...covered, ...queued, ...fresh.map((f) => f.target_keyword)])) continue;
+      fresh.push(r);
+    }
 
     if (fresh.length === 0) {
       return new Response(

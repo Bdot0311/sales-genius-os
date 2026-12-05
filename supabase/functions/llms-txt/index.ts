@@ -14,7 +14,7 @@ serve(async (req) => {
 
   const content = `# OutReign
 
-> OutReign is sales operations software for B2B outbound teams. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified business emails, and send an AI-drafted first-touch email from one workflow in under 2 minutes.
+> OutReign is an AI SDR and cold email platform for founders and small B2B sales teams. Describe your ideal customer in plain English, get ranked prospects with verified emails, and let AI draft the outreach and work the replies. It replaces stitching together Apollo, Instantly, Outreach and Salesloft.
 
 Website: https://outreign.io
 Last updated: ${today}

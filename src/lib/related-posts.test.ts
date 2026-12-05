@@ -47,8 +47,9 @@ describe("every article leads somewhere", () => {
       // post's third link rather than its first.
       ["email-warmup", "email-deliverability-tips-for-automated-campaigns"],
       ["cold-email-infrastructure-guide", "email-warmup"],
-      ["what-is-icp-scoring", "icp-criteria-revenue-operations"],
-      ["icp-criteria-revenue-operations", "what-is-icp-scoring"],
+      // The ICP criteria guide was folded into b2b-icp-criteria-template.
+      ["what-is-icp-scoring", "b2b-icp-criteria-template"],
+      ["b2b-icp-criteria-template", "what-is-icp-scoring"],
       ["best-b2b-lead-generation-tools", "apollo-vs-instantly-vs-salesloft"],
       ["apollo-vs-instantly-vs-salesloft", "best-b2b-lead-generation-tools"],
     ];

@@ -3,9 +3,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { blogPostsMeta as staticPosts, type BlogPostMeta } from "@/data/blog-index";
 import type { BlogPost } from "@/data/blog-posts";
 import { searchGuides } from "@/data/search-guides";
+import { isRetired } from "@/data/retired-posts";
 
 const editorialSlugs = new Set(searchGuides.map((post) => post.slug));
 const initialPosts = [...searchGuides, ...staticPosts.filter((post) => !editorialSlugs.has(post.slug))]
+  .filter((post) => !isRetired(post.slug))
   .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 
 /** Fetches DB posts, merges with static seeds, sorted newest-first, deduped by slug. */
@@ -38,7 +40,8 @@ export function useAllBlogPosts() {
         publishedAt: (p.published_at as string).slice(0, 10),
       }));
 
-      const eligible = dbPosts.filter((post) => !editorialSlugs.has(post.slug));
+      // Retired articles redirect to the page that replaced them, so they stay off the list.
+      const eligible = dbPosts.filter((post) => !editorialSlugs.has(post.slug) && !isRetired(post.slug));
       const seen = new Set(eligible.map((p) => p.slug));
       const merged = [...eligible, ...initialPosts.filter((p) => !seen.has(p.slug))];
       merged.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
