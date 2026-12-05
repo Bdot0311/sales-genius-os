@@ -169,7 +169,7 @@ const SalesOperationsSoftware = () => {
               </ul>
               <div className="text-center mt-10">
                 <Link
-                  to="/apollo-alternative"
+                  to="/vs-apollo"
                   className="text-sm transition-colors"
                   style={{ color: "hsl(261 75% 65%)" }}
                   onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = "hsl(261 75% 80%)")}

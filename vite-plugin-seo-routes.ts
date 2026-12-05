@@ -5,6 +5,7 @@ import { COMPETITORS } from "./src/data/competitors";
 import { publicBlogPosts, mergePublicPosts } from "./src/data/public-blog-posts";
 import type { BlogPost } from "./src/data/blog-posts";
 import { searchGuides, APOLLO_GUIDE_PATH } from "./src/data/search-guides";
+import { DEFAULT_OG_IMAGE, withSocialVersion } from "./src/lib/seo-utils";
 
 /**
  * Build-time per-route head injection.
@@ -517,7 +518,7 @@ function renderSitemap(_buildDate: string): string {
     const lastmod = blogDates.get(route.path);
     const image =
       route.path === "/"
-        ? `\n    <image:image>\n      <image:loc>https://outreign.io/outreign-social-card.jpg?v=7</image:loc>\n      <image:title>Find Who To Sell To, Then Close Them.</image:title>\n    </image:image>`
+        ? `\n    <image:image>\n      <image:loc>${escapeHtml(withSocialVersion(DEFAULT_OG_IMAGE))}</image:loc>\n      <image:title>OutReign social card</image:title>\n    </image:image>`
         : "";
     return `  <url>\n    <loc>${escapeHtml(canonicalFor(route.path))}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ""}\n    <changefreq>${changefreqFor(route.path)}</changefreq>\n    <priority>${priorityFor(route.path)}</priority>${image}\n  </url>`;
   }).join("\n");

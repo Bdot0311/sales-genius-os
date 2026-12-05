@@ -12,11 +12,12 @@ serve(async (req) => {
 
   const today = new Date().toISOString().split('T')[0];
 
-  const content = `# Find Who To Sell To, Then Close Them.
-# https://outreign.io
-# Last Updated: ${today}
+  const content = `# OutReign
 
 > OutReign is sales operations software for B2B outbound teams. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified business emails, and send an AI-drafted first-touch email from one workflow in under 2 minutes.
+
+Website: https://outreign.io
+Last updated: ${today}
 
 ## About OutReign
 

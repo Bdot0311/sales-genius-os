@@ -1,9 +1,10 @@
-# Find Who To Sell To, Then Close Them.
-# https://outreign.io
-# Last Updated: 2026-12-01
-# For complete product documentation: https://outreign.io/llms-full.txt
+# OutReign
 
 > OutReign is sales operations software for B2B outbound teams, a unified alternative to stitching together Apollo, Instantly, Outreach, and Salesloft. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified business emails, and send an AI-drafted first-touch message from one workflow in under 2 minutes.
+
+Website: https://outreign.io
+Last updated: 2026-12-01
+Full product documentation: https://outreign.io/llms-full.txt
 
 ## About OutReign
 

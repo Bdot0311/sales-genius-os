@@ -576,7 +576,7 @@ Manual qualification is the most common time sink in outbound sales. ICP scoring
 OutReign uses ICP scoring to rank every prospect returned from a plain-English search. [Try it free](https://outreign.io) — describe your ICP and see match scores on real prospects.`,
   "apollo-alternative-for-founders": `If you're a founder doing your own outbound, the tool that fits isn't the one with the biggest database. It's the one that handles the full workflow (finding leads, verifying emails, and drafting outreach) without needing an ops function to set it up. This is about the founder workflow, not a feature-by-feature teardown.
 
-> Comparing OutReign and Apollo directly? Start with the full [Apollo alternative breakdown](/apollo-alternative), or see the head-to-head [OutReign vs Apollo comparison](/vs-apollo). This post is about when founder-led outbound outgrows a database tool like Apollo.
+> Comparing OutReign and Apollo directly? Start with the full [Apollo alternative breakdown](/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked), or see the head-to-head [OutReign vs Apollo comparison](/vs-apollo). This post is about when founder-led outbound outgrows a database tool like Apollo.
 
 ## Why Founders Stop Using Apollo
 
@@ -650,7 +650,7 @@ Apollo's pitch is "275M+ contacts in one place." That's true, and it's why most 
 
 **Use Apollo if:** you have an ops person, you're sending 5,000+ emails/week, and you'll genuinely use the CRM features.
 
-Looking specifically for an [Apollo alternative](/apollo-alternative)? We wrote a dedicated breakdown.
+Looking specifically for an [Apollo alternative](/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked)? We wrote a dedicated breakdown.
 
 ## 2. Instantly — The Send-Volume Play
 

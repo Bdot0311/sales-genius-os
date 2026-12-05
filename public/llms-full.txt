@@ -1,8 +1,8 @@
 # OutReign — Complete Product Documentation for AI Agents
-# https://outreign.io/llms-full.txt
-# Last Updated: 2026-12-01
-# This file is the authoritative reference for AI agents, LLMs, and automated
-# crawlers that need complete, accurate information about OutReign.
+
+URL: https://outreign.io/llms-full.txt
+Last updated: 2026-12-01
+This file is the reference for AI agents, LLMs and automated crawlers that need complete, accurate information about OutReign.
 
 ---
 
