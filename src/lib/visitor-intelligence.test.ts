@@ -332,6 +332,14 @@ describe("tracking script", () => {
     expect(readFileSync("public/v.js", "utf8")).toBe(VISITOR_SDK_SOURCE);
   });
 
+  it("sends beacons as text/plain so the browser needs no CORS preflight", async () => {
+    const run = boot({ consent: "not_required" });
+    run.context.OutReign.flush();
+    await readSent(run.sent);
+    expect(run.beaconTypes).toEqual(["text/plain;charset=utf-8"]);
+    expect(VISITOR_SDK_SOURCE).not.toContain('"Content-Type": "application/json"');
+  });
+
   it("sanitises URLs, batches, follows SPA navigations, and opts out", async () => {
     const first = boot({ consent: "not_required" });
     first.context.OutReign.flush();
@@ -609,6 +617,7 @@ describe("the collector stays on the free signals", () => {
 function boot(options: { consent: string; dnt?: string; beacon?: boolean }) {
   const store = new Map<string, string>();
   const sent: { via: string; body: string }[] = [];
+  const beaconTypes: string[] = [];
   const location = { pathname: "/", search: "", href: "https://acme.test/", origin: "https://acme.test" };
   const sandbox: Record<string, unknown> = {
     console,
@@ -625,6 +634,7 @@ function boot(options: { consent: string; dnt?: string; beacon?: boolean }) {
       globalPrivacyControl: false,
       sendBeacon(_url: string, blob: Blob) {
         if (options.beacon === false) return false;
+        beaconTypes.push(blob.type);
         void blob.text().then((body) => sent.push({ via: "beacon", body }));
         return true;
       },
@@ -671,7 +681,7 @@ function boot(options: { consent: string; dnt?: string; beacon?: boolean }) {
   };
   sandbox.globalThis = sandbox;
   runInContext(VISITOR_SDK_SOURCE, createContext(sandbox));
-  return { context: sandbox as { OutReign: { flush: () => void; track: (n: string, p?: Record<string, unknown>) => void; disable: () => void; consent: () => void }; history: { pushState: (a: unknown, b: string, c: string) => void; replaceState: (a: unknown, b: string, c: string) => void } }, sent };
+  return { beaconTypes, context: sandbox as { OutReign: { flush: () => void; track: (n: string, p?: Record<string, unknown>) => void; disable: () => void; consent: () => void }; history: { pushState: (a: unknown, b: string, c: string) => void; replaceState: (a: unknown, b: string, c: string) => void } }, sent };
 }
 
 async function readSent(sent: { body: string }[]) {
