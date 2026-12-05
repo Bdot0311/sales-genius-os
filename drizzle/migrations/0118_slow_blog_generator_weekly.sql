@@ -14,10 +14,23 @@
 -- Tuesday only for the first job; the second is paused, not deleted, so either
 -- can be restored with cron.alter_job. Both statements are no-ops when a job
 -- does not exist.
-SELECT cron.alter_job(jobid, schedule := '5 9 * * 2')
-FROM cron.job
-WHERE jobname = 'auto-generate-blog-post';
-
-SELECT cron.alter_job(jobid, active := false)
-FROM cron.job
-WHERE jobname = 'generate-blog-post-biweekly';
+-- Guarded like 0099: a database without pg_cron must not fail the migration.
+DO $$
+BEGIN
+  PERFORM cron.alter_job(jobid, schedule := '5 9 * * 2')
+  FROM cron.job
+  WHERE jobname = 'auto-generate-blog-post';
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END;
+$$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  PERFORM cron.alter_job(jobid, active := false)
+  FROM cron.job
+  WHERE jobname = 'generate-blog-post-biweekly';
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END;
+$$;
