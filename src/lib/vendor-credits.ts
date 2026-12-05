@@ -16,6 +16,8 @@ export interface VendorBalance {
   unit?: string;
   breakdown: Record<string, number> | null;
   unlimited?: boolean;
+  /** Set only when the latest read failed and this is the last good one. */
+  read_at?: string | null;
 }
 
 export interface VendorRow {

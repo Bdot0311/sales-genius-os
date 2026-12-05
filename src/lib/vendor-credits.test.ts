@@ -105,3 +105,10 @@ describe("a vendor whose balance could not be read says why", () => {
     expect(noBalanceText(row("coldiq", { balance_note: "  " }))).toContain("No balance reading");
   });
 });
+
+describe("a balance kept from an earlier read says how old it is", () => {
+  it("shows when it was last read", () => {
+    const card = readFileSync("src/components/admin/VendorCreditsCard.tsx", "utf8");
+    expect(card).toContain("b.read_at ? ` · last read ");
+  });
+});

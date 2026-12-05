@@ -99,6 +99,8 @@ interface ProviderRow {
     unit: string;
     breakdown: Record<string, number> | null;
     unlimited?: boolean;
+    /** Set only when the latest read failed and this is the last good one. */
+    read_at?: string | null;
   };
   /** Why a vendor with a balance call gave no number (never a key). */
   balance_note?: string | null;
