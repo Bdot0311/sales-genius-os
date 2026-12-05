@@ -827,6 +827,13 @@
       "when": 1796428060000,
       "tag": "0117_admin_list_active_users",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796428120000,
+      "tag": "0118_slow_blog_generator_weekly",
+      "breakpoints": true
     }
   ]
 }
