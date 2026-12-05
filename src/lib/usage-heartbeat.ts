@@ -33,10 +33,15 @@ const newId = () => {
   }
 };
 
+const SEEN_KEY = "_or_usage_seen";
+/** A tab left open overnight is a new visit when it comes back, not one long one. */
+export const IDLE_SPLIT_MS = 30 * 60_000;
+
 const sessionId = (): string => {
   try {
     const existing = sessionStorage.getItem(SESSION_KEY);
-    if (existing) return existing;
+    const seen = Number(sessionStorage.getItem(SEEN_KEY) || 0);
+    if (existing && seen && Date.now() - seen < IDLE_SPLIT_MS) return existing;
     const id = newId();
     sessionStorage.setItem(SESSION_KEY, id);
     return id;
@@ -44,6 +49,23 @@ const sessionId = (): string => {
     return newId();
   }
 };
+
+const markSeen = () => {
+  try {
+    sessionStorage.setItem(SEEN_KEY, String(Date.now()));
+  } catch { /* noop */ }
+};
+
+let lastTouch = 0;
+
+/** Start a fresh session row after a long idle gap, so "time in app" stays honest. */
+function rollIfIdle() {
+  if (lastTouch && Date.now() - lastTouch >= IDLE_SPLIT_MS) {
+    sid = sessionId();
+    views = 1;
+    pathSince = Date.now();
+  }
+}
 
 let started = false;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -58,6 +80,9 @@ const isMobile = () =>
 
 async function touch(path: string) {
   if (!userId) return;
+  rollIfIdle();
+  lastTouch = Date.now();
+  markSeen();
   try {
     await supabase.from("user_activity_sessions").upsert(
       {
@@ -128,4 +153,5 @@ export function stopUsageTracking(): void {
   timer = null;
   started = false;
   userId = null;
+  lastTouch = 0;
 }
