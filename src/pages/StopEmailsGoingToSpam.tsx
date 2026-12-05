@@ -55,7 +55,7 @@ const StopEmailsGoingToSpam = () => (
   <>
     <SEOHead
       title="How to Stop Your Cold Emails Going to Spam | OutReign"
-      description="Five things decide whether cold email reaches the inbox, and the words in your email are the least important of them. What to fix, in the order that actually moves placement."
+      description="Five things decide whether cold email reaches the inbox, and your wording matters least. What to fix, in the order that actually moves placement."
       canonicalUrl="https://outreign.io/stop-emails-going-to-spam"
     />
     <BreadcrumbSchema items={[{ name: "Home", url: "https://outreign.io/" }, { name: "Stop emails going to spam", url: "https://outreign.io/stop-emails-going-to-spam" }]} />

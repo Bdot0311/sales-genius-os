@@ -6,7 +6,7 @@ import { publicBlogPosts, mergePublicPosts } from "./src/data/public-blog-posts"
 import type { BlogPost } from "./src/data/blog-posts";
 import { searchGuides, APOLLO_GUIDE_PATH } from "./src/data/search-guides";
 import { RETIRED_POSTS } from "./src/data/retired-posts";
-import { DEFAULT_OG_IMAGE, withSocialVersion } from "./src/lib/seo-utils";
+import { DEFAULT_OG_IMAGE, withSocialVersion, articleSearchTitle } from "./src/lib/seo-utils";
 
 /**
  * Build-time per-route head injection.
@@ -81,7 +81,7 @@ const ROUTES: RouteMeta[] = [
     path: "/security",
     title: "Security & Data Protection | OutReign",
     description:
-      "How OutReign protects your data: encryption in transit and at rest, least-privilege access, GDPR and CCPA compliance, SOC 2 Type II in progress, and continuous monitoring.",
+      "How OutReign protects your data: encryption in transit and at rest, least-privilege access, GDPR and CCPA compliance, and SOC 2 Type II in progress.",
   },
   {
     path: "/accessibility",
@@ -111,7 +111,7 @@ const ROUTES: RouteMeta[] = [
     path: "/sales-operations-software",
     title: "Sales Operations Software for B2B Outbound Teams | OutReign",
     description:
-      "OutReign is sales operations software built for outbound B2B teams. Plain-English lead search, SMTP-verified emails, AI drafting, and reply management in one platform.",
+      "Sales operations software for outbound B2B teams: plain-English lead search, SMTP-verified emails, AI drafting and reply management in one platform.",
   },
   {
     path: "/ai-sdr-agent",
@@ -126,7 +126,7 @@ const ROUTES: RouteMeta[] = [
     path: "/ai-agent-skills",
     title: "Agent Skills: Teach Your AI SDR How You Work | OutReign",
     description:
-      "Write a skill once, then invoke it by name. '/our-icp draft these' applies your own instructions to that request. Premade skills on every plan, custom ones on paid plans.",
+      "Write a skill once and call it by name: '/our-icp draft these' applies your own instructions. Premade skills on every plan, custom skills on paid plans.",
     socialTitle: "Teach the agent how you work, once.",
     socialDescription:
       "Invoke a skill by name and the agent follows your instructions for that request. Ten premade skills free on every plan.",
@@ -135,7 +135,7 @@ const ROUTES: RouteMeta[] = [
     path: "/stop-emails-going-to-spam",
     title: "How to Stop Your Cold Emails Going to Spam | OutReign",
     description:
-      "Five things decide whether cold email reaches the inbox, and the words in your email are the least important of them. What to fix, in the order that actually moves placement.",
+      "Five things decide whether cold email reaches the inbox, and your wording matters least. What to fix, in the order that actually moves placement.",
     socialTitle: "Your cold email copy is not why you are in spam.",
     socialDescription:
       "Authentication, bounces and sending volume decide placement. The wording comes last. What to fix, in order.",
@@ -144,7 +144,7 @@ const ROUTES: RouteMeta[] = [
     path: "/prospect-research",
     title: "Research Every Prospect Without Spending 20 Minutes Each | OutReign",
     description:
-      "One person cannot hand-research every account. How to get a researched, personalised first email for each lead without doing the reading yourself, what it costs, and where it stops.",
+      "Get a researched, personalised first email for every lead without doing the reading yourself: how it works, what it costs, and where it stops.",
     socialTitle: "You cannot research every company before you email it. So do not.",
     socialDescription:
       "The research runs per lead, the draft quotes what it found, and you approve it. Free plan included.",
@@ -153,7 +153,7 @@ const ROUTES: RouteMeta[] = [
     path: "/cold-email-software",
     title: "Cold Email Software That Lands in the Inbox | OutReign",
     description:
-      "OutReign is cold email software built for replies: ICP scoring picks who to email, SMTP verification keeps you out of spam, and AI drafts every message. Free plan included.",
+      "Cold email software built for replies: ICP scoring picks who to email, SMTP verification keeps you out of spam, and AI drafts every message. Free plan included.",
     socialTitle: "Cold email software built for replies, not just sends.",
     socialDescription:
       "ICP scoring, SMTP-verified emails, and AI-drafted cold email — in one platform. Free plan included.",
@@ -338,7 +338,7 @@ function contentRoutes(): RouteMeta[] {
     },
     ...BLOG_POSTS.map((post) => ({
       path: `/blog/${post.slug}`,
-      title: `${post.title} | OutReign`,
+      title: articleSearchTitle(post),
       description: clampDescription(post.description),
     })),
     ...helpCategories.map((category) => ({
