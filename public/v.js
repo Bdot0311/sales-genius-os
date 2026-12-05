@@ -105,12 +105,15 @@
     try {
       var payload = JSON.stringify(body);
       if (root.navigator && typeof root.navigator.sendBeacon === "function") {
-        var blob = new root.Blob([payload], { type: "application/json" });
+        // text/plain keeps this a simple request. A JSON beacon needs a CORS
+        // preflight, and beacons carry credentials, which "*" cannot allow,
+        // so browsers dropped every real visit while still returning true.
+        var blob = new root.Blob([payload], { type: "text/plain;charset=UTF-8" });
         if (root.navigator.sendBeacon(endpoint, blob)) return;
       }
     } catch (e) { /* fetch fallback below */ }
     try {
-      root.fetch(endpoint, { method: "POST", mode: "cors", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(function () {});
+      root.fetch(endpoint, { method: "POST", mode: "cors", keepalive: true, headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) }).catch(function () {});
     } catch (e2) { /* fail silent */ }
   }
 

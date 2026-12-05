@@ -12,9 +12,11 @@ export const HeroSection = () => {
   const navigate = useNavigate();
   const [demoOpen, setDemoOpen] = useState(false);
 
+  // The fixed header is 4rem tall plus its border, so 3.5rem of top padding
+  // left the "New" badge tucked under it on phones.
   return (
     <section
-      className="relative flex flex-col items-center justify-start overflow-hidden px-0 pt-[calc(env(safe-area-inset-top)+3.5rem)] sm:pt-[calc(env(safe-area-inset-top)+7.5rem)]"
+      className="relative flex flex-col items-center justify-start overflow-hidden px-0 pt-[calc(env(safe-area-inset-top)+5.5rem)] sm:pt-[calc(env(safe-area-inset-top)+7.5rem)]"
       aria-labelledby="hero-heading"
     >
       <div className="relative z-20 mx-auto flex w-full max-w-[38rem] flex-col items-center px-5 text-center sm:max-w-5xl sm:px-6">
@@ -104,9 +106,9 @@ export const HeroSection = () => {
           className="mb-3 flex max-w-[21rem] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs leading-tight text-foreground/90 sm:flex-nowrap"
         >
           100 free lead searches
-          <span className="w-px h-3 bg-foreground/20 inline-block" />
+          <span className="hidden h-3 w-px bg-foreground/20 sm:inline-block" aria-hidden="true" />
           14-day trial on paid plans
-          <span className="w-px h-3 bg-foreground/20 inline-block" />
+          <span className="hidden h-3 w-px bg-foreground/20 sm:inline-block" aria-hidden="true" />
           Built with you on a call
         </p>
 
