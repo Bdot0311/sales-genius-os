@@ -23,21 +23,26 @@ CREATE OR REPLACE FUNCTION public.cron_http_post(
   headers jsonb DEFAULT '{"Content-Type": "application/json"}'::jsonb,
   timeout_milliseconds integer DEFAULT 60000
 ) RETURNS bigint
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = public, extensions
 AS $$
-  SELECT net.http_post(
+BEGIN
+  RETURN net.http_post(
     url := url,
     body := body,
     params := params,
     headers := headers,
     timeout_milliseconds := timeout_milliseconds
   );
+END;
 $$;
 
--- SECURITY INVOKER adds no rights: a caller still needs EXECUTE on net.http_post,
--- so existing trigger functions keep working exactly as before.
+-- SECURITY INVOKER adds no rights: a caller still needs EXECUTE on net.http_post.
+-- Every caller in this repo is SECURITY DEFINER or a cron job, so both run as
+-- the owner. Keep it off the public API so no one can call it over RPC.
+REVOKE ALL ON FUNCTION public.cron_http_post(text, jsonb, jsonb, jsonb, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.cron_http_post(text, jsonb, jsonb, jsonb, integer) TO service_role;
 
 DO $timeout$
 DECLARE
