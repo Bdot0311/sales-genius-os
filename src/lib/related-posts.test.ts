@@ -47,8 +47,8 @@ describe("every article leads somewhere", () => {
       // post's third link rather than its first.
       ["email-warmup", "email-deliverability-tips-for-automated-campaigns"],
       ["cold-email-infrastructure-guide", "email-warmup"],
-      ["what-is-icp-scoring", "icp-criteria-revenue-operations"],
-      ["icp-criteria-revenue-operations", "what-is-icp-scoring"],
+      // The ICP pair went with icp-criteria-revenue-operations, which was
+      // folded into b2b-icp-criteria-template (src/data/retired-posts.ts).
       ["best-b2b-lead-generation-tools", "apollo-vs-instantly-vs-salesloft"],
       ["apollo-vs-instantly-vs-salesloft", "best-b2b-lead-generation-tools"],
     ];

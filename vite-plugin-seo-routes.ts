@@ -5,6 +5,8 @@ import { COMPETITORS } from "./src/data/competitors";
 import { publicBlogPosts, mergePublicPosts } from "./src/data/public-blog-posts";
 import type { BlogPost } from "./src/data/blog-posts";
 import { searchGuides, APOLLO_GUIDE_PATH } from "./src/data/search-guides";
+import { RETIRED_POSTS } from "./src/data/retired-posts";
+import { DEFAULT_OG_IMAGE, withSocialVersion } from "./src/lib/seo-utils";
 
 /**
  * Build-time per-route head injection.
@@ -62,9 +64,9 @@ interface RouteMeta {
 const ROUTES: RouteMeta[] = [
   {
     path: "/",
-    title: "Outbound Superpowers for Lean Sales Teams — OutReign",
+    title: "AI SDR & Cold Email Software for Small B2B Teams | OutReign",
     description:
-      "Give your outbound superpowers: find ranked leads with verified emails, send personal outreach, and let AI work the follow-ups and replies. Start free.",
+      "AI SDR and cold email software for founders and small B2B teams. Get ranked prospects with verified emails, then let AI draft outreach and work the replies.",
     socialTitle: "Outbound superpowers. Headcount of one.",
     socialDescription:
       "Ranked prospects, verified emails, and AI that works your replies.",
@@ -366,6 +368,36 @@ let CONTENT_ROUTES: RouteMeta[] = contentRoutes();
 
 let ALL_ROUTES: RouteMeta[] = [...ROUTES, ...CONTENT_ROUTES];
 
+/**
+ * Old URLs that forward to the page that now answers the same question.
+ *
+ * The site is served from Cloudflare over a static origin, so this repository
+ * cannot send a 301. Each old URL instead gets a file whose canonical names the
+ * target and whose meta refresh forwards at once, which Google treats as a
+ * permanent redirect, and the app's own route forwards a visitor too. None of
+ * them is listed in the sitemap or the crawler link index.
+ */
+const REDIRECTS: Readonly<Record<string, string>> = {
+  "/apollo-alternative": APOLLO_GUIDE_PATH,
+  ...Object.fromEntries(Object.entries(RETIRED_POSTS).map(([slug, target]) => [`/blog/${slug}`, target])),
+};
+
+const isRedirect = (path: string): boolean => path in REDIRECTS;
+
+/** A file for each retired article URL, titled like the page it forwards to. */
+function redirectRoutes(): RouteMeta[] {
+  return Object.keys(REDIRECTS)
+    .filter((path) => !ALL_ROUTES.some((route) => route.path === path))
+    .map((path) => {
+      const target = ALL_ROUTES.find((route) => route.path === REDIRECTS[path]);
+      return {
+        path,
+        title: target?.title ?? "OutReign",
+        description: target?.description ?? "",
+      };
+    });
+}
+
 const escapeHtml = (value: string): string =>
   value
     .replace(/&/g, "&amp;")
@@ -391,7 +423,7 @@ const canonicalFor = (path: string): string =>
 function renderLinkIndex(currentPath: string): string {
   const group = (heading: string, routes: RouteMeta[]) => {
     const items = routes
-      .filter((r) => r.path !== currentPath)
+      .filter((r) => r.path !== currentPath && !isRedirect(r.path))
       .map(
         (r) =>
           `<li><a href="${escapeHtml(canonicalFor(r.path))}">${escapeHtml(r.title)}</a></li>`,
@@ -429,7 +461,7 @@ function renderRouteHtml(baseHtml: string, meta: RouteMeta): string {
   const description = escapeHtml(meta.description);
   const socialTitle = escapeHtml(meta.socialTitle ?? meta.title);
   const socialDescription = escapeHtml(meta.socialDescription ?? meta.description);
-  const canonical = escapeHtml(canonicalFor(meta.path === "/apollo-alternative" ? APOLLO_GUIDE_PATH : meta.path));
+  const canonical = escapeHtml(canonicalFor(REDIRECTS[meta.path] ?? meta.path));
 
   const replacements: Array<[RegExp, string]> = [
     [/<title>[\s\S]*?<\/title>/, `<title>${title}</title>`],
@@ -451,8 +483,8 @@ function renderRouteHtml(baseHtml: string, meta: RouteMeta): string {
     // a description quoting a price is ordinary.
     html = html.replace(pattern, () => value);
   }
-  if (meta.path === "/apollo-alternative") {
-    html = html.replace("</head>", () => `<meta http-equiv="refresh" content="0;url=${APOLLO_GUIDE_PATH}"></head>`);
+  if (isRedirect(meta.path)) {
+    html = html.replace("</head>", () => `<meta http-equiv="refresh" content="0;url=${escapeHtml(REDIRECTS[meta.path])}"></head>`);
   }
   if (meta.path.startsWith("/blog/")) {
     const post = publicBlogPosts.find((p) => `/blog/${p.slug}` === meta.path);
@@ -496,7 +528,6 @@ function renderSitemap(_buildDate: string): string {
     if (
       path === "/pricing" ||
       path.startsWith("/vs-") ||
-      path === "/apollo-alternative" ||
       path.startsWith("/alternatives/")
     ) {
       // Commercial intent: someone searching these has already decided to move.
@@ -513,11 +544,11 @@ function renderSitemap(_buildDate: string): string {
     return "monthly";
   };
 
-  const urls = ALL_ROUTES.filter((route) => route.path !== "/apollo-alternative").map((route) => {
+  const urls = ALL_ROUTES.filter((route) => !isRedirect(route.path)).map((route) => {
     const lastmod = blogDates.get(route.path);
     const image =
       route.path === "/"
-        ? `\n    <image:image>\n      <image:loc>https://outreign.io/outreign-social-card.jpg?v=7</image:loc>\n      <image:title>Find Who To Sell To, Then Close Them.</image:title>\n    </image:image>`
+        ? `\n    <image:image>\n      <image:loc>${escapeHtml(withSocialVersion(DEFAULT_OG_IMAGE))}</image:loc>\n      <image:title>OutReign social card</image:title>\n    </image:image>`
         : "";
     return `  <url>\n    <loc>${escapeHtml(canonicalFor(route.path))}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ""}\n    <changefreq>${changefreqFor(route.path)}</changefreq>\n    <priority>${priorityFor(route.path)}</priority>${image}\n  </url>`;
   }).join("\n");
@@ -548,7 +579,7 @@ export function seoRoutesPlugin(): Plugin {
       }
       const baseHtml = indexAsset.source;
 
-      for (const meta of ALL_ROUTES) {
+      for (const meta of [...ALL_ROUTES, ...redirectRoutes()]) {
         const html = renderRouteHtml(baseHtml, meta);
         if (meta.path === "/") {
           // Rewrite the root index.html in place so the homepage (and the SPA

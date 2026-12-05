@@ -75,13 +75,14 @@ for (const { route, file } of routes().sort((a, b) => a.route.localeCompare(b.ro
   const ogUrl = attr(h.match(/<meta[^>]+property=["']og:url["'][^>]*>/i)?.[0], "content");
   // The route's own URL. "/" keeps its slash; every other route is a directory.
   /*
-   * /apollo-alternative is a deliberate redirect stub: vite-plugin-seo-routes
-   * points its canonical at the guide it forwards to and ships a meta refresh.
-   * Asserting it points at itself would be asserting the opposite of what the
-   * page is for.
+   * A redirect stub (/apollo-alternative, and every retired article in
+   * src/data/retired-posts.ts) points its canonical at the page it forwards to
+   * and ships a meta refresh to that same path. Asserting it points at itself
+   * would be asserting the opposite of what the page is for, so its expected
+   * canonical is the refresh target instead.
    */
-  const REDIRECT_STUBS = { "/apollo-alternative/": "/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked" };
-  const target = REDIRECT_STUBS[route] ?? route;
+  const refresh = h.match(/<meta[^>]+http-equiv=["']refresh["'][^>]*content=["']0;url=([^"']+)["']/i)?.[1];
+  const target = refresh ?? route;
   const expected = `${ORIGIN}${target}`.replace(/(.+)\/$/, "$1");
   const norm = (u) => (u ?? "").replace(/(.+)\/$/, "$1");
   if (norm(canonical) !== norm(expected)) reasons.push(`canonical is ${canonical}, expected ${expected}`);

@@ -37,7 +37,7 @@ const footerLinks = {
     { label: "vs RocketReach", href: "/vs-rocketreach" },
     { label: "vs Lusha", href: "/vs-lusha" },
     { label: "vs ZoomInfo", href: "/vs-zoominfo" },
-    { label: "Why Switch", href: "/apollo-alternative" },
+    { label: "Why Switch", href: "/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked" },
   ],
   resources: [
     { label: "Blog", href: "/blog" },
@@ -337,7 +337,7 @@ export const FooterSection = () => {
               </a>
             </div>
             <p className="text-sm text-center" style={{ color: "hsl(var(--foreground) / 0.6)" }}>
-              © {new Date().getFullYear()} BDØT Industries LLC. All rights reserved.
+              © {new Date().getFullYear()} BDØT Industries. All rights reserved.
             </p>
           </div>
         </div>

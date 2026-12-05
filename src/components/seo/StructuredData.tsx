@@ -1,3 +1,5 @@
+import { OUTREIGN_DESCRIPTION } from "@/lib/seo-utils";
+
 const BASE_URL = 'https://outreign.io';
 
 interface FAQItem {
@@ -76,7 +78,7 @@ const JsonLdScript = ({ schema }: { schema: object }) => (
 // Organization Schema for brand recognition - Enhanced for AEO
 export const OrganizationSchema = ({
   name = "OutReign",
-  description = "OutReign is a B2B lead discovery and outbound email platform. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified emails, and send AI-drafted first-touch emails — all from one workflow.",
+  description = OUTREIGN_DESCRIPTION,
   url = BASE_URL,
   logo = "https://outreign.io/outreign-logo.webp"
 }: OrganizationSchemaProps) => {
@@ -85,7 +87,7 @@ export const OrganizationSchema = ({
     "@type": "Organization",
     "@id": `${BASE_URL}/#organization`,
     "name": name,
-    "legalName": "BDØT Industries LLC",
+    "legalName": "BDØT Industries",
     "alternateName": ["OutReign Platform"],
     "description": description,
     "url": url,
@@ -177,7 +179,7 @@ export const SoftwareApplicationSchema = () => {
     "applicationCategory": "BusinessApplication",
     "applicationSubCategory": "B2B Lead Generation Software",
     "operatingSystem": "Web Browser (Chrome, Firefox, Safari, Edge)",
-    "description": "OutReign turns your ICP into ranked prospects with SMTP-verified contact data and AI-drafted first-touch emails, in a few minutes. Describe your ideal customer in plain English and get back contacts ranked by fit, each with a draft already written.",
+    "description": OUTREIGN_DESCRIPTION,
     "url": BASE_URL,
     "downloadUrl": `${BASE_URL}/auth`,
     "screenshot": "https://outreign.io/outreign-og.png",
@@ -323,7 +325,7 @@ export const WebSiteSchema = () => {
     "name": "OutReign",
     "alternateName": "OutReign - AI Sales Platform",
     "url": BASE_URL,
-    "description": "OutReign is a B2B lead discovery and outbound email platform. Describe your ideal customer in plain English, get ranked prospects with SMTP-verified emails, and send AI-drafted first-touch emails from one workflow.",
+    "description": OUTREIGN_DESCRIPTION,
     "publisher": {
       "@type": "Organization",
       "@id": `${BASE_URL}/#organization`

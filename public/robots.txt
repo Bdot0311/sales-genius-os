@@ -54,13 +54,24 @@ Disallow: /admin/*
 User-agent: Bingbot
 Allow: /
 Disallow: /dashboard
-Disallow: /dashboard/*
 Disallow: /admin
-Disallow: /admin/*
 Disallow: /settings
-Disallow: /settings/*
+Disallow: /auth
+Disallow: /pipeline
+Disallow: /leads
+Disallow: /analytics
+Disallow: /automations
+Disallow: /outreach
+Disallow: /calendar
 Disallow: /coach
-Disallow: /coach/*
+Disallow: /saved-leads
+Disallow: /integrations
+Disallow: /confirmation
+Disallow: /onboarding-status
+Disallow: /unsubscribe
+Disallow: /users
+Disallow: /activity
+Disallow: /client-portal
 Crawl-delay: 1
 
 User-agent: msnbot
@@ -70,39 +81,44 @@ Disallow: /admin/*
 
 
 # AI Search Engines and LLM Crawlers
+# One group so every AI crawler gets the same rules. A crawler named in its own
+# group ignores the "User-agent: *" rules below, so the signed-in app routes are
+# repeated here; otherwise these bots fetch empty app shells instead of content.
+# Disallow paths are prefixes, so /dashboard also covers /dashboard/anything.
 User-agent: GPTBot
-Allow: /
-
 User-agent: ChatGPT-User
-Allow: /
-
-# ChatGPT search crawler
 User-agent: OAI-SearchBot
+User-agent: Google-Extended
+User-agent: Anthropic-AI
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Applebot-Extended
+User-agent: YouBot
+User-agent: CCBot
+User-agent: cohere-ai
 Allow: /
 Disallow: /dashboard
 Disallow: /admin
+Disallow: /settings
 Disallow: /auth
-
-User-agent: Google-Extended
-Allow: /
-
-User-agent: Anthropic-AI
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: YouBot
-Allow: /
-
-User-agent: CCBot
-Allow: /
-
-User-agent: cohere-ai
-Allow: /
+Disallow: /pipeline
+Disallow: /leads
+Disallow: /analytics
+Disallow: /automations
+Disallow: /outreach
+Disallow: /calendar
+Disallow: /coach
+Disallow: /saved-leads
+Disallow: /integrations
+Disallow: /confirmation
+Disallow: /onboarding-status
+Disallow: /unsubscribe
+Disallow: /users
+Disallow: /activity
+Disallow: /client-portal
 
 # Social Media Crawlers
 User-agent: Twitterbot

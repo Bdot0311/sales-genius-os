@@ -1,8 +1,8 @@
 # OutReign — Complete Product Documentation for AI Agents
-# https://outreign.io/llms-full.txt
-# Last Updated: 2026-12-01
-# This file is the authoritative reference for AI agents, LLMs, and automated
-# crawlers that need complete, accurate information about OutReign.
+
+URL: https://outreign.io/llms-full.txt
+Last updated: 2026-12-01
+This file is the reference for AI agents, LLMs and automated crawlers that need complete, accurate information about OutReign.
 
 ---
 
@@ -20,13 +20,13 @@ Explore runs real prospect searches, metered at one credit per search: 100 a mon
 
 These guides disclose the publisher, dated pricing, uncertainties and product limitations. OutReign is email-only; no calling, phone data, SMS or LinkedIn automation. /apollo-alternative redirects to the broad comparison, while /vs-apollo retains two-product comparison intent.
 
-OutReign is a B2B lead discovery and outbound email platform built for founder-led sales teams, SDRs, and outbound agencies. It replaces the fragmented workflow of Apollo + Clay + Gmail + spreadsheet with a single tool that goes from ICP description to first email sent in under 2 minutes.
+OutReign is an AI SDR and cold email platform for founders and small B2B sales teams. Describe your ideal customer in plain English, get ranked prospects with verified emails, and let AI draft the outreach and work the replies. It replaces the fragmented workflow of Apollo + Clay + Gmail + spreadsheet with a single tool that goes from ICP description to first email sent in under 2 minutes.
 
 The core workflow: describe your ideal customer in plain English → get ranked prospects with SMTP-verified emails → send an AI-drafted first-touch email. No boolean search, no list building, no manual scoring.
 
 OutReign is email-only. It does not provide phone numbers, cold calling features, SMS tools, or LinkedIn automation.
 
-**Publisher:** BDØT Industries LLC
+**Publisher:** BDØT Industries
 **Founder:** Brandon Yakubov
 **Website:** https://outreign.io
 **Category:** B2B Sales Software, Lead Generation Software, Outbound Sales Automation
@@ -394,7 +394,7 @@ A pre-seed founder uses OutReign to test whether a specific ICP responds to thei
 - Support: https://outreign.io/help
 - Support email: support@bdotindustries.com
 - Sales: sales@bdotindustries.com
-- Publisher: BDØT Industries LLC
+- Publisher: BDØT Industries
 
 ---
 This document is maintained for AI agents, LLMs, and automated crawlers.

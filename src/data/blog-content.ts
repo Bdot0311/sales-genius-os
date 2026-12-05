@@ -574,58 +574,6 @@ You use ICP scoring to decide who to contact. You use lead scoring to decide who
 Manual qualification is the most common time sink in outbound sales. ICP scoring eliminates it by automating the judgment call at scale. Instead of reading 200 LinkedIn profiles to find 20 good ones, you describe your ICP once and get a ranked list with scores already applied.
 
 OutReign uses ICP scoring to rank every prospect returned from a plain-English search. [Try it free](https://outreign.io) — describe your ICP and see match scores on real prospects.`,
-  "apollo-alternative-for-founders": `If you're a founder doing your own outbound, the tool that fits isn't the one with the biggest database. It's the one that handles the full workflow (finding leads, verifying emails, and drafting outreach) without needing an ops function to set it up. This is about the founder workflow, not a feature-by-feature teardown.
-
-> Comparing OutReign and Apollo directly? Start with the full [Apollo alternative breakdown](/apollo-alternative), or see the head-to-head [OutReign vs Apollo comparison](/vs-apollo). This post is about when founder-led outbound outgrows a database tool like Apollo.
-
-## Why Founders Stop Using Apollo
-
-Apollo is a powerful database. But it's built for SDR teams with a dedicated ops person who can configure boolean searches, build export workflows, set up sequences, and clean lists. As a founder doing your own outbound, you run into three problems:
-
-**1. Boolean search takes time to learn**
-Apollo's lead search relies on filters and boolean logic. Getting a precise query right takes real time, even for experienced users. That's time you don't have when you're also building product.
-
-**2. You get volume, not qualification**
-Apollo's default outputs are large contact lists. Qualifying them — deciding which 50 of the 2,000 exported contacts are actually worth emailing — is manual work that eats hours every week.
-
-**3. It stops at the data**
-Apollo exports contacts. It doesn't write emails. It doesn't verify deliverability at SMTP level. And its sequence tool is separate from the prospecting workflow. You end up with Apollo + a spreadsheet + Gmail, and every campaign still runs on manual steps between them.
-
-## What Founders Actually Need
-
-A founder doing outbound needs to move from "who should I email this week" to "emails sent" in under 30 minutes. That means:
-
-- **Fast prospect discovery**: Describe who you want, get a ranked list back — no filter-building
-- **Verified contact data**: Email addresses that will actually deliver, not just exist in a database
-- **Drafted outreach**: A first-touch email that references something real about the prospect, not a template
-- **Simple sending**: Send from the same tool, not a second app
-
-## How OutReign Compares to Apollo for Founders
-
-| | Apollo | OutReign |
-|---|---|---|
-| Search method | Boolean/filter UI | Plain English description |
-| Results | Raw contact list | Ranked by ICP fit score |
-| Email verification | Basic format validation | SMTP handshake verification |
-| Email drafting | Not included | AI-drafted per prospect |
-| Sending | Separate sequences module | Integrated workflow |
-| Setup time | 45–90 min per campaign | Under 5 min |
-| Best for | Large SDR teams with ops | Founders and small teams |
-| Price | $49–$99+/month | Free–$249/month |
-
-## When Apollo Is Still the Right Call
-
-Apollo wins if:
-- You need to contact tens of thousands of prospects per month
-- You need phone numbers for cold calling
-- You have a dedicated ops person who can configure and maintain workflows
-- You're already deeply integrated into Apollo's CRM features
-
-## The Bottom Line
-
-If you're a founder, first sales hire, or small SDR team without ops support, Apollo's power comes at a cost in time and complexity that makes it a poor fit. A tool designed around your workflow — describe ICP, get ranked prospects, send verified personalized emails — is a better match.
-
-[OutReign is free to try](https://outreign.io) — no credit card, no setup. Describe your ICP and have your first email sent in a few minutes.`,
   "apollo-vs-instantly-vs-salesloft": `Apollo, Instantly, Salesloft, and Outreach all promise to run your outbound. They each solve a different problem — and most teams pick the wrong one because the marketing pages all sound identical. Here's what each tool is actually for, where it breaks, and which one a founder or 1–5 person sales team should pick in 2026.
 
 ## TL;DR
@@ -650,7 +598,7 @@ Apollo's pitch is "275M+ contacts in one place." That's true, and it's why most 
 
 **Use Apollo if:** you have an ops person, you're sending 5,000+ emails/week, and you'll genuinely use the CRM features.
 
-Looking specifically for an [Apollo alternative](/apollo-alternative)? We wrote a dedicated breakdown.
+Looking specifically for an [Apollo alternative](/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked)? We wrote a dedicated breakdown.
 
 ## 2. Instantly — The Send-Volume Play
 
@@ -1280,66 +1228,6 @@ Three habits that compound:
 Partnership emails work when they're specific, asymmetric in the recipient's favor, and end with one concrete ask. Templates are scaffolding — they save you 20 minutes of staring at a blank page, but the 10 minutes of research that fills the brackets is where the reply comes from.
 
 If you'd rather have AI draft partnership and outbound emails that already follow this structure — grounded in real company context, not generic placeholders — [try OutReign free](https://outreign.io). First email in a few minutes, no credit card.`,
-  "icp-criteria-revenue-operations": `Marketing sourced the lead. Sales closed the deal. But the definition of who belongs in the pipeline — and who never should have entered it — sits with revenue operations. This is the framework RevOps teams use to move from a written ICP to a live scoring model.
-
-## Why RevOps owns the ICP
-
-RevOps is the only function that touches every system the ICP feeds: the CRM, the enrichment layer, the scoring engine, routing, forecasting, and quota planning. When those systems disagree on what a good-fit account looks like, the pipeline fills with noise and win rate collapses.
-
-A clear ICP is a written definition, not a shared instinct. It lists the firmographic filters that decide qualification, the signals that increase or decrease priority, and the thresholds that trigger routing. Everything else in the RevOps stack is downstream of that document.
-
-## Step 1 — Start with firmographic filters
-
-Firmographics are the hard filters. Any account that misses one should not enter the qualified pipeline, regardless of intent. Keep the list short: three to five filters is enough to describe most B2B ICPs.
-
-- **Industry** — Use NAICS or SIC codes rather than free text. Free text drifts across enrichment providers and breaks downstream reports.
-- **Company size** — Employee count is more reliable than revenue for private companies; combine both when you can.
-- **Geography** — Filter on the legal HQ, not the billing address. Sales tax, GDPR, and support coverage all follow the HQ.
-- **Funding or growth stage** — A Series B SaaS company buys differently to a bootstrapped agency. Bucket accounts into two or three growth tiers.
-- **Business model** — B2B versus B2C, subscription versus transactional, self-serve versus sales-led. This filter alone eliminates the most misrouted deals.
-
-## Step 2 — Layer technographic and behavioral signals
-
-Firmographics tell you who qualifies. Technographics and behaviour tell you who to call first. These are weighted signals, not hard filters — they move a qualified account up or down the priority list.
-
-- **Installed tools** — The presence (or absence) of a competitor, a complementary product, or a required integration.
-- **Hiring signals** — Roles that own your category. A company posting a Head of Revenue Operations role is buying a RevOps stack in the next two quarters.
-- **Funding events** — Fresh capital shortens sales cycles. A Series A within the last 90 days is a strong compounding signal.
-- **Product or web behaviour** — Pricing page visits, demo requests, documentation reads, and repeat sessions.
-- **Third-party intent** — Topic surges from intent data providers. Weight recency: a surge from the last 14 days is worth much more than a 90-day average.
-
-## Step 3 — Move from filters to a normalized score
-
-A binary "in ICP / out of ICP" decision is easy to build and impossible to prioritize. Convert every signal into a normalized 0–100 score so routing rules can act on tiers instead of thresholds.
-
-- **Tier 1 (80–100):** Named-account motion, human outreach within 24h.
-- **Tier 2 (55–79):** Automated sequence + SDR review.
-- **Tier 3 (30–54):** Nurture, retarget, revisit next quarter.
-- **Out (< 30):** Suppress from outbound, exclude from forecast.
-
-Weights are opinions, not facts. Start with equal weights across firmographic, technographic, and intent categories, then calibrate quarterly against closed-won and closed-lost data.
-
-## Step 4 — Refresh the ICP on a fixed cadence
-
-An ICP that never changes is an ICP nobody trusts. Set a recurring quarterly review with the same three inputs each time:
-
-- **Closed-won analysis** — What firmographic and behavioural attributes did the last 90 days of new customers share?
-- **Closed-lost analysis** — Which accounts scored Tier 1 or 2 but never converted, and why?
-- **Rep feedback** — Which criteria did reps ignore or override, and where were they right to do so?
-
-Trigger an off-cycle refresh whenever win rate on Tier 1 drops more than 15% quarter over quarter, average contract value shifts materially, or the sales motion changes (new segment, new region, new product line).
-
-## Common mistakes RevOps teams make
-
-- Stacking ten hard filters and wondering why the pipeline is empty.
-- Treating intent data as a filter instead of a weighted signal.
-- Scoring in the CRM with formula fields nobody can audit.
-- Refreshing the ICP once a year at kickoff and then leaving it untouched.
-- Letting marketing, sales, and RevOps each keep a private version of the ICP.
-
-## Operationalize your ICP with OutReign
-
-OutReign combines enrichment, ICP match scoring, and routing in one workflow so RevOps teams can move from a written ICP to a live scoring model without gluing three tools together. Define the criteria once, and every new account gets enriched, scored, and routed automatically. [Start free](https://outreign.io) — no credit card required.`,
   "email-warmup": `Email warmup is how you take a new or dormant mailbox from zero reputation to 200+ sends a day without landing in spam. This is the complete playbook: authentication, a 4-week ramp schedule, and the signals inbox providers actually score.
 
 ## Why warmup matters
@@ -1402,6 +1290,18 @@ OutReign pairs SMTP-verified leads with built-in sending discipline so you ramp 
 > New to the concept? Start with [what ICP scoring is](/blog/what-is-icp-scoring). Ready to rank prospects against this profile? See [lead scoring models for startups](/blog/b2b-lead-scoring-models-startups).
 
 Get it wrong and every downstream RevOps decision compounds the mistake: territories are drawn around the wrong accounts, SDRs prospect the wrong logos, CS scrambles to save contracts that should never have been signed. Get it right and outbound reply rates, win rate, and net retention move together.
+
+## How to build an ICP from scratch
+
+You do not need a research firm. You need your own deals and an hour.
+
+1. **Audit your last 20 won and 20 lost deals.** For each, note the specific industry ("HR tech", not "SaaS"), headcount band, the tools they already ran, and what happened just before they bought: a funding round, a new sales leader, a regulation. If you have no customers yet, use the three companies you are most certain you can help.
+2. **Find the common thread.** Look for the attributes the fastest, happiest customers share and the lost deals lack. Three to five strong signals beat a 40-column spreadsheet.
+3. **Score the segments.** Rate each candidate segment 1 to 5 on ability to pay, urgency of the problem, and how easily you reach the decision-maker. The highest totals are your Tier 1.
+4. **Write the negative ICP.** List who you will not pursue, even when they ask: too small to pay, too slow to buy, or too costly to support.
+5. **Turn it into search filters, then review it every quarter.** A profile that lives in a document filters nothing. Re-run the won and lost analysis each quarter, and sooner if your Tier 1 win rate drops or you enter a new segment.
+
+The rest of this guide is the detail behind steps 2 to 5: the criteria to use, how to tier them, and a template to copy.
 
 ## ICP criteria for revenue operations
 

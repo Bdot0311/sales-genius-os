@@ -10,10 +10,10 @@ const featured = [
     blurb: "Side-by-side breakdown of pricing, data quality, and deliverability across the three most-asked alternatives.",
   },
   {
-    slug: "apollo-alternative-for-founders",
+    slug: "7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked",
     eyebrow: "Guide",
-    title: "Founder-led outbound: why Apollo fights you",
-    blurb: "Apollo is built for SDR teams with ops support. Here's the simpler setup that fits a founder doing their own outbound.",
+    title: "7 Apollo.io alternatives for small B2B teams",
+    blurb: "Seven Apollo alternatives compared by workflow, pricing and limitations, with the prices dated and sourced.",
   },
   {
     slug: "how-to-find-b2b-leads-without-boolean-search",

@@ -146,6 +146,7 @@ describe("the pages a crawler can read without running JavaScript", () => {
     const UNLINKED: Record<string, string> = {
       "/demo": "the footer opens it as a dialog rather than navigating, so there is no href to find",
       "/install": "redirects straight to the extension store",
+      "/apollo-alternative": "a redirect stub kept for old bookmarks; links go straight to the Apollo guide it redirects to",
     };
     /**
      * A link can be built rather than written. The eight /alternatives pages

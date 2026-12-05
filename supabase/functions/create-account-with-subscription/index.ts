@@ -181,7 +181,7 @@ serve(async (req) => {
                   <tr>
                     <td bgcolor="#0f0f0f" align="center" style="background-color: #0f0f0f; padding: 24px 36px; border-top: 1px solid #2a2a2a; border-radius: 0 0 16px 16px;">
                       <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #52525b; font-size: 12px; margin: 0;">
-                        © ${new Date().getFullYear()} BDØT Industries LLC. All rights reserved.
+                        © ${new Date().getFullYear()} BDØT Industries. All rights reserved.
                       </p>
                     </td>
                   </tr>
