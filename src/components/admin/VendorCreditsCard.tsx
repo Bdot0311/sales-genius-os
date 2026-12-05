@@ -110,8 +110,9 @@ export const VendorCreditsCard = () => {
                     {b?.unlimited
                       ? "Unlimited plan"
                       : b && b.remaining !== null
-                        ? `${formatCredits(b.remaining)}${b.limit ? ` of ${formatCredits(b.limit)}` : ""} credits left` +
-                          (b.resets_on ? ` · renews ${formatDistanceToNow(new Date(b.resets_on), { addSuffix: true })}` : "")
+                        ? `${formatCredits(b.remaining)}${b.limit ? ` of ${formatCredits(b.limit)}` : ""} ${b.unit === "tokens" ? "tokens" : "credits"} left` +
+                          (b.resets_on ? ` · renews ${formatDistanceToNow(new Date(b.resets_on), { addSuffix: true })}` : "") +
+                          (b.read_at ? ` · last read ${formatDistanceToNow(new Date(b.read_at), { addSuffix: true })}` : "")
                         : r.out_of_credits
                           ? `Out of credit${r.since ? ` since ${formatDistanceToNow(new Date(r.since), { addSuffix: true })}` : ""}. Searches skip it until it is topped up.`
                           : noBalanceText(r)}
