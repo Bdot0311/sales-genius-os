@@ -66,7 +66,7 @@ const AgentSkills = () => (
   <>
     <SEOHead
       title="Agent Skills: Teach Your AI SDR How You Work | OutReign"
-      description="Write a skill once, then invoke it by name. '/our-icp draft these' applies your own instructions to that request. Premade skills on every plan, custom ones on paid plans."
+      description="Write a skill once and call it by name: '/our-icp draft these' applies your own instructions. Premade skills on every plan, custom skills on paid plans."
       canonicalUrl="https://outreign.io/ai-agent-skills"
     />
     <BreadcrumbSchema items={[{ name: "Home", url: "https://outreign.io/" }, { name: "Agent Skills", url: "https://outreign.io/ai-agent-skills" }]} />

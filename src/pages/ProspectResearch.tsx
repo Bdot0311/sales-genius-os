@@ -58,7 +58,7 @@ const ProspectResearch = () => (
   <>
     <SEOHead
       title="Research Every Prospect Without Spending 20 Minutes Each | OutReign"
-      description="One person cannot hand-research every account. Here is how to get a researched, personalised first email for each lead without doing the reading yourself, what it costs, and where it stops."
+      description="Get a researched, personalised first email for every lead without doing the reading yourself: how it works, what it costs, and where it stops."
       canonicalUrl="https://outreign.io/prospect-research"
     />
     <BreadcrumbSchema items={[{ name: "Home", url: "https://outreign.io/" }, { name: "Prospect research", url: "https://outreign.io/prospect-research" }]} />

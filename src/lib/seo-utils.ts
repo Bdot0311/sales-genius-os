@@ -125,18 +125,68 @@ export function truncateText(text: string, maxLength: number): string {
 }
 
 /**
- * Generate page title with site name suffix
+ * Longest <title> worth sending. Bing's Site Scan reports anything over 70
+ * characters as "Title too long", and both engines cut the result line there.
+ */
+export const SEARCH_TITLE_MAX = 70;
+
+/** Words a shortened title must not end on, because the sentence reads cut off. */
+const DANGLING_WORDS = new Set([
+  'a', 'an', 'and', 'or', 'the', 'to', 'of', 'for', 'with', 'in', 'on', 'vs', 'by', 'from', 'your',
+]);
+
+/**
+ * Bring a title under SEARCH_TITLE_MAX without an ellipsis: drop a trailing
+ * parenthetical, then cut on a word boundary and trim any connecting word or
+ * punctuation left hanging at the end.
+ */
+export function clampTitle(title: string, max = SEARCH_TITLE_MAX): string {
+  let clean = title.replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  clean = clean.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (clean.length <= max) return clean;
+  const words = clean.slice(0, max + 1).split(' ');
+  if (clean.length > max) words.pop();
+  while (words.length > 1 && DANGLING_WORDS.has(words[words.length - 1].toLowerCase().replace(/[^a-z]/g, ''))) {
+    words.pop();
+  }
+  return words.join(' ').replace(/[\s:;,.\-–—|]+$/, '');
+}
+
+/**
+ * Generate page title with site name suffix.
+ *
+ * The suffix is added only when it fits under SEARCH_TITLE_MAX. A long article
+ * title keeps its own words instead, because those are what people search for.
  */
 export function formatPageTitle(title: string, siteName = 'OutReign'): string {
   const lowerTitle = title.toLowerCase().trim();
   if (lowerTitle.includes(siteName.toLowerCase())) {
-    return title;
+    return clampTitle(title);
   }
   // If the title is already the brand tagline, keep it as the exact homepage title.
   if (lowerTitle === BRAND.tagline.toLowerCase()) {
     return title;
   }
-  return `${title} | ${siteName}`;
+  const branded = `${title} | ${siteName}`;
+  if (branded.length <= SEARCH_TITLE_MAX) return branded;
+  return clampTitle(title);
+}
+
+/**
+ * Search titles for articles whose own headline is too long to shorten by
+ * cutting words. Keyed by slug; the on-page headline is unchanged.
+ */
+export const ARTICLE_SEARCH_TITLES: Record<string, string> = {
+  'b2b-email-verification-guide': 'B2B Email Verification: Clean Data, Better Deliverability',
+  'b2b-buying-intent-signals': "B2B Buying Intent Signals: Spot Who's Ready to Buy",
+  'apollo-vs-instantly-vs-salesloft': 'Apollo vs Instantly vs Salesloft: Which Should You Use?',
+  'what-is-icp-scoring': 'What Is ICP Scoring? Why It Replaces Manual Qualification',
+};
+
+/** The <title> for an article: its search title if one is set, then formatPageTitle. */
+export function articleSearchTitle(post: { slug: string; title: string }): string {
+  return formatPageTitle(ARTICLE_SEARCH_TITLES[post.slug] ?? post.title);
 }
 
 /**

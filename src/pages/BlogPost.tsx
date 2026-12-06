@@ -1,6 +1,7 @@
 import { useParams, Link, Navigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { SEOHead, BreadcrumbSchema, ArticleSchema } from "@/components/seo";
+import { ARTICLE_SEARCH_TITLES } from "@/lib/seo-utils";
 import { useBlogPost } from "@/hooks/useBlogPosts";
 import { relatedPosts } from "@/lib/related-posts";
 import { comparisonLinks } from "@/lib/comparison-links";
@@ -228,7 +229,7 @@ const BlogPost = () => {
   return (
     <>
       <SEOHead
-        title={post.title}
+        title={ARTICLE_SEARCH_TITLES[post.slug] ?? post.title}
         description={post.description}
         keywords={post.keywords.join(", ")}
         ogType="article"
