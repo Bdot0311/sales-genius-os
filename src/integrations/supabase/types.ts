@@ -8802,6 +8802,7 @@ export type Database = {
           verified_email_at: string
         }[]
       }
+      admin_list_active_users: { Args: { _days: number }; Returns: Json }
       admin_list_signup_responses: {
         Args: { _limit?: number }
         Returns: {
