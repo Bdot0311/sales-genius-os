@@ -9346,6 +9346,16 @@ export type Database = {
         Args: { _sent_email_id: string }
         Returns: undefined
       }
+      cron_http_post: {
+        Args: {
+          body?: Json
+          headers?: Json
+          params?: Json
+          timeout_milliseconds?: number
+          url: string
+        }
+        Returns: number
+      }
       current_month_start_utc: {
         Args: Record<PropertyKey, never>
         Returns: string
