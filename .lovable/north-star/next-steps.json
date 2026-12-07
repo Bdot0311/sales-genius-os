@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "run_id": "01a25251-7ccb-72ad-b32d-9288f0d7a61f",
+  "refreshed_at": "2026-12-07T21:08:34.499706479Z",
+  "period": "30 November – 7 December 2026",
+  "window": {
+    "from": "2026-11-30",
+    "to": "2026-12-07",
+    "visits": 357
+  },
+  "reports": [
+    "reports/User behaviour 2026-12-07.html"
+  ],
+  "steps": [
+    {
+      "id": "home-try-search",
+      "title": "Let home visitors try a plain-English prospect search",
+      "status": "open",
+      "why": "7 of 112 visits that started on the home page reached sign-in.",
+      "problem": "Few home page visitors reach sign-in",
+      "cause": "The likely cause is that the home page only describes ranked prospects, so visitors can't see any for their own customer before making an account.",
+      "kind": "feature",
+      "target": {
+        "metric": "Meetings booked by prospects from outreach each week",
+        "window_days": 30
+      },
+      "cta": "Add a try-it search box",
+      "change": "Put a describe-your-customer box at the top of the home page, so visitors see sample prospects.",
+      "message": "Add a box on my home page where visitors describe their ideal customer in plain English and see a few sample prospects before signing up, with a sign-up button to see the rest. Only 7 of 112 visits that started on the home page reached sign-in this week. This is next step home-try-search from reports/User behaviour 2026-12-07.html, listed in .lovable/north-star/next-steps.json.",
+      "reports": [
+        "reports/User behaviour 2026-12-07.html"
+      ],
+      "journey_step": "Arrived on the site",
+      "context": "Week of 30 Nov to 7 Dec 2026: 357 visits, of which 103 looked automated and are left out of every count below (94 one-page visits from Singapore with no time on page and no taps, 9 one-page visits that sat on sign-in or pricing for exactly about 1,000 seconds). 222 visits started on a public page; 112 started on the home page, 91 of them opened no second page, 14 opened pricing and 7 reached sign-in, all 7 then got into the app. A page error from the prerendered page being replaced hit 81 of the 91 home visits that left and 17 of the 21 that went on, so it does not explain the leaving. The home page already has Start free and Book a call buttons and a demo video link. The free plan gives 100 lead searches a month but cannot reveal contacts, so the sample should show prospects without contact details."
+    },
+    {
+      "id": "blog-inline-signup",
+      "title": "Invite readers to try OutReign inside each article",
+      "status": "open",
+      "why": "0 of 53 visits that started on a blog article reached sign-in.",
+      "problem": "Blog readers leave without reaching sign-in",
+      "cause": "The only invitation to try the product inside an article sits after its last paragraph, so readers who leave earlier never see it.",
+      "kind": "change",
+      "target": {
+        "metric": "Meetings booked by prospects from outreach each week",
+        "window_days": 30
+      },
+      "cta": "Invite readers mid-article",
+      "change": "Add a try-it card after each article's opening, tied to its topic, so readers can start free.",
+      "message": "Add a short invitation to try OutReign early in each blog article, tied to the article's topic, besides the one at the end. None of the 53 visits that started on a blog article reached sign-in this week. This is next step blog-inline-signup from reports/User behaviour 2026-12-07.html, listed in .lovable/north-star/next-steps.json.",
+      "reports": [
+        "reports/User behaviour 2026-12-07.html"
+      ],
+      "journey_step": "Arrived on the site",
+      "context": "Week of 30 Nov to 7 Dec 2026, 103 automated-looking visits left out. 53 visits started on a blog article, all on computers; 6 opened a second page, 1 opened pricing and 0 reached sign-in. Blog visits came mostly from search (23 visits from Google across the site). Each article page has the top bar's Start free button and a Try OutReign free card with Get started free after the article body. Articles come from the blog posts list and a build-time snapshot, so the card belongs in the article page layout, not in each post's text."
+    },
+    {
+      "id": "outlook-mailbox-connection",
+      "title": "Let customers send outreach from their Outlook mailbox",
+      "status": "open",
+      "problem": "Sales teams on Outlook can't send outreach from their own mailbox",
+      "cause": "The integrations page connects only Google mailboxes, though the pricing page lists Outlook on every plan.",
+      "kind": "feature",
+      "target": {
+        "metric": "Meetings booked by prospects from outreach each week",
+        "window_days": 30
+      },
+      "cta": "Add Outlook mailboxes",
+      "change": "Offer Outlook beside Google on the integrations page, so Microsoft 365 teams can send.",
+      "message": "Connect Outlook to send personalized outreach emails from OutReign and help me manage replies in the unified inbox. Each customer should be able to connect their own Outlook or Microsoft 365 mailbox on the integrations page the same way they connect Google today, since my pricing page already lists Outlook on every plan. This is next step outlook-mailbox-connection in .lovable/north-star/next-steps.json.",
+      "context": "From the app's code: the integrations page offers Google (Gmail and Calendar), Calendly, Slack, Zapier, HubSpot and Salesforce; there is no Outlook or Microsoft sign-in for mailboxes, while the pricing page lists Gmail, Outlook, CRMs and Calendly under every plan and the security page mentions connecting Outlook. Sending, reply sync into the inbox and booking-link replies run from the connected Google mailbox. Microsoft Outlook is among the connectors picked for this project; each customer needs their own mailbox connection, not only the builder's."
+    }
+  ]
+}
