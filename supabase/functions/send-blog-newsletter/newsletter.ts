@@ -44,40 +44,48 @@ export function buildNewsletter(post: PublishedArticle, template: string, html: 
     html: template.replace(/\{\{([A-Z_]+)\}\}/g, (_, key: string) => values[key] ?? ""),
     plain_text: `${post.title}\n${post.description}\n${date}\n\n${post.content}\n\nTip of the week\n${articleText(excerpt)}\n\nView email: *|ARCHIVE|*\nPreferences: *|UPDATE_PROFILE|*\nUnsubscribe: *|UNSUB|*\n*|LIST:ADDRESSLINE|*`,
     expectedArticleText: articleText(html),
+    articleHtml: styled,
+    tipHtml: tip.replace(/<h([34])/g, '<h$1 style="color:#925cf0"').replace('<p style="padding-top:16px">', '<p style="color:#f8f5ee;padding-top:16px">'),
+    blogUrl: values.BLOG_URL,
   };
 }
 
-export interface MailchimpClient {
+export interface GhostClient {
   <T>(path: string, method?: string, body?: unknown): Promise<T>;
+}
+
+/** Article body as one Ghost HTML card so the approved dark styling survives Ghost's editor conversion. */
+export function ghostCardHtml(newsletter: ReturnType<typeof buildNewsletter>) {
+  return `<!--kg-card-begin: html--><div style="background:#000000;padding:24px;border-radius:8px">${newsletter.articleHtml}${newsletter.tipHtml}<p style="padding-top:16px"><a style="color:#b79aef" href="${newsletter.blogUrl}">View this article on the OutReign blog</a></p></div><!--kg-card-end: html-->`;
 }
 
 export async function deliverNewsletter(options: {
   post: PublishedArticle;
   newsletter: ReturnType<typeof buildNewsletter>;
-  audienceId: string;
-  fromEmail: string;
-  mailchimp: MailchimpClient;
-  save: (status: string, campaignId: string) => Promise<void>;
+  newsletterSlug: string;
+  ghost: GhostClient;
+  save: (status: string, ghostPostId: string) => Promise<void>;
 }) {
-  const { post, newsletter, audienceId, fromEmail, mailchimp, save } = options;
-  // Do not set template_id: Mailchimp's multichannel template erased the approved content previously.
-  const campaign = await mailchimp<{ id: string }>("campaigns", "POST", {
-    type: "regular",
-    recipients: { list_id: audienceId }, // Mailchimp regular campaigns target subscribed contacts only.
-    settings: { subject_line: post.title, preview_text: post.description, title: `OutReign blog — ${post.slug}`, from_name: "OutReign", reply_to: fromEmail, inline_css: true, auto_footer: false },
+  const { post, newsletter, newsletterSlug, ghost, save } = options;
+  // A Ghost post already using this slug means an earlier attempt got far enough; never send twice.
+  const existing = await ghost<{ posts: unknown[] }>(`/posts/?filter=slug:'${post.slug.replace(/'/g, "")}'&fields=id,status&limit=1`);
+  if (existing.posts?.length) throw new Error("A Ghost post with this slug already exists; inspect it before retrying");
+  const created = await ghost<{ posts: { id: string; updated_at: string }[] }>("/posts/?source=html", "POST", {
+    posts: [{ title: post.title, slug: post.slug, custom_excerpt: post.description.slice(0, 300), html: ghostCardHtml(newsletter), status: "draft" }],
   });
-  if (!campaign.id) throw new Error("Mailchimp did not return a campaign ID");
-  await save("processing", campaign.id);
-  await mailchimp(`campaigns/${campaign.id}/content`, "PUT", { html: newsletter.html, plain_text: newsletter.plain_text });
-  const content = await mailchimp<{ html?: string; plain_text?: string }>(`campaigns/${campaign.id}/content`);
-  if (!content.html || !content.plain_text || !articleText(content.html).includes(newsletter.expectedArticleText)) {
-    throw new Error("Mailchimp saved content is missing the full article; send stopped");
+  const draft = created.posts?.[0];
+  if (!draft?.id) throw new Error("Ghost did not return a post ID");
+  await save("processing", draft.id);
+  const saved = await ghost<{ posts: { html?: string; updated_at: string }[] }>(`/posts/${draft.id}/?formats=html`);
+  const current = saved.posts?.[0];
+  if (!current?.html || !articleText(current.html).includes(newsletter.expectedArticleText)) {
+    throw new Error("Ghost saved content is missing the full article; send stopped");
   }
-  const checklist = await mailchimp<{ is_ready: boolean; items?: unknown[] }>(`campaigns/${campaign.id}/send-checklist`);
-  if (!checklist.is_ready) throw new Error(`Mailchimp campaign not ready: ${JSON.stringify(checklist.items ?? [])}`);
-  // Persist the irreversible-send boundary BEFORE calling Mailchimp. Never automatically replay it.
-  await save("sending", campaign.id);
-  await mailchimp(`campaigns/${campaign.id}/actions/send`, "POST");
-  await save("accepted", campaign.id);
-  return campaign.id;
+  // Persist the irreversible-send boundary BEFORE publishing with email. Never automatically replay it.
+  await save("sending", draft.id);
+  await ghost(`/posts/${draft.id}/?newsletter=${encodeURIComponent(newsletterSlug)}&email_segment=all`, "PUT", {
+    posts: [{ status: "published", updated_at: current.updated_at }],
+  });
+  await save("accepted", draft.id);
+  return draft.id;
 }

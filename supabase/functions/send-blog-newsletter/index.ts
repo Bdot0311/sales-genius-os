@@ -2,12 +2,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { marked } from "npm:marked@18.2.1";
 import sanitizeHtml from "npm:sanitize-html@2.18.2";
-import { crypto } from "jsr:@std/crypto";
-import { encodeHex } from "jsr:@std/encoding/hex";
 import { z } from "npm:zod@3";
 import { requireServiceRole } from "../_shared/internal-auth.ts";
 import { blogEmailTemplate } from "./template.ts";
-import { buildNewsletter, deliverNewsletter, type PublishedArticle, type MailchimpClient } from "./newsletter.ts";
+import { buildNewsletter, deliverNewsletter, type PublishedArticle, type GhostClient } from "./newsletter.ts";
 import { processSignupImports } from "./signup-import.ts";
 
 const Article = z.object({ title: z.string().min(1), description: z.string(), content: z.string().min(1), slug: z.string().min(1), published_at: z.string().datetime({ offset: true }) });
@@ -23,24 +21,22 @@ Deno.serve(async (req) => {
   if (!input.success) return json({ error: "Invalid request" }, 400);
   const url = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const siteUrl = Deno.env.get("MAILCHIMP_BLOG_SITE_URL");
-  const gateway = Deno.env.get("MAILCHIMP_GATEWAY_URL");
-  const audienceId = Deno.env.get("MAILCHIMP_BLOG_AUDIENCE_ID");
-  const fromEmail = Deno.env.get("MAILCHIMP_BLOG_FROM_EMAIL");
+  const siteUrl = Deno.env.get("MAILCHIMP_BLOG_SITE_URL") ?? "https://outreign.io";
   const lovableKey = Deno.env.get("LOVABLE_API_KEY");
-  const connectionKey = Deno.env.get("MAILCHIMP_MARKETING_API_KEY");
-  if (!url || !key || !siteUrl || !gateway || !audienceId || !fromEmail || !lovableKey || !connectionKey) return json({ success: false, error: "Mailchimp blog delivery configuration missing" });
+  const connectionKey = Deno.env.get("GHOST_API_KEY");
+  const newsletterSlug = Deno.env.get("GHOST_NEWSLETTER_SLUG") ?? "default-newsletter";
+  if (!url || !key || !lovableKey || !connectionKey) return json({ success: false, error: "Ghost blog delivery configuration missing" });
   const db = createClient(url, key);
   let deliveryId: string | undefined;
   let campaignId: string | undefined;
   let sending = false;
-  const mailchimp: MailchimpClient = async <T>(path: string, method = "GET", body?: unknown): Promise<T> => {
-    const response = await fetch(`${gateway.replace(/\/$/, "")}/${path}`, {
+  const ghost: GhostClient = async <T>(path: string, method = "GET", body?: unknown): Promise<T> => {
+    const response = await fetch(`https://connector-gateway.lovable.dev/ghost${path}`, {
       method,
       headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connectionKey, "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!response.ok) throw new Error(`Mailchimp [${response.status}]: ${await response.text()}`);
+    if (!response.ok) throw new Error(`Ghost [${response.status}]: ${await response.text()}`);
     return response.status === 204 ? undefined as T : await response.json() as T;
   };
   try {
@@ -49,8 +45,12 @@ Deno.serve(async (req) => {
       const { error: resetError } = await db.from('mailchimp_signup_imports').update({ status: 'pending' }).eq('status', 'processing').eq('opted_in', true).lt('updated_at', new Date(Date.now() - 30 * 60_000).toISOString());
       if (resetError) throw new Error(resetError.message);
       imports = await processSignupImports({
-        audienceId, mailchimp,
-        hash: async email => encodeHex(await crypto.subtle.digest('MD5', new TextEncoder().encode(email))),
+        ghost,
+        newsletterId: await (async () => {
+          const { newsletters } = await ghost<{ newsletters: { id: string; slug: string }[] }>(`/newsletters/?filter=slug:'${newsletterSlug}'&limit=1`);
+          if (!newsletters?.[0]) throw new Error("Ghost newsletter not found");
+          return newsletters[0].id;
+        })(),
         claim: async () => {
           const { data, error } = await db.rpc('claim_mailchimp_signup_import');
           if (error) throw new Error(error.message);
@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
       post = Article.parse(data);
     } else {
       // Crashes/ambiguous provider sends stop for review, not a duplicate email.
-      const { error: staleError } = await db.from("blog_mailchimp_deliveries").update({ status: "needs_review", error: "Interrupted delivery: inspect saved Mailchimp campaign before retrying", updated_at: new Date().toISOString() }).in("status", ["processing", "sending"]).lt("updated_at", new Date(Date.now() - 30 * 60_000).toISOString());
+      const { error: staleError } = await db.from("blog_mailchimp_deliveries").update({ status: "needs_review", error: "Interrupted delivery: inspect the Ghost post before retrying", updated_at: new Date().toISOString() }).in("status", ["processing", "sending"]).lt("updated_at", new Date(Date.now() - 30 * 60_000).toISOString());
       if (staleError) throw new Error(staleError.message);
       const { data, error } = await db.rpc("claim_blog_mailchimp_delivery");
       if (error) throw new Error(error.message);
@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
       const { error } = await db.from("blog_mailchimp_deliveries").update({ status, campaign_id: id, updated_at: new Date().toISOString(), error: null }).eq("id", deliveryId);
       if (error) throw new Error(`Delivery state write failed: ${error.message}`);
     };
-    await deliverNewsletter({ post, newsletter, audienceId, fromEmail, mailchimp, save });
+    await deliverNewsletter({ post, newsletter, newsletterSlug, ghost, save });
     return json({ success: true, status: "accepted", campaign_id: campaignId });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

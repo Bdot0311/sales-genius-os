@@ -1,4 +1,4 @@
-import type { MailchimpClient } from './newsletter.ts';
+import type { GhostClient } from './newsletter.ts';
 
 export interface SignupImport {
   user_id: string;
@@ -7,24 +7,24 @@ export interface SignupImport {
   attempts: number;
 }
 
-export async function importSignup(email: string, audienceId: string, mailchimp: MailchimpClient, hash: (email: string) => Promise<string>) {
+export async function importSignup(email: string, ghost: GhostClient, newsletterId: string) {
   const normalized = email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw new Error('Invalid signup email');
-  const member = await mailchimp<{ status: string }>(`lists/${audienceId}/members/${await hash(normalized)}`, 'PUT', {
-    email_address: normalized,
-    // Existing unsubscribed/cleaned/pending members retain their choice.
-    status_if_new: 'subscribed',
+  if (!/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/.test(normalized)) throw new Error('Invalid signup email');
+  const found = await ghost<{ members: { status: string }[] }>(`/members/?filter=email:'${normalized}'&limit=1`);
+  // Existing members keep their own subscription choices.
+  if (found.members?.length) return 'existing';
+  const created = await ghost<{ members: { status: string }[] }>('/members/', 'POST', {
+    members: [{ email: normalized, labels: ['outreign-signup'], newsletters: [{ id: newsletterId }] }],
   });
-  if (!member.status) throw new Error('Mailchimp member status missing');
-  return member.status;
+  if (!created.members?.[0]) throw new Error('Ghost member missing');
+  return 'subscribed';
 }
 
 export async function processSignupImports(options: {
   claim: () => Promise<SignupImport | undefined>;
   save: (job: SignupImport, status: 'synced' | 'pending' | 'failed', memberStatus: string | null, error: string | null) => Promise<void>;
-  mailchimp: MailchimpClient;
-  audienceId: string;
-  hash: (email: string) => Promise<string>;
+  ghost: GhostClient;
+  newsletterId: string;
 }) {
   let synced = 0;
   let failed = 0;
@@ -32,16 +32,16 @@ export async function processSignupImports(options: {
     const job = await options.claim();
     if (!job) break;
     try {
-      const status = await importSignup(job.email, options.audienceId, options.mailchimp, options.hash);
+      const status = await importSignup(job.email, options.ghost, options.newsletterId);
       await options.save(job, 'synced', status, null);
       synced++;
     } catch (error) {
-      // Transport/429/5xx retries are safe: the member PUT is idempotent.
+      // Retries are safe: an existing member is detected before any create.
       const message = error instanceof Error ? error.message : String(error);
       const transient = /\[(429|5\d\d)\]|fetch|network|timeout/i.test(message);
       await options.save(job, transient && job.attempts < 3 ? 'pending' : 'failed', null, message.split(job.email).join('[email]').slice(0, 2000));
       failed++;
-      if (transient) break; // Respect provider pressure; existing hourly recovery handles retry.
+      if (transient) break;
     }
   }
   return { synced, failed };
