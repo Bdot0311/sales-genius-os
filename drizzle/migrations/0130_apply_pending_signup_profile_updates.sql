@@ -1,0 +1,1 @@
+INSERT INTO public.schema_contract (table_name, column_name, note) VALUES ('profiles', 'job_title', 'Signup and Settings profile job title') ON CONFLICT (table_name, column_name) DO UPDATE SET note = EXCLUDED.note;
