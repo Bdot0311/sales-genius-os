@@ -1975,10 +1975,15 @@ serve(async (req) => {
         const cfg = config as any;
         const { data: teamRows, error: teamError } = await admin
           .from("agent_configs")
-          .select("id, agent_name, role, reports_to")
+          .select("id, agent_name, role, reports_to, allowed_tools")
           .eq("user_id", userId);
         if (teamError) throw teamError;
-        const rows = (teamRows ?? []) as (TeamMember & { reports_to: string | null })[];
+        // Each employee's effective tools, so the lead knows who can do what
+        // instead of refusing work an employee could take.
+        const rows = ((teamRows ?? []) as (TeamMember & { reports_to: string | null })[]).map((r) => ({
+          ...r,
+          allowed_tools: allowedToolsFor(r as any),
+        }));
         const names = new Map(rows.map((r) => [r.id, r.agent_name?.trim() || "Unnamed agent"]));
         teamNames = names;
         teamEmployees = rows.filter((r) => r.reports_to === cfg.id);
