@@ -68,16 +68,38 @@ function event(path = "/pricing") {
 }
 
 describe("visitor ingest", () => {
-  it("skips hosted Supabase's AWS Global Accelerator hop and reads the visitor", () => {
-    // Every live visit stored a 99.82/99.83.x address (AS16509), so every
-    // visitor classified as "a cloud provider range".
-    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.83.106.7", realIp: "99.83.106.7" })).toBe("198.51.100.44");
-    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.82.168.3" })).toBe("198.51.100.44");
-    expect(clientAddress({ forwardedFor: "198.51.100.44, 99.83.106.7", realIp: "99.83.106.7" }).ip).toBe("198.51.100.44");
+  it("does not store or rate-limit the hop left of Global Accelerator", () => {
+    // The gateway's peer is the accelerator: it is both X-Real-IP and the
+    // rightmost hop. The address to its left is whatever the caller sent.
+    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.83.106.7", realIp: "99.83.106.7" })).toBe("99.83.106.7");
+    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.82.168.3" })).toBe("99.82.168.3");
+    expect(clientAddress({
+      forwardedFor: "203.0.113.9, 198.51.100.44, 99.83.106.7",
+      realIp: "99.83.106.7",
+    }).ip).toBe("99.83.106.7");
     // Only the platform hop present: unchanged, not dropped.
     expect(trustedClientIp({ forwardedFor: "99.83.106.7", realIp: "99.83.106.7" })).toBe("99.83.106.7");
+    // The caller replaced X-Forwarded-For. X-Real-IP is still the accelerator.
+    expect(trustedClientIp({ forwardedFor: "198.51.100.44", realIp: "99.83.106.7" })).toBe("99.83.106.7");
     // An ordinary AWS address that is not Global Accelerator is still a visitor.
     expect(trustedClientIp({ forwardedFor: "52.94.10.1" })).toBe("52.94.10.1");
+
+    const forged = { forwardedFor: "203.0.113.9, 99.83.106.7", realIp: "99.83.106.7" };
+    const addr = clientAddress(forged);
+    expect(addr.ip).toBe("99.83.106.7");
+    expect(addr.exclusionCandidates).not.toContain("203.0.113.9");
+    expect(addr.rateIdentities).toEqual(["99.83.106.0/24"]);
+    const plan = planIngest({
+      ...base,
+      body: { site_id: SITE.id, consent: true, events: [event()] },
+      forwardedFor: forged.forwardedFor,
+      realIp: forged.realIp,
+    });
+    // 203.0.113.0/24 is on this site's exclude list. The forged left hop must
+    // not decide exclusion and must not open its own rate bucket.
+    expect(plan.ok).toBe(true);
+    if (plan.ok) expect(plan.ip).toBe("99.83.106.7");
+    expect(ingestIpRateKeys(SITE.id, forged)).toEqual([`visitor-ingest:${SITE.id}:99.83.106.0/24`]);
   });
 
   it("ignores a spoofed first hop, and does not let either header hide the other", () => {
