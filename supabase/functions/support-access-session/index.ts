@@ -75,6 +75,18 @@ serve(async (req) => {
     const email = target?.user?.email;
     if (userError || !email) return json({ error: "Customer account not found" }, 404);
 
+    // Log first and refuse if the log can't be written: no sign-in without a record.
+    const { error: logError } = await admin.from("support_access_events").insert({
+      grant_id: grant.id,
+      user_id: grant.user_id,
+      admin_id: user.id,
+      action: "OutReign team signed in to your account to set up your campaign",
+    });
+    if (logError) {
+      console.error("support-access-session: could not log the sign-in", logError);
+      return json({ error: "Could not open this account" }, 500);
+    }
+
     const { data: link, error: linkError } = await admin.auth.admin.generateLink({
       type: "magiclink",
       email,
@@ -84,13 +96,6 @@ serve(async (req) => {
       console.error("support-access-session: generateLink failed", linkError);
       return json({ error: "Could not open this account" }, 500);
     }
-
-    await admin.from("support_access_events").insert({
-      grant_id: grant.id,
-      user_id: grant.user_id,
-      admin_id: user.id,
-      action: "OutReign team signed in to your account to set up your campaign",
-    });
 
     return json({
       tokenHash,
