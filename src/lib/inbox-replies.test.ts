@@ -92,3 +92,20 @@ describe("the unified inbox reads a table something now writes", () => {
     expect(SYNC).not.toContain('supabase.from("reply_threads")');
   });
 });
+
+/**
+ * A lead replied in brandon@'s Gmail and the sync never saw it: the email was
+ * sent straight from Gmail and logged by hand, so it had no sending account,
+ * and the sync polled the most recently refreshed mailbox (outreign.seed@),
+ * got a 404 and read it as "no reply".
+ */
+describe("a thread with no sending account is looked for in every mailbox", () => {
+  it("tries the other connected mailboxes when the first one lacks the thread", () => {
+    expect(SYNC).toContain("...Object.values(mailboxes).filter((m) => m.id !== preferred?.id)");
+    expect(SYNC).toMatch(/if \(fetched\.ok \|\| !fetched\.notFound\) break;/);
+  });
+
+  it("does not hunt past a pinned sending account", () => {
+    expect(SYNC).toContain("if (integrationId && mailboxes[integrationId]?.token) break;");
+  });
+});
