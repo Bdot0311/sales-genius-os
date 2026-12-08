@@ -897,6 +897,13 @@
       "when": 1796753600001,
       "tag": "0127_apply_pending_custom_team_lead_update",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796753600002,
+      "tag": "0128_free_plan_copy_in_lead_gen_guide",
+      "breakpoints": true
     }
   ]
 }
