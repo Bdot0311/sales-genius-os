@@ -390,6 +390,9 @@ describe("start free opens sign up", () => {
     const login = NAV.indexOf("Log in");
     expect(NAV.lastIndexOf('navigate("/auth")', login)).toBeGreaterThan(-1);
   });
+});
+
+/**
  * Fivecube's review: a first visit met five offers (a Black Friday code, 100
  * free searches, a 14-day trial, a money-back guarantee and a call). The
  * owner's call (Dec 8): the one offer on the homepage is the free plan's 100
