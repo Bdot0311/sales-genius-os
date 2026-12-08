@@ -457,7 +457,11 @@ const usePostHogIdentity = (pathname: string) => {
       }
 
       // An admin signed in as a customer must not be recorded as that customer.
-      if (isSupportSessionActive()) return;
+      if (isSupportSessionActive(session?.access_token)) {
+        if (isPostHogEnabled) posthog.reset();
+        heycatch.resetIdentity();
+        return;
+      }
 
       if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user.id) {
         if (isPostHogEnabled) {

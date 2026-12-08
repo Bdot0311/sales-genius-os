@@ -100,11 +100,27 @@ export function isIpv6(value: string): boolean {
  * AWS Global Accelerator, the ingress hosted Supabase puts in front of edge
  * functions (service GLOBALACCELERATOR in ip-ranges.amazonaws.com, Dec 2026).
  *
- * Every stored visit resolved to one of these (AS16509, 99.82/99.83.x), so
- * the rightmost hop and X-Real-IP were the platform's own front door and
- * every visitor read as "a cloud provider range". These hops are the
- * platform's, never a visitor's: skip them from the right, the way a trusted
- * proxy is skipped, and take the hop before them.
+ * Every stored visit resolved to one of these (AS16509, 99.82/99.83.x), and
+ * that same address was both the rightmost X-Forwarded-For hop and
+ * X-Real-IP. That is the gateway copying its socket peer into both headers.
+ * The peer is the accelerator, so the function is not seeing a preserved
+ * client address, and an accelerator in that mode forwards the HTTP headers
+ * it received.
+ *
+ * The hop immediately left of that attested address was not appended by this
+ * gateway. Nothing in this repo, in edge-runtime, or in Supabase's
+ * edge-function docs shows it was appended by Cloudflare or any other trusted
+ * proxy. A caller sends `X-Forwarded-For: <chosen>` and the gateway produces
+ * `<chosen>, <accelerator>`. Using <chosen> would let them pick the address
+ * that is stored, excluded and rate-limited.
+ *
+ * cf-connecting-ip is not read here. Supabase documents a trusted client-IP
+ * header only for Auth (`Sb-Forwarded-For`, opt-in, secret key). A
+ * third-party measurement of hosted PostgREST — not edge functions — is not
+ * evidence this function's ingress overwrites cf-connecting-ip, and the
+ * visits above show the attested address is the accelerator. Until a header
+ * is shown to be set by this platform and unforgeable, the stored and
+ * rate-limited address stays the attested hop.
  */
 const PLATFORM_INGRESS_V4: readonly string[] = [
   "1.178.172.0/23",
@@ -192,6 +208,10 @@ export function isPlatformIngress(ip: string | null | undefined): boolean {
  *
  * Remaining assumption: a caller who can set both headers to the same forged
  * address is indistinguishable from a gateway that rewrote both.
+ *
+ * When the rightmost hop or X-Real-IP is the platform ingress above, that is
+ * the address the gateway attested. Entries to its left are ignored, including
+ * for exclusion and rate limits. Walking left would store a caller-chosen IP.
  */
 export interface ClientAddress {
   ip: string | null;
@@ -207,15 +227,11 @@ export function clientAddress(headers: {
 }): ClientAddress {
   const realRaw = normalizeIp(headers.realIp);
   const forwardedRaw = validForwardedIps(headers.forwardedFor);
-  const forwardedTrimmed = [...forwardedRaw];
-  while (forwardedTrimmed.length && isPlatformIngress(forwardedTrimmed[forwardedTrimmed.length - 1])) {
-    forwardedTrimmed.pop();
-  }
-  // When only the platform's hops are present, keep the old reading rather
-  // than dropping the visit: it is still stored, just unresolvable.
-  const onlyIngress = forwardedTrimmed.length === 0 && (!realRaw || isPlatformIngress(realRaw));
-  const real = !onlyIngress && isPlatformIngress(realRaw) ? null : realRaw;
-  const forwarded = onlyIngress ? forwardedRaw : forwardedTrimmed;
+  const rightRaw = forwardedRaw.length ? forwardedRaw[forwardedRaw.length - 1] : null;
+  // Attested hop: the gateway's peer. Do not walk left of it. See PLATFORM_INGRESS.
+  const attested = isPlatformIngress(rightRaw) ? rightRaw : isPlatformIngress(realRaw) ? realRaw : null;
+  const real = attested ?? realRaw;
+  const forwarded = attested ? [attested] : forwardedRaw;
   const rightValid = forwarded.length ? forwarded[forwarded.length - 1] : null;
   const rightPublic = rightmostPublicFrom(forwarded);
   const realPublic = real && !isPrivateOrLocal(real) ? real : null;
