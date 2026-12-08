@@ -140,7 +140,7 @@ export const DifferentiationSection = () => {
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
             </motion.a>
             <p className="text-xs" style={{ color: "hsl(var(--foreground) / 0.25)" }}>
-              Free plan · 14-day trial on paid plans · Cancel anytime
+              Free plan: 100 lead searches a month · No card needed
             </p>
           </motion.div>
         </div>
