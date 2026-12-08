@@ -35,9 +35,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Bot, Plus, Star, Trash2, Loader2, Lock, Wand2 } from "lucide-react";
+import { Bot, Plus, Star, Trash2, Loader2, Lock, Wand2, Users } from "lucide-react";
 import type { AgentConfig } from "@/pages/Agent";
 import { AGENT_ROLES, roleLabel, agentToolLabel, type AgentRole } from "./AgentRoles";
+import { leadOptionsFor, teamsAllowed } from "@/lib/agent-team";
 
 interface AgentSwitcherProps {
   agents: AgentConfig[];
@@ -73,6 +74,33 @@ export function AgentSwitcher({
 
   const unlimited = maxBuilds === -1;
   const atLimit = !unlimited && agents.length >= maxBuilds;
+  // Agent teams: on plans with more than one build, an agent can report to a
+  // lead agent, which hands it work and gets its results back in its chat.
+  const teams = teamsAllowed(maxBuilds);
+  const nameOf = (id: string | null | undefined) =>
+    agents.find((a) => a.id === id)?.agent_name || "Untitled agent";
+
+  const handleReportsTo = async (agent: AgentConfig, leadId: string | null) => {
+    setBusyId(agent.id);
+    try {
+      const { error } = await (supabase as any)
+        .from("agent_configs")
+        .update({ reports_to: leadId })
+        .eq("id", agent.id);
+      if (error) throw error;
+      toast.success(
+        leadId
+          ? `${agent.agent_name || "Agent"} now reports to ${nameOf(leadId)}`
+          : `${agent.agent_name || "Agent"} no longer reports to a lead`,
+      );
+      onChanged();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unknown error";
+      toast.error(`Could not change the team: ${message}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleCreate = async () => {
     if (!userId) return;
@@ -224,6 +252,12 @@ export function AgentSwitcher({
             {" · "}
             each agent gets its own role, persona, ICP and limits
           </p>
+          {teams && agents.length > 1 && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Build a team: set agents to report to a lead. Chat with the lead and it
+              hands work to them, then picks up their results.
+            </p>
+          )}
         </div>
         {atLimit ? (
           <Button
@@ -442,7 +476,47 @@ export function AgentSwitcher({
                   >
                     {agent.enabled ? "Active" : "Inactive"}
                   </span>
+                  {teams && agents.some((a) => a.reports_to === agent.id) && (
+                    <Badge
+                      variant="outline"
+                      className="ml-auto gap-1 text-[10px] bg-primary/10 text-primary border-primary/30"
+                    >
+                      <Users className="w-3 h-3" />
+                      Lead of {agents.filter((a) => a.reports_to === agent.id).length}
+                    </Badge>
+                  )}
                 </div>
+                {teams && agents.length > 1 && (
+                  <div
+                    className="mt-2"
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    {agents.some((a) => a.reports_to === agent.id) ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        Leads {agents.filter((a) => a.reports_to === agent.id).map((a) => a.agent_name || "Untitled agent").join(", ")}
+                      </p>
+                    ) : (
+                      <Select
+                        value={agent.reports_to ?? "none"}
+                        onValueChange={(v) => handleReportsTo(agent, v === "none" ? null : v)}
+                        disabled={busyId === agent.id}
+                      >
+                        <SelectTrigger className="h-7 text-[11px]" aria-label="Reports to">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No lead (works on its own)</SelectItem>
+                          {leadOptionsFor(agent, agents).map((lead) => (
+                            <SelectItem key={lead.id} value={lead.id}>
+                              Reports to {lead.agent_name || "Untitled agent"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                )}
                 <div className="flex items-center gap-1 mt-2">
                   {!agent.is_primary && (
                     <>

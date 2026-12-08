@@ -42,6 +42,8 @@ export interface AgentConfig {
   role: string | null;
   role_instructions?: string | null;
   allowed_tools?: string[] | null;
+  /** Lead agent this build works for (agent teams). Null for a lead or a standalone agent. */
+  reports_to?: string | null;
   is_primary: boolean | null;
   persona: string | null;
   tone: string | null;

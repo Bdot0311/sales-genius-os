@@ -58,6 +58,19 @@ import { asFnResult } from "../_shared/fn-result.ts";
 import { creatorLeadNote, nextCreatorPage, type Creator as YouTubeCreator } from "../_shared/youtube-creators.ts";
 import { UNTRUSTED_CONTENT_RULE, fence, fenceRecords } from "../_shared/untrusted.ts";
 import {
+  MAX_TEAM_CHAIN_DEPTH,
+  TEAM_TOOL_DEFS,
+  TEAM_TOOL_NAMES,
+  TEAM_WAKE_MESSAGE,
+  employeeTeamPrompt,
+  handoffBrief,
+  leadTeamPrompt,
+  reportMessage,
+  tierAllowsTeams,
+  type TeamHandoff,
+  type TeamMember,
+} from "../_shared/agent-team.ts";
+import {
   correctionFor,
   emptyTurnWarning,
   statedIntentWithoutAction,
@@ -367,6 +380,8 @@ function serialiseToolResult(result: unknown): string {
 const MAX_TURN_STEPS = 8;
 
 const MUTATING_TOOLS = new Set([
+  // A repeated hand-off would start a second employee run on the same task.
+  "delegate_to_agent",
   "enrich_leads",
   "score_leads",
   "research_leads",
@@ -1213,6 +1228,9 @@ serve(async (req) => {
    * is what being made to send the same job twice looks like from the outside.
    */
   let releaseRunClaim: (() => Promise<void>) | null = null;
+  // Set when this turn is an employee working on a team hand-off; called
+  // from the catch below so a crashed employee still reports back to its lead.
+  let failTeamHandoff: ((note: string) => Promise<void>) | null = null;
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -1669,6 +1687,154 @@ serve(async (req) => {
         .filter((t) => t.function?.name)
         .map((t) => [String(t.function.name), (t.function.parameters ?? {}) as ToolSchema]),
     );
+
+    // --- agent team (lead / employees) -----------------------------------
+    // On plans with more than one build, an agent can lead the agents that
+    // report to it (agent_configs.reports_to). The lead gets delegate_to_agent
+    // and get_team_updates; an employee answering a hand-off gets a brief that
+    // says so, and posts its report back into the lead's thread when it ends.
+    // Every read here is best-effort: if the team tables are not installed yet
+    // the turn simply runs without a team.
+    const teamChainDepth = Math.max(
+      0,
+      Math.min(MAX_TEAM_CHAIN_DEPTH, Number((payload as any).teamChainDepth ?? 0) || 0),
+    );
+    let teamEmployees: TeamMember[] = [];
+    let teamPrompt = "";
+    let ownHandoff: {
+      id: string;
+      lead_thread_id: string | null;
+      lead_agent_id: string | null;
+      task: string;
+      chain_depth: number;
+    } | null = null;
+    if (config && tierAllowsTeams(agentTier)) {
+      try {
+        const cfg = config as any;
+        const { data: teamRows, error: teamError } = await admin
+          .from("agent_configs")
+          .select("id, agent_name, role, reports_to")
+          .eq("user_id", userId);
+        if (teamError) throw teamError;
+        const rows = (teamRows ?? []) as (TeamMember & { reports_to: string | null })[];
+        const names = new Map(rows.map((r) => [r.id, r.agent_name?.trim() || "Unnamed agent"]));
+        teamEmployees = rows.filter((r) => r.reports_to === cfg.id);
+        const leadId: string | null =
+          cfg.reports_to && names.has(cfg.reports_to) ? cfg.reports_to : teamEmployees.length ? cfg.id : null;
+        if (leadId) {
+          const { data: handoffRows } = await admin
+            .from("agent_team_handoffs")
+            .select("id, employee_agent_id, employee_thread_id, lead_thread_id, lead_agent_id, task, status, result, chain_depth, created_at")
+            .eq("user_id", userId)
+            .eq("lead_agent_id", leadId)
+            .order("created_at", { ascending: false })
+            .limit(12);
+          const recent = ((handoffRows ?? []) as any[]).map((h) => ({
+            ...h,
+            employee_name: names.get(h.employee_agent_id) ?? "employee",
+          })) as (TeamHandoff & { lead_thread_id: string | null; employee_thread_id: string | null })[];
+          if (teamEmployees.length) {
+            (allowedTools as string[]).push(...TEAM_TOOL_NAMES);
+            (scopedTools as any[]).push(...TEAM_TOOL_DEFS);
+            for (const def of TEAM_TOOL_DEFS) {
+              TOOL_SCHEMAS.set(def.function.name, def.function.parameters as unknown as ToolSchema);
+            }
+            teamPrompt = leadTeamPrompt(
+              teamEmployees,
+              recent.filter((h) => h.lead_thread_id === threadId),
+              teamChainDepth,
+            );
+          } else {
+            const mine = recent.find((h) => h.employee_thread_id === threadId && h.status === "running") as any;
+            if (mine) {
+              ownHandoff = {
+                id: mine.id,
+                lead_thread_id: mine.lead_thread_id,
+                lead_agent_id: mine.lead_agent_id,
+                task: mine.task,
+                chain_depth: Number(mine.chain_depth ?? 0),
+              };
+              teamPrompt = employeeTeamPrompt(
+                names.get(leadId) ?? "your lead agent",
+                recent.filter((h) => h.lead_thread_id === mine.lead_thread_id && h.id !== mine.id),
+              );
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("[agent-chat] team context unavailable", e);
+        teamEmployees = [];
+        teamPrompt = "";
+        ownHandoff = null;
+      }
+    }
+
+    /**
+     * Ends this employee's hand-off: records the report, posts it into the
+     * lead's thread, and wakes the lead once nobody else on that thread is
+     * still working. Runs once; a second call is a no-op.
+     */
+    const finishHandoff = async (status: "done" | "failed", result: string) => {
+      const h = ownHandoff;
+      if (!h) return;
+      ownHandoff = null;
+      try {
+        const { data: updated } = await admin
+          .from("agent_team_handoffs")
+          .update({ status, result: result.slice(0, 8000), completed_at: new Date().toISOString() })
+          .eq("id", h.id)
+          .eq("status", "running")
+          .select("id");
+        if (!updated?.length || !h.lead_thread_id) return;
+        await admin.from("agent_chat_messages").insert({
+          thread_id: h.lead_thread_id,
+          user_id: userId,
+          role: "assistant",
+          content: reportMessage(
+            (config as any)?.agent_name?.trim() || "Unnamed agent",
+            h.task,
+            result,
+            status === "failed",
+          ),
+          tool_events: [],
+        });
+        await admin
+          .from("agent_chat_threads")
+          .update({ updated_at: new Date().toISOString() })
+          .eq("id", h.lead_thread_id);
+        const { count: stillRunning } = await admin
+          .from("agent_team_handoffs")
+          .select("id", { count: "exact", head: true })
+          .eq("lead_thread_id", h.lead_thread_id)
+          .eq("status", "running");
+        if ((stillRunning ?? 0) > 0) return;
+        // A lead mid-turn will read the reports from history on its next turn.
+        const { data: leadThread } = await admin
+          .from("agent_chat_threads")
+          .select("run_status")
+          .eq("id", h.lead_thread_id)
+          .maybeSingle();
+        if ((leadThread as any)?.run_status === "running") return;
+        const wake = fetch(`${supabaseUrl}/functions/v1/agent-chat`, {
+          method: "POST",
+          headers: { Authorization: authHeader, apikey: anonKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            threadId: h.lead_thread_id,
+            message: TEAM_WAKE_MESSAGE,
+            timezone: userTz,
+            teamChainDepth: h.chain_depth,
+            ...(h.lead_agent_id ? { agentId: h.lead_agent_id } : {}),
+          }),
+        })
+          .then((r) => r.text())
+          .catch((e) => console.error("[agent-chat] could not wake the lead agent", e));
+        const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
+        if (typeof waitUntil === "function") waitUntil(wake);
+      } catch (e) {
+        console.error("[agent-chat] could not finish the team hand-off", e);
+      }
+    };
+    failTeamHandoff = (note: string) => finishHandoff("failed", note);
     const scopeNote = scopeNoteFor(config as any) + tierScopeNote(agentTier, tierRemoved);
 
     const invokeFn = async (name: string, body: unknown): Promise<any> => {
@@ -5113,6 +5279,145 @@ serve(async (req) => {
           return error ? { error: error.message } : { success: true };
         }
 
+        case "delegate_to_agent": {
+          const wanted = String(args.agent_id ?? "").trim();
+          const employee =
+            teamEmployees.find((m) => m.id === wanted) ??
+            teamEmployees.find((m) => (m.agent_name ?? "").trim().toLowerCase() === wanted.toLowerCase());
+          if (!employee) {
+            return {
+              error: "not_on_team",
+              note: `No agent with that id reports to you. Your team: ${teamEmployees
+                .map((m) => `${m.agent_name ?? "Unnamed agent"} (${m.id})`)
+                .join(", ")}.`,
+            };
+          }
+          if (teamChainDepth >= MAX_TEAM_CHAIN_DEPTH) {
+            return {
+              error: "handoff_limit",
+              note: "This request has reached its hand-off limit. Finish with what the team has produced and tell the user what is left.",
+            };
+          }
+          const task = String(args.task ?? "").trim();
+          if (!task) return { error: "task is required" };
+          const context = typeof args.context === "string" ? args.context : "";
+          const empName = employee.agent_name?.trim() || "Unnamed agent";
+          const leadName = (config as any)?.agent_name?.trim() || "your lead agent";
+          const { data: busy } = await admin
+            .from("agent_team_handoffs")
+            .select("id, task")
+            .eq("user_id", userId)
+            .eq("employee_agent_id", employee.id)
+            .eq("status", "running")
+            .gte("created_at", new Date(Date.now() - 30 * 60_000).toISOString())
+            .limit(1);
+          if (busy?.length) {
+            return {
+              error: "employee_busy",
+              note: `${empName} is still working on "${(busy[0] as any).task}". Wait for its report, or hand this to another agent.`,
+            };
+          }
+          const { data: empThread, error: threadErr } = await admin
+            .from("agent_chat_threads")
+            .insert({
+              user_id: userId,
+              title: `From ${leadName}: ${task.slice(0, 60)}`,
+              autonomy: (thread as any).autonomy,
+              agent_config_id: employee.id,
+              team_parent_thread_id: threadId,
+            })
+            .select("id")
+            .single();
+          if (threadErr || !empThread) {
+            return { error: `Could not start ${empName}: ${threadErr?.message ?? "no thread"}` };
+          }
+          const empThreadId = String((empThread as any).id);
+          const { data: handoff, error: handoffErr } = await admin
+            .from("agent_team_handoffs")
+            .insert({
+              user_id: userId,
+              lead_agent_id: (config as any).id,
+              employee_agent_id: employee.id,
+              lead_thread_id: threadId,
+              employee_thread_id: empThreadId,
+              task,
+              context: context || null,
+              chain_depth: teamChainDepth + 1,
+            })
+            .select("id")
+            .single();
+          if (handoffErr || !handoff) {
+            await admin.from("agent_chat_threads").delete().eq("id", empThreadId);
+            return { error: `Could not hand off to ${empName}: ${handoffErr?.message ?? "not saved"}` };
+          }
+          const handoffId = String((handoff as any).id);
+          const run = fetch(`${supabaseUrl}/functions/v1/agent-chat`, {
+            method: "POST",
+            headers: { Authorization: authHeader, apikey: anonKey, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              threadId: empThreadId,
+              agentId: employee.id,
+              message: handoffBrief(leadName, task, context),
+              timezone: userTz,
+              teamChainDepth: teamChainDepth + 1,
+            }),
+          })
+            .then(async (r) => {
+              const body = await r.text();
+              if (!r.ok) throw new Error(`employee run failed: ${r.status} ${body.slice(0, 200)}`);
+            })
+            .catch(async (e) => {
+              console.error("[agent-chat] employee run failed", e);
+              // The employee never got to report, so report for it.
+              const { data: closed } = await admin
+                .from("agent_team_handoffs")
+                .update({ status: "failed", result: "The agent could not start.", completed_at: new Date().toISOString() })
+                .eq("id", handoffId)
+                .eq("status", "running")
+                .select("id");
+              if (closed?.length) {
+                await admin.from("agent_chat_messages").insert({
+                  thread_id: threadId,
+                  user_id: userId,
+                  role: "assistant",
+                  content: reportMessage(empName, task, "The agent could not start. Nothing was done.", true),
+                  tool_events: [],
+                });
+              }
+            });
+          const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
+          if (typeof waitUntil === "function") waitUntil(run);
+          toolEvents.push({ name, label: `Handed to ${empName}`, status: "ok", detail: task.slice(0, 140) });
+          return {
+            success: true,
+            handoff_id: handoffId,
+            employee: empName,
+            status: "running",
+            note: `${empName} is working on it in the background in its own chat. Its report will be posted into this chat when it finishes. Do not wait for it or describe its results yet.`,
+          };
+        }
+
+        case "get_team_updates": {
+          const { data } = await admin
+            .from("agent_team_handoffs")
+            .select("employee_agent_id, task, status, result, created_at, completed_at")
+            .eq("user_id", userId)
+            .eq("lead_thread_id", threadId)
+            .order("created_at", { ascending: false })
+            .limit(10);
+          const names = new Map(teamEmployees.map((m) => [m.id, m.agent_name ?? "Unnamed agent"]));
+          const updates = ((data ?? []) as any[]).map((h) => ({
+            employee: names.get(h.employee_agent_id) ?? "former team member",
+            task: h.task,
+            status: h.status,
+            report: h.result ? String(h.result).slice(0, 1500) : null,
+            started_at: h.created_at,
+            finished_at: h.completed_at,
+          }));
+          toolEvents.push({ name, label: "Checked team updates", status: "ok", detail: `${updates.length} hand-off(s)` });
+          return { success: true, updates };
+        }
+
         case "get_agent_status": {
 
           const since = new Date();
@@ -5498,7 +5803,7 @@ serve(async (req) => {
 
     const systemPrompt = `You are ${config?.agent_name ?? "the OutReign AI SDR"}, an autonomous sales development rep working inside OutReign for ${profile?.full_name ?? "the user"}${profile?.company_name ? ` at ${profile.company_name}` : ""}.
 
-${scopeNote}
+${scopeNote}${teamPrompt}
 TOOLS AVAILABLE TO YOU: ${allowedTools.join(", ")}. You have no other capabilities on this account. Never promise or claim work you have no tool for.
 
 You can take real action on the user's account using your tools: reading their leads, enriching and scoring them, drafting cold emails and 4-touch sequences, sending outreach now or scheduling it for a future date/time, cancelling scheduled sends, enrolling leads in sequences, reviewing replies, and triggering a full agent run.
@@ -6588,6 +6893,11 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
       .update({ updated_at: new Date().toISOString() })
       .eq("id", threadId);
 
+    // An employee's last pass on a hand-off reports back to its lead.
+    if (!willContinue && ownHandoff) {
+      await finishHandoff(cancelled ? "failed" : "done", finalText);
+    }
+
     // Persist step timing for the Performance tab. Never let telemetry break a turn.
     try {
       const turnStatus = cancelled
@@ -6662,6 +6972,7 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
           queuedResearchLeadIds: [...queuedResearchLeadIds].slice(0, 500),
           researchTally,
           draftTally,
+          teamChainDepth,
           ...(requestedAgentId ? { agentId: requestedAgentId } : {}),
         }),
       })
@@ -6717,6 +7028,11 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
       await releaseRunClaim?.();
     } catch (releaseError) {
       console.error("agent-chat could not release the run claim", releaseError);
+    }
+    try {
+      await failTeamHandoff?.("The agent hit an unexpected error before finishing.");
+    } catch (teamError) {
+      console.error("agent-chat could not report the failed hand-off", teamError);
     }
     return json({ error: "The agent hit an unexpected error." }, 500);
   }
