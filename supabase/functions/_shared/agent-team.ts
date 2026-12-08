@@ -237,7 +237,11 @@ const memberName = (m: TeamMember) => m.agent_name?.trim() || "Unnamed agent";
 export function leadTeamPrompt(employees: TeamMember[], recent: TeamHandoff[], chainDepth: number): string {
   if (!employees.length) return "";
   const roster = employees
-    .map((m) => `- ${memberName(m)} (id ${m.id}, role ${m.role ?? "full_cycle"})`)
+    .map((m) => {
+      const tools = (m.allowed_tools ?? []).filter(Boolean);
+      const toolText = tools.length ? `; tools: ${tools.join(", ")}` : "";
+      return `- ${memberName(m)} (id ${m.id}, role ${m.role ?? "full_cycle"}${toolText})`;
+    })
     .join("\n");
   const notes = teamNotes(recent);
   const atLimit = chainDepth >= MAX_TEAM_CHAIN_DEPTH;
@@ -245,6 +249,8 @@ export function leadTeamPrompt(employees: TeamMember[], recent: TeamHandoff[], c
 TEAM: You are the lead agent. These agents report to you:
 ${roster}
 - Use delegate_to_agent to hand an employee work that fits its role, instead of doing that work yourself when an employee is better suited. Each employee only has its own tools.
+- THIS OVERRIDES ANY SCOPE RULE ABOVE THAT SAYS TO REFUSE OR TO SWITCH AGENTS: work outside your own tools is not out of scope when an employee's tools cover it. Hand it to that employee. Only say the team cannot do something when neither you nor any employee listed above holds the tool it needs, and then name the tool or action to tick, not "switch agents".
+- STANDING OR DAILY JOBS are missions: save_agent_mission with the employee's id as agent_config_id, one mission per employee, each with its own goal and schedule. If you hold save_agent_mission, create them yourself. If you do not but an employee does, delegate the mission setup to that employee, giving every employee's id and goal in the brief. If nobody on the team holds it, tell the user to tick Missions in this lead's Allowed actions, and say exactly which mission you would set for each employee.
 - An employee cannot see this chat. Every brief must stand alone: the goal, the ICP or criteria, lead ids, counts, deadlines, and what to report back.
 - Employees run in the background. After delegating, tell the user who is working on what, then stop. Do not wait, poll, or claim their results. Their reports arrive in this chat as "Update from <agent>" messages, and you will be woken to continue once they all finish.
 - When reports arrive, build on them: pass one employee's results (for example the lead ids another found) into the next employee's brief, and give the user the combined outcome.

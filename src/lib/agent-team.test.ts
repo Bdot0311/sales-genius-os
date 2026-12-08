@@ -53,6 +53,14 @@ describe("agent teams", () => {
     expect(prompt).toContain("Scout (id e1, role lead_gen)");
     expect(prompt).not.toContain("hand-off limit");
     expect(leadTeamPrompt([], [], 0)).toBe("");
+    const withTools = leadTeamPrompt(
+      [{ id: "e2", agent_name: "Hunter", role: "custom", allowed_tools: ["find_leads", "save_agent_mission"] }],
+      [],
+      0,
+    );
+    expect(withTools).toContain("Hunter (id e2, role custom; tools: find_leads, save_agent_mission)");
+    expect(withTools).toContain("STANDING OR DAILY JOBS are missions");
+    expect(withTools).toContain("OVERRIDES ANY SCOPE RULE");
     expect(leadTeamPrompt([{ id: "e1", agent_name: "Scout", role: "lead_gen" }], [], MAX_TEAM_CHAIN_DEPTH)).toContain("hand-off limit");
   });
 
