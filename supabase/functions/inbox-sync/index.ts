@@ -391,16 +391,33 @@ serve(async (req) => {
         const integrationId = thread.sending_account_id
           ? accountToIntegration[thread.sending_account_id]
           : undefined;
-        const mailbox =
+        const preferred =
           (integrationId ? mailboxes[integrationId] : undefined) ?? defaultMailbox;
-        if (!mailbox?.token) continue;
+        // A Gmail thread id only exists in the mailbox that sent it. Mail sent
+        // straight from Gmail and logged by hand has no sending account, so the
+        // "default" mailbox (the most recently refreshed one) is a guess. When
+        // the guess does not hold the thread, try the user's other mailboxes
+        // instead of reading the 404 as "no reply". This is how a real reply
+        // in brandon@ sat unseen while the sync polled outreign.seed@.
+        const candidates = [
+          preferred,
+          ...Object.values(mailboxes).filter((m) => m.id !== preferred?.id),
+        ].filter((m): m is Mailbox => !!m?.token);
+        if (candidates.length === 0) continue;
 
-        // Pace the calls: a burst of full-thread reads is what trips Gmail's
-        // per-minute cost ceiling.
-        if (processedCount > 0) await sleep(120);
-        processedCount++;
-
-        const fetched = await fetchGmailThread(thread.gmail_thread_id, mailbox.token);
+        let mailbox = candidates[0];
+        let fetched: Awaited<ReturnType<typeof fetchGmailThread>> = { ok: false, notFound: true };
+        for (const candidate of candidates) {
+          // Pace the calls: a burst of full-thread reads is what trips Gmail's
+          // per-minute cost ceiling.
+          if (processedCount > 0) await sleep(120);
+          processedCount++;
+          mailbox = candidate;
+          fetched = await fetchGmailThread(thread.gmail_thread_id, candidate.token as string);
+          if (fetched.ok || !fetched.notFound) break;
+          // Only a pinned sending account is authoritative; don't hunt past it.
+          if (integrationId && mailboxes[integrationId]?.token) break;
+        }
         if (!fetched.ok) {
           if (fetched.notFound) continue;
           if (fetched.rateLimited) {
