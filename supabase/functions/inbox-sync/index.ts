@@ -340,8 +340,8 @@ serve(async (req) => {
     const defaultMailbox =
       Object.values(mailboxes).find((m) => m.token) as Mailbox;
 
-    // Outreach sent from Gmail outside OutReign (by hand, Claude, another AI
-    // tool) is logged here first, so the reply check below already covers it.
+    // Mail sent from Gmail outside OutReign (by hand, Claude, another AI tool)
+    // to a saved lead is logged here first, so the reply check below covers it.
     // A failure here never stops the reply check.
     let captured = { logged: 0, skipped: 0, errors: [] as string[] };
     try {

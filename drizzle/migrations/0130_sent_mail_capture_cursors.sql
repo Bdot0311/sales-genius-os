@@ -1,5 +1,5 @@
--- inbox-sync now logs outreach found in each connected Gmail's Sent folder
--- (mail sent by hand, from Claude or another AI tool), so replies to it are
+-- inbox-sync now logs mail in each connected Gmail's Sent folder that went to
+-- a saved lead (sent by hand, from Claude or another AI tool), so replies are
 -- caught. This keeps, per mailbox, how far that Sent folder has been read.
 -- Written only by the service role inside inbox-sync.
 CREATE TABLE IF NOT EXISTS public.sent_mail_capture_cursors (

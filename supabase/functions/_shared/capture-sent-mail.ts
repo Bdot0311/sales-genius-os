@@ -1,23 +1,16 @@
 /**
- * Logs outreach the user sent from Gmail outside OutReign (by hand, from
- * Claude, from another AI tool) as leads and sent emails, so inbox-sync then
- * watches those threads for replies like any other. Runs inside inbox-sync,
- * which already holds a fresh token for each connected mailbox.
+ * Logs email the user sent from Gmail outside OutReign (by hand, from Claude,
+ * from another AI tool) to people already in their saved leads, so inbox-sync
+ * then watches those threads for replies like any other. Runs inside
+ * inbox-sync, which already holds a fresh token for each connected mailbox.
  *
- * Per mailbox it reads the Sent folder since a stored cursor, keeps messages
- * the rules in sent-mail-capture-rules.ts call outreach, and logs one
- * sent_emails row per thread. Mail OutReign sent itself is already logged by
- * thread, so it is skipped. A message is left for a later pass until it is
- * ten minutes old, so OutReign's own send has time to write its row first.
+ * Per mailbox it reads the Sent folder since a stored cursor and logs one
+ * sent_emails row per thread and saved lead. It never creates a lead: mail to
+ * anyone who is not a saved lead is left alone. Mail OutReign sent itself is
+ * already logged by thread, so it is skipped. A message is left for a later
+ * pass until it is ten minutes old, so OutReign's own send writes its row first.
  */
-import {
-  type CaptureContext,
-  companyFromDomain,
-  contactNameFor,
-  domainOf,
-  FREE_MAIL_DOMAINS,
-  judgeSentMessage,
-} from "./sent-mail-capture-rules.ts";
+import { judgeSentMessage, recipientEmails } from "./sent-mail-capture-rules.ts";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** First pass on a mailbox looks back this far. */
@@ -83,9 +76,6 @@ export async function captureSentMail(
   const ownAddresses = new Set(mailboxes.map((m) => m.email.toLowerCase()).filter(Boolean));
   const { data: accounts } = await admin.from("sending_accounts").select("id, integration_id, email").eq("user_id", userId);
   for (const a of accounts ?? []) if (a.email) ownAddresses.add(String(a.email).toLowerCase());
-  const ownDomains = new Set(
-    [...ownAddresses].map(domainOf).filter((d) => d && !FREE_MAIL_DOMAINS.has(d)),
-  );
   const accountByIntegration = new Map<string, string>();
   for (const a of accounts ?? []) if (a.integration_id) accountByIntegration.set(a.integration_id, a.id);
 
@@ -161,33 +151,36 @@ export async function captureSentMail(
           continue;
         }
 
-        // Who started the thread decides whether this is outreach. The first
-        // message is the one to log, even when this pass met a follow-up.
+        // Log the first message the user sent in this thread: that is the
+        // outreach a reply would answer, even when this pass met a follow-up.
         const thread = await gmailGet(
           `/threads/${threadId}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`,
           mailbox.token as string,
         );
-        const first = thread?.messages?.[0] ?? msg;
-        const startedByUser = (first.labelIds ?? []).includes("SENT");
+        const first =
+          (thread?.messages ?? []).find((m: any) => (m.labelIds ?? []).includes("SENT")) ?? msg;
         const to = header(first.payload?.headers, "To");
         const cc = header(first.payload?.headers, "Cc");
         const subject = header(first.payload?.headers, "Subject") || "(no subject)";
 
-        const candidates = [
-          ...new Set(
-            [to, cc]
-              .join(",")
-              .toLowerCase()
-              .match(/[^\s<>,;"']+@[^\s<>,;"']+/g) ?? [],
-          ),
-        ];
-        let warmupAddresses = new Set<string>();
-        if (candidates.length) {
-          const { data: warmAccts } = await admin.from("sending_accounts").select("email").in("email", candidates);
-          warmupAddresses = new Set((warmAccts ?? []).map((w: any) => String(w.email).toLowerCase()));
+        // Only recipients who are already this user's saved leads count.
+        const recipients = recipientEmails(to, cc).filter((e) => !ownAddresses.has(e));
+        const leadByEmail = new Map<string, string>();
+        if (recipients.length > 0) {
+          // ilike for case; a "_" in an address can over-match, but only an
+          // exact (lower-cased) match below is ever logged.
+          const { data: leadRows } = await admin
+            .from("leads")
+            .select("id, contact_email, created_at")
+            .eq("user_id", userId)
+            .or(recipients.map((e) => `contact_email.ilike."${e}"`).join(","))
+            .order("created_at", { ascending: true });
+          for (const l of leadRows ?? []) {
+            const key = String(l.contact_email ?? "").toLowerCase();
+            if (key && !leadByEmail.has(key)) leadByEmail.set(key, l.id);
+          }
         }
-        const ctx: CaptureContext = { ownAddresses, ownDomains, warmupAddresses };
-        const verdict = judgeSentMessage({ to, cc, subject, startedByUser }, ctx);
+        const verdict = judgeSentMessage({ to, cc, subject }, new Set(leadByEmail.keys()), ownAddresses);
         if (!verdict.log) {
           result.skipped++;
           continue;
@@ -197,48 +190,12 @@ export async function captureSentMail(
         const bodyText = stripQuoted(plainBody(full?.payload)).slice(0, 20_000);
         const sentAt = new Date(Number(first.internalDate ?? internalDate)).toISOString();
 
-        // One row per prospect on the thread (normally one).
-        for (const prospect of verdict.prospects) {
-          const domain = domainOf(prospect.email);
-          const { data: leadRows } = await admin
-            .from("leads")
-            .select("id, pipeline_stage")
-            .eq("user_id", userId)
-            .ilike("contact_email", prospect.email)
-            .order("created_at", { ascending: true })
-            .limit(1);
-          let leadId: string | null = leadRows?.[0]?.id ?? null;
-
-          if (!leadId) {
-            const { data: inserted, error: leadErr } = await admin
-              .from("leads")
-              .insert({
-                user_id: userId,
-                contact_email: prospect.email,
-                contact_name: contactNameFor(prospect),
-                company_name: companyFromDomain(domain),
-                company_website: `https://${domain}`,
-                source: "Sent from Gmail (auto-logged)",
-                pipeline_stage: "contacted",
-                engagement_state: "contacted",
-                last_contacted_at: sentAt,
-                notes: `Logged automatically from ${mailbox.email}'s Sent folder.`,
-              })
-              .select("id")
-              .single();
-            if (leadErr) {
-              result.errors.push(`lead ${prospect.email}: ${leadErr.message}`);
-              continue;
-            }
-            leadId = inserted.id;
-          } else {
-            await admin.from("leads").update({ last_contacted_at: sentAt }).eq("id", leadId);
-          }
-
+        for (const email of verdict.leadEmails) {
+          const leadId = leadByEmail.get(email) as string;
           const { error: sentErr } = await admin.from("sent_emails").insert({
             user_id: userId,
             lead_id: leadId,
-            to_email: prospect.email,
+            to_email: email,
             subject,
             body_text: bodyText || null,
             gmail_message_id: first.id,
@@ -250,8 +207,18 @@ export async function captureSentMail(
             ai_generated: false,
             agent_thread_status: "active",
           });
-          if (sentErr) result.errors.push(`sent ${prospect.email}: ${sentErr.message}`);
-          else result.logged++;
+          if (sentErr) {
+            result.errors.push(`sent ${email}: ${sentErr.message}`);
+            continue;
+          }
+          result.logged++;
+          // The sent_emails trigger moves the lead's stage; keep its last
+          // contact current too.
+          await admin
+            .from("leads")
+            .update({ last_contacted_at: sentAt })
+            .eq("id", leadId)
+            .or(`last_contacted_at.is.null,last_contacted_at.lt."${sentAt}"`);
         }
       }
 

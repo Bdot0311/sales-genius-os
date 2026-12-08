@@ -1,34 +1,16 @@
 /**
- * Which emails in a user's Gmail Sent folder count as outreach OutReign should
- * log. Pure functions, no Deno or network, so vitest can check them.
+ * Which emails in a user's Gmail Sent folder OutReign should log. Pure
+ * functions, no Deno or network, so vitest can check them.
  *
- * The aim: every email the user sends to a prospect is logged as a lead and a
- * sent email, whatever wrote it (OutReign, Claude, another AI, by hand), so a
- * reply is never missed. The rules keep out what is not outreach: mail to
- * yourself or your own team, personal mailboxes, robots and help desks, bulk
- * sends, calendar notices, and conversations someone else started.
+ * The rule is the user's saved leads: an email sent from anywhere (by hand,
+ * from Claude, another AI tool) to someone already saved as a lead is logged
+ * against that lead, so a reply to it is never missed. Nobody else is logged,
+ * and no lead is ever created from sent mail.
  */
-
-/** Consumer mailbox domains. Prospects are written to at a company domain. */
-export const FREE_MAIL_DOMAINS = new Set([
-  "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "rocketmail.com",
-  "hotmail.com", "outlook.com", "live.com", "msn.com", "icloud.com", "me.com",
-  "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com",
-  "gmx.net", "mail.com", "zoho.com", "yandex.com", "yandex.ru", "qq.com",
-  "163.com", "126.com", "hey.com", "fastmail.com", "tutanota.com", "duck.com",
-  "comcast.net", "verizon.net", "att.net", "sbcglobal.net", "bellsouth.net",
-]);
-
-/** Local parts that are a robot, a help desk or a billing inbox, not a person. */
-const ROLE_LOCAL_PART =
-  /^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer-daemon|postmaster|bounces?|support|help|helpdesk|billing|invoices?|receipts?|accounts?-?payable|ap|privacy|legal|abuse|security|unsubscribe|feedback|newsletter|updates?)$/i;
 
 /** Subjects of calendar notices and auto-generated mail sent from Gmail. */
 const NOTICE_SUBJECT =
   /^(invitation|updated invitation|accepted|declined|tentatively accepted|canceled event|cancelled event|new event|out of office|automatic reply)\b/i;
-
-/** More To/Cc than this reads as a group or bulk send, not one prospect. */
-export const MAX_RECIPIENTS = 5;
 
 export type Address = { email: string; name: string };
 
@@ -62,71 +44,28 @@ export function parseAddressList(header: string | undefined | null): Address[] {
   return out;
 }
 
-export function domainOf(email: string): string {
-  return email.split("@")[1]?.toLowerCase() ?? "";
+/** Every recipient address on a message, lower-cased and de-duplicated. */
+export function recipientEmails(to: string, cc?: string): string[] {
+  return [...new Set([...parseAddressList(to), ...parseAddressList(cc)].map((a) => a.email))];
 }
-
-/** "acme.co.uk" -> "Acme", "getinlet.com" -> "Getinlet". Good enough until enrichment. */
-export function companyFromDomain(domain: string): string {
-  const labels = domain.toLowerCase().split(".").filter(Boolean);
-  if (labels.length === 0) return "Unknown";
-  const secondLevel = new Set(["co", "com", "org", "net", "ac", "gov"]);
-  let core = labels[0];
-  if (labels.length >= 3 && secondLevel.has(labels[labels.length - 2])) core = labels[labels.length - 3];
-  else if (labels.length >= 2) core = labels[labels.length - 2];
-  return core.charAt(0).toUpperCase() + core.slice(1);
-}
-
-/** Display name, or "jane.smith" -> "Jane Smith". */
-export function contactNameFor(addr: Address): string {
-  const name = addr.name.replace(/["']/g, "").trim();
-  if (name && !name.includes("@")) return name;
-  const local = addr.email.split("@")[0] ?? addr.email;
-  const words = local.split(/[._-]+/).filter(Boolean);
-  if (words.length === 0) return addr.email;
-  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
-
-export type CaptureContext = {
-  /** Every mailbox address the user has connected, lower-cased. */
-  ownAddresses: Set<string>;
-  /** Domains of those mailboxes that are company domains (not free mail). */
-  ownDomains: Set<string>;
-  /** Addresses of warm-up accounts anywhere in OutReign, lower-cased. */
-  warmupAddresses: Set<string>;
-};
 
 export type Verdict =
-  | { log: true; prospects: Address[] }
+  | { log: true; leadEmails: string[] }
   | { log: false; reason: string };
 
 /**
- * Decide whether one sent message is outreach, and to whom. `startedByUser`
- * is whether the thread's first message is one the user sent: a reply in a
- * conversation someone else started is not outreach.
+ * Log a sent message only for recipients who are saved leads. `savedLeadEmails`
+ * holds the lower-cased emails of this user's leads among the recipients.
  */
 export function judgeSentMessage(
-  msg: { to: string; cc?: string; subject: string; startedByUser: boolean },
-  ctx: CaptureContext,
+  msg: { to: string; cc?: string; subject: string },
+  savedLeadEmails: Set<string>,
+  ownAddresses: Set<string>,
 ): Verdict {
-  if (!msg.startedByUser) return { log: false, reason: "reply in a conversation someone else started" };
   if (NOTICE_SUBJECT.test(msg.subject.trim())) return { log: false, reason: "calendar or auto notice" };
-
-  const to = parseAddressList(msg.to);
-  const cc = parseAddressList(msg.cc);
-  if (to.length === 0) return { log: false, reason: "no recipient" };
-  if (to.length + cc.length > MAX_RECIPIENTS) return { log: false, reason: "group or bulk send" };
-
-  const prospects = to.filter((a) => {
-    const domain = domainOf(a.email);
-    const local = a.email.split("@")[0] ?? "";
-    if (ctx.ownAddresses.has(a.email)) return false;
-    if (ctx.warmupAddresses.has(a.email)) return false;
-    if (ctx.ownDomains.has(domain)) return false;
-    if (FREE_MAIL_DOMAINS.has(domain)) return false;
-    if (ROLE_LOCAL_PART.test(local)) return false;
-    return true;
-  });
-  if (prospects.length === 0) return { log: false, reason: "no prospect among recipients" };
-  return { log: true, prospects };
+  const leadEmails = recipientEmails(msg.to, msg.cc).filter(
+    (e) => savedLeadEmails.has(e) && !ownAddresses.has(e),
+  );
+  if (leadEmails.length === 0) return { log: false, reason: "no saved lead among recipients" };
+  return { log: true, leadEmails };
 }
