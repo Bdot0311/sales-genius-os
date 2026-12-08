@@ -1,5 +1,7 @@
 import { Component, Suspense, lazy, useState, useEffect, useRef, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { CampaignSetupHost } from "@/components/CampaignSetupHost";
+import { SupportSessionBanner } from "@/components/SupportSessionBanner";
+import { isSupportSessionActive } from "@/lib/support-session";
 import { CookieConsentBanner } from "@/components/landing/CookieConsentBanner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
@@ -454,6 +456,9 @@ const usePostHogIdentity = (pathname: string) => {
         return;
       }
 
+      // An admin signed in as a customer must not be recorded as that customer.
+      if (isSupportSessionActive()) return;
+
       if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user.id) {
         if (isPostHogEnabled) {
           posthog.identify(session.user.id, {
@@ -554,6 +559,7 @@ const App = () => {
           <AuthSideEffects />
           <CookieConsentBanner />
           <CampaignSetupHost />
+          <SupportSessionBanner />
         <ChunkErrorBoundary>
 
           <Suspense fallback={<PageLoader />}>

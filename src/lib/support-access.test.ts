@@ -154,9 +154,31 @@ describe("the granted access now has a surface", () => {
   const PAGE = readFileSync("src/pages/admin/CampaignSetup.tsx", "utf8");
   const PANEL = readFileSync("src/components/admin/SupportAccessWorkspace.tsx", "utf8");
 
-  it("the active-access row can open the account, not only end it", () => {
+  it("the active-access row signs in as the customer, not a summary panel", () => {
+    // Open account used to expand a read-only count of their rows; the admin
+    // needs to work inside the customer's actual account.
     expect(PAGE).toContain("Open account");
-    expect(PAGE).toContain("SupportAccessWorkspace");
+    expect(PAGE).toContain("startSupportSession");
+    expect(PAGE).not.toContain("<SupportAccessWorkspace");
+  });
+
+  it("signs in only through the grant-checked function, and logs it", () => {
+    const FN = readFileSync("supabase/functions/support-access-session/index.ts", "utf8");
+    expect(FN).toContain('.eq("role", "admin")');
+    expect(FN).toContain("revoked_at");
+    expect(FN).toContain("completed_at");
+    expect(FN).toContain("expires_at");
+    expect(FN).toContain('from("support_access_events")');
+    const LIB = readFileSync("src/lib/support-session.ts", "utf8");
+    expect(LIB).toContain('invoke("support-access-session"');
+    expect(LIB).toContain("sessionStorage");
+  });
+
+  it("always shows whose account it is, with the way back", () => {
+    const APP = readFileSync("src/App.tsx", "utf8");
+    expect(APP).toContain("<SupportSessionBanner />");
+    const BANNER = readFileSync("src/components/SupportSessionBanner.tsx", "utf8");
+    expect(BANNER).toContain("Back to admin");
   });
 
   it("no longer claims something the UI could not do", () => {
