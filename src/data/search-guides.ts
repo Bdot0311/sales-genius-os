@@ -21,7 +21,7 @@ Prices are USD. Monthly and annual commitments are not interchangeable. Public v
 
 | Tool | Best workflow fit | Pricing observed | Important limitation |
 |---|---|---|---|
-| OutReign | Founder-led, email-only B2B outbound | Free Explore; Starter $39/month | Free is sample-data exploration; API/MCP require a paid plan |
+| OutReign | Founder-led, email-only B2B outbound | Free Explore; Starter $39/month | Free includes 100 live lead searches a month; email reveal, API and MCP require a paid plan |
 | Instantly | Sending campaigns with separate data budgets | Growth outreach $47/month; Starter bundle $94/month | Outreach and lead credits are separate products |
 | Hunter | Domain-based email finding and verification | Free; Starter $49/month or $34/month billed yearly | Finding, verification and outreach allowances differ |
 | lemlist | Teams needing multichannel engagement | Email $69/month or $55/month yearly; Multichannel $109/$87 | Data enrichment is an additional budget |
@@ -41,7 +41,7 @@ Evaluate a small, authorized sample before moving a campaign. Check whether the 
 
 OutReign brings plain-English prospect search, saved leads, enrichment, ICP scoring, research, AI drafting, sequences and a unified email inbox into one workspace. Paid plans also include [API and MCP access](/connect), with permissions, plan limits and credits applied to external requests.
 
-It fits B2B SaaS teams, technology companies and outbound agencies that want to research and prioritize prospects before sending. Starter is $39/month; Growth $89, Pro $179 and Agency $249. [Explore is free](/blog/free-ai-sdr-for-founders) but uses sample leads and approval-based drafting, not an unrestricted live prospecting API. Check [pricing](/pricing) for current allowances.
+It fits B2B SaaS teams, technology companies and outbound agencies that want to research and prioritize prospects before sending. Starter is $39/month; Growth $89, Pro $179 and Agency $249. [Explore is free](/blog/free-ai-sdr-for-founders) and includes 100 live lead searches a month with approval-based drafting; revealing verified emails and API access need a paid plan. Check [pricing](/pricing) for current allowances.
 
 **Trade-off:** OutReign is email-only. It does not supply phone numbers, a dialer, SMS or LinkedIn automation. A fit score is prioritization guidance, not proof that a prospect is ready to buy.
 
@@ -95,7 +95,7 @@ There is no universal winner. Consider OutReign for integrated email-only outbou
 
 ### Is there a free Apollo alternative?
 
-Several vendors offer free tiers. OutReign's Explore plan supports sample-data evaluation and approval-based AI drafting. It is not unlimited access to live contact discovery. Hunter also documents a free tier; inspect each vendor's actual limits.
+Several vendors offer free tiers. OutReign's Explore plan includes 100 live lead searches a month, up to 25 results each, with approval-based AI drafting. Revealing verified email addresses requires a paid plan. Hunter also documents a free tier; inspect each vendor's actual limits.
 
 ### Can OutReign replace Apollo's dialer?
 
@@ -153,7 +153,7 @@ No. This guide focuses on B2B SaaS, technology and agencies where targeted outbo
 
 ### Can I start free?
 
-Yes. [The free AI SDR guide](/blog/free-ai-sdr-for-founders) explains OutReign's sample-data and approval-based scope. Paid discovery and sending remain governed by credits, limits and safety checks.
+Yes. [The free AI SDR guide](/blog/free-ai-sdr-for-founders) explains what OutReign's free plan includes: 100 live lead searches a month and approval-based drafting. Paid discovery and sending remain governed by credits, limits and safety checks.
 
 ### Can I use my existing assistant?
 
@@ -161,33 +161,33 @@ Paid accounts can connect a compatible assistant using [MCP](/blog/lead-generati
 
 Next: [AI SDR vs human SDR costs](/blog/ai-sdr-vs-human-sdr-cost), [Apollo alternatives](/blog/7-best-apollo-io-alternatives-for-2026-outbound-tools-ranked), [OutReign AI SDR](/ai-sdr-agent).
 `),
-  guide("free-ai-sdr-for-founders", "Free AI SDR for Founders: What You Can Actually Try", "Understand OutReign's free AI SDR: sample leads, approval-based drafts and the limits separating exploration from paid prospecting.", ["free AI SDR", "AI SDR free plan", "AI SDR for solo founders"], `
+  guide("free-ai-sdr-for-founders", "Free AI SDR for Founders: What You Can Actually Try", "Understand OutReign's free AI SDR: 100 live lead searches a month, approval-based drafts and what a paid plan adds.", ["free AI SDR", "AI SDR free plan", "AI SDR for solo founders"], `
 A free AI SDR is useful for evaluating targeting, research presentation and draft quality before committing to a subscription. It should not be mistaken for unlimited live prospect data or unrestricted automatic sending.
 
-**Updated November 16, 2026.** OutReign's Explore plan is $0 and requires no credit card. The free lead experience uses sample data; live lead search and enrichment are gated. The Explore agent supports approval-based drafting rather than the paid tiers' autonomous workflow.
+**Updated November 16, 2026.** OutReign's Explore plan is $0 and requires no credit card. It includes 100 live lead searches a month, up to 25 results per search. Enrichment, revealing a prospect's verified email address, requires a paid plan. The Explore agent supports approval-based drafting rather than the paid tiers' autonomous workflow.
 
 ## What to evaluate for free
 
-- Describe a B2B SaaS, technology or agency ICP and inspect the sample lead workflow.
+- Describe a B2B SaaS, technology or agency ICP and run live lead searches against it.
 - Evaluate how scoring explanations relate to your target buyer.
 - Inspect drafts for factual grounding, clear relevance and your own company identity.
 - Review the workspace before deciding whether a paid plan fits your needs.
 
-An allowance displayed in a free workspace is not proof that live provider data or paid actions are unlocked. Check the plan gate for each action. API and MCP access start on paid plans.
+Paid actions, such as revealing a verified email address, stay locked on the free plan. Check the plan gate for each action. API and MCP access start on paid plans.
 
 ## What requires a paid plan
 
-Live prospect discovery and enrichment, paid external API/MCP access and increased automation follow the subscription and credit rules. Starter is $39/month; Growth $89, Pro $179 and Agency $249. [Pricing](/pricing) is the reference for current volumes and feature availability.
+Enrichment (revealing verified emails), higher prospect volumes, paid external API/MCP access and increased automation follow the subscription and credit rules. Starter is $39/month; Growth $89, Pro $179 and Agency $249. [Pricing](/pricing) is the reference for current volumes and feature availability.
 
 ## What a free pilot cannot prove
 
-Sample leads cannot establish live data accuracy, inbox placement or a meeting rate. A good-looking draft does not demonstrate market demand. To evaluate production performance, use a small permitted live pilot, verify the contacts and measure real outcomes against your own baseline.
+A handful of free searches cannot establish data accuracy at scale, inbox placement or a meeting rate. A good-looking draft does not demonstrate market demand. To evaluate production performance, use a small permitted live pilot, verify the contacts and measure real outcomes against your own baseline.
 
 ## Questions founders ask
 
 ### Can the free plan find unlimited new prospects?
 
-No. The free lead experience is sample-data exploration. Live discovery and enrichment are gated, and paid usage remains bounded.
+No. The free plan includes 100 live lead searches a month, up to 25 results each. Revealing verified emails requires a paid plan, and paid usage remains bounded.
 
 ### Can I connect Claude or Grok on the free plan?
 
@@ -266,7 +266,7 @@ Add annual base salary, expected commission, employer taxes and benefits, recrui
 
 Add software subscription, additional prospect or enrichment usage, mailboxes/domains, setup amortization and human supervision. Include the time needed to review research, fix targeting and handle replies. Automation that needs hours of correction is not free labor.
 
-OutReign's software subscriptions are Explore $0, Starter $39, Growth $89, Pro $179 and Agency $249/month. Explore uses sample leads and approval-based drafting; it is not a free production prospecting service. [Current plan allowances](/pricing).
+OutReign's software subscriptions are Explore $0, Starter $39, Growth $89, Pro $179 and Agency $249/month. Explore includes 100 live lead searches a month and approval-based drafting; revealing verified emails and production volume need a paid plan. [Current plan allowances](/pricing).
 
 ## A transparent worked example
 

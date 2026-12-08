@@ -8,7 +8,7 @@ Website: https://outreign.io
 
 Tagline: B2B prospect research and outbound email for lean sales teams.
 
-Description: OutReign combines plain-English prospect discovery, email verification, ICP scoring, source-backed research, AI drafts, email sequences and a unified inbox. Built for B2B SaaS, technology teams and outbound agencies. Paid accounts can use the REST API and remote MCP server with their existing permissions, plan limits and credits. Email-only: no phone numbers, dialer, SMS or LinkedIn automation. Explore is free with sample leads and approval-based drafting; live discovery and enrichment are gated. Paid subscriptions start at $39/month.
+Description: OutReign combines plain-English prospect discovery, email verification, ICP scoring, source-backed research, AI drafts, email sequences and a unified inbox. Built for B2B SaaS, technology teams and outbound agencies. Paid accounts can use the REST API and remote MCP server with their existing permissions, plan limits and credits. Email-only: no phone numbers, dialer, SMS or LinkedIn automation. Explore is free with 100 live lead searches a month and approval-based drafting; revealing verified emails requires a paid plan. Paid subscriptions start at $39/month.
 
 Categories: Sales, Lead Generation, AI SDR, Sales Intelligence, MCP.
 
