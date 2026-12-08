@@ -55,7 +55,7 @@ import {
 import { signOffStartIndex } from "../_shared/email-rules.ts";
 import { findPlaceholders, hasPlaceholder, realValue } from "../_shared/email-rules.ts";
 import { asFnResult } from "../_shared/fn-result.ts";
-import { creatorLeadNote, type Creator as YouTubeCreator } from "../_shared/youtube-creators.ts";
+import { creatorLeadNote, nextCreatorPage, type Creator as YouTubeCreator } from "../_shared/youtube-creators.ts";
 import { UNTRUSTED_CONTENT_RULE, fence, fenceRecords } from "../_shared/untrusted.ts";
 import {
   correctionFor,
@@ -1097,7 +1097,7 @@ const TOOLS = [
           },
           min_subscribers: { type: "number", description: "Optional follower floor, e.g. 5000." },
           country: { type: "string", description: "Optional two-letter country code, e.g. US." },
-          page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen." },
+          page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen. If the previous result has skipped_rest_of_page, that tail was not saved and the token starts at the next page." },
         },
         required: ["query"],
       },
@@ -5360,7 +5360,9 @@ serve(async (req) => {
           let already = 0;
           let quota = 0;
           let failure: string | null = null;
+          let skippedRestOfPage = false;
           for (let round = 0; round < 4 && kept.length < want; round++) {
+            const requestedToken = pageToken;
             const r = await invokeFn("youtube-creators", {
               action: "search",
               query,
@@ -5372,9 +5374,10 @@ serve(async (req) => {
             if (r?.error) { failure = String(r.error); break; }
             quota += Number(r?.quota_units) || 0;
             const batch: YouTubeCreator[] = Array.isArray(r?.creators) ? r.creators : [];
-            pageToken = typeof r?.next_page_token === "string" ? r.next_page_token : null;
+            const nextToken = typeof r?.next_page_token === "string" ? r.next_page_token : null;
+            let cutShort = false;
             for (const c of batch) {
-              if (kept.length >= want) break;
+              if (kept.length >= want) { cutShort = true; break; }
               seen++;
               if (requireEmail && !(Array.isArray(c.emails) && c.emails.length)) { noEmail++; continue; }
               const { data: dupe } = await admin
@@ -5386,7 +5389,10 @@ serve(async (req) => {
               if ((dupe ?? []).length) { already++; continue; }
               kept.push(c);
             }
-            if (!pageToken) break;
+            const resume = nextCreatorPage(requestedToken, nextToken, cutShort);
+            pageToken = resume.token;
+            if (resume.skippedRestOfPage) skippedRestOfPage = true;
+            if (cutShort || !pageToken) break;
           }
 
           const saved: { lead_id: string; c: YouTubeCreator }[] = [];
@@ -5436,6 +5442,7 @@ serve(async (req) => {
             ...(requireEmail ? { skipped_without_email: noEmail } : {}),
             skipped_already_saved: already,
             next_page_token: pageToken,
+            ...(skippedRestOfPage ? { skipped_rest_of_page: true } : {}),
             quota_units: quota,
             creators: saved.map(({ lead_id, c }) => ({
               lead_id,
@@ -5451,6 +5458,9 @@ serve(async (req) => {
               "Read each description: a channel that plainly is not what the user asked for does not count; delete it with delete_leads if you have that tool, otherwise name it. " +
               (saved.length < want
                 ? "Fewer than asked were found; say how many, and offer to search again with next_page_token or other search words."
+                : "") +
+              (skippedRestOfPage
+                ? " The last page was only partly read; those remaining channels were not saved, and next_page_token starts at the following page."
                 : ""),
           };
         }
