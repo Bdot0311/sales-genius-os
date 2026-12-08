@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS public.agent_team_handoffs (
   status text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed')),
   result text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  completed_at timestamptz
+  completed_at timestamptz,
+  -- Filled by the single caller that wakes the lead for this hand-off.
+  -- Null is the claim: the update that sets it is the only one allowed to wake.
+  wake_claimed_at timestamptz
 );
 
 CREATE INDEX IF NOT EXISTS agent_team_handoffs_lead_thread_idx
@@ -80,6 +83,9 @@ CREATE INDEX IF NOT EXISTS agent_team_handoffs_employee_thread_idx
   ON public.agent_team_handoffs (employee_thread_id);
 CREATE INDEX IF NOT EXISTS agent_team_handoffs_lead_agent_idx
   ON public.agent_team_handoffs (lead_agent_id, created_at DESC);
+
+COMMENT ON COLUMN public.agent_team_handoffs.wake_claimed_at IS
+  'Set by the one caller that wakes the lead for this hand-off. A null value is the claim: the update that fills it is the only one allowed to wake, so a finishing employee and the lead turn cannot both wake.';
 
 ALTER TABLE public.agent_team_handoffs ENABLE ROW LEVEL SECURITY;
 
