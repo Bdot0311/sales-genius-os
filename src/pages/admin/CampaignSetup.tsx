@@ -10,8 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { countActionable, describeRequest } from "@/lib/campaign-setup-status";
 import { DFY_SOURCE } from "@/lib/dfy-applications";
-import { Loader2, RefreshCw, ShieldOff, Send, ChevronDown, ChevronRight } from "lucide-react";
-import { SupportAccessWorkspace } from "@/components/admin/SupportAccessWorkspace";
+import { Loader2, RefreshCw, ShieldOff, Send, ChevronDown, ChevronRight, LogIn } from "lucide-react";
+import { startSupportSession } from "@/lib/support-session";
 
 interface SetupRequest {
   id: string;
@@ -58,8 +58,22 @@ const AdminCampaignSetup = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   /** Which request is expanded to show what the visitor told us. */
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
-  /** Which granted account is expanded for setup work. */
-  const [openGrantId, setOpenGrantId] = useState<string | null>(null);
+  /** The grant whose account is being opened (sign-in in flight). */
+  const [openingGrantId, setOpeningGrantId] = useState<string | null>(null);
+
+  const openAccount = async (g: Grant) => {
+    setOpeningGrantId(g.id);
+    try {
+      await startSupportSession({
+        grantId: g.id,
+        customerLabel: profiles[g.user_id]?.email ?? profiles[g.user_id]?.full_name ?? "this customer",
+      });
+      // startSupportSession navigates away on success.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open this account");
+      setOpeningGrantId(null);
+    }
+  };
   const [outEmail, setOutEmail] = useState("");
   const [outNote, setOutNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -235,7 +249,7 @@ const AdminCampaignSetup = () => {
         <PanelHeader>
           <PanelTitle>Active access ({activeGrants.length})</PanelTitle>
           <PanelDescription>
-            Open an account to build their sequences. End access as soon as the setup is done.
+            Open account signs you in as the customer. A banner inside lets you go back to admin. End access as soon as the setup is done.
           </PanelDescription>
         </PanelHeader>
         <PanelBody>
@@ -278,14 +292,15 @@ const AdminCampaignSetup = () => {
                           size="sm"
                           variant="default"
                           className="gap-1.5"
-                          onClick={() => setOpenGrantId((cur) => (cur === g.id ? null : g.id))}
+                          disabled={openingGrantId !== null}
+                          onClick={() => openAccount(g)}
                         >
-                          {openGrantId === g.id ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
+                          {openingGrantId === g.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
+                            <LogIn className="h-3.5 w-3.5" />
                           )}
-                          {openGrantId === g.id ? "Close" : "Open account"}
+                          Open account
                         </Button>
                         <Button
                           size="sm"
@@ -303,20 +318,6 @@ const AdminCampaignSetup = () => {
                         </Button>
                       </TableCell>
                     </TableRow>
-                    {openGrantId === g.id && (
-                      <TableRow>
-                        <TableCell colSpan={5} className="bg-muted/30">
-                          <SupportAccessWorkspace
-                            grant={g}
-                            customerLabel={
-                              profiles[g.user_id]?.full_name ??
-                              profiles[g.user_id]?.email ??
-                              "this customer"
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
-                    )}
                   </Fragment>
                   ))}
                 </TableBody>

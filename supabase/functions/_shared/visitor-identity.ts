@@ -97,6 +97,80 @@ export function isIpv6(value: string): boolean {
 }
 
 /**
+ * AWS Global Accelerator, the ingress hosted Supabase puts in front of edge
+ * functions (service GLOBALACCELERATOR in ip-ranges.amazonaws.com, Dec 2026).
+ *
+ * Every stored visit resolved to one of these (AS16509, 99.82/99.83.x), so
+ * the rightmost hop and X-Real-IP were the platform's own front door and
+ * every visitor read as "a cloud provider range". These hops are the
+ * platform's, never a visitor's: skip them from the right, the way a trusted
+ * proxy is skipped, and take the hop before them.
+ */
+const PLATFORM_INGRESS_V4: readonly string[] = [
+  "1.178.172.0/23",
+  "1.179.14.0/23",
+  "1.179.60.0/23",
+  "3.2.4.0/23",
+  "3.2.8.0/21",
+  "3.2.48.0/21",
+  "3.2.56.0/22",
+  "3.2.60.0/23",
+  "3.3.0.0/23",
+  "3.3.6.0/23",
+  "3.3.8.0/21",
+  "3.33.128.0/17",
+  "13.248.96.0/21",
+  "13.248.104.0/23",
+  "13.248.107.0/24",
+  "13.248.108.0/22",
+  "13.248.112.0/20",
+  "13.248.128.0/17",
+  "15.197.0.0/19",
+  "15.197.32.0/21",
+  "15.197.64.0/19",
+  "15.197.128.0/17",
+  "23.238.128.0/17",
+  "24.110.0.0/21",
+  "35.34.96.0/21",
+  "35.34.104.0/23",
+  "35.34.106.0/24",
+  "35.54.16.0/20",
+  "35.71.128.0/17",
+  "52.223.0.0/17",
+  "54.230.192.0/21",
+  "63.246.120.0/21",
+  "66.182.96.0/20",
+  "75.2.0.0/17",
+  "76.223.0.0/17",
+  "93.77.128.0/19",
+  "99.77.188.0/23",
+  "99.77.190.0/24",
+  "99.82.156.0/22",
+  "99.82.160.0/20",
+  "99.83.96.0/21",
+  "99.83.104.0/22",
+  "99.83.108.0/23",
+  "99.83.110.0/24",
+  "99.83.128.0/17",
+  "159.248.133.0/24",
+  "166.117.0.0/16",
+  "192.157.72.0/23",
+];
+
+const PLATFORM_INGRESS_RANGES: ReadonlyArray<readonly [number, number]> = PLATFORM_INGRESS_V4.map((cidr) => {
+  const [base, bits] = cidr.split("/");
+  const size = 2 ** (32 - Number(bits));
+  const start = Math.floor(ipv4ToInt(base) / size) * size;
+  return [start, start + size - 1] as const;
+});
+
+export function isPlatformIngress(ip: string | null | undefined): boolean {
+  if (!ip || !isIpv4(ip)) return false;
+  const n = ipv4ToInt(ip);
+  return PLATFORM_INGRESS_RANGES.some(([lo, hi]) => n >= lo && n <= hi);
+}
+
+/**
  * Which address to store, rate-limit, and exclude.
  *
  * Hosted Supabase's edge gateway is not in this repo. `edge-runtime` does not
@@ -131,8 +205,17 @@ export function clientAddress(headers: {
   forwardedFor?: string | null;
   realIp?: string | null;
 }): ClientAddress {
-  const real = normalizeIp(headers.realIp);
-  const forwarded = validForwardedIps(headers.forwardedFor);
+  const realRaw = normalizeIp(headers.realIp);
+  const forwardedRaw = validForwardedIps(headers.forwardedFor);
+  const forwardedTrimmed = [...forwardedRaw];
+  while (forwardedTrimmed.length && isPlatformIngress(forwardedTrimmed[forwardedTrimmed.length - 1])) {
+    forwardedTrimmed.pop();
+  }
+  // When only the platform's hops are present, keep the old reading rather
+  // than dropping the visit: it is still stored, just unresolvable.
+  const onlyIngress = forwardedTrimmed.length === 0 && (!realRaw || isPlatformIngress(realRaw));
+  const real = !onlyIngress && isPlatformIngress(realRaw) ? null : realRaw;
+  const forwarded = onlyIngress ? forwardedRaw : forwardedTrimmed;
   const rightValid = forwarded.length ? forwarded[forwarded.length - 1] : null;
   const rightPublic = rightmostPublicFrom(forwarded);
   const realPublic = real && !isPrivateOrLocal(real) ? real : null;

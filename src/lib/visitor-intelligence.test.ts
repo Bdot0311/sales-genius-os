@@ -68,6 +68,18 @@ function event(path = "/pricing") {
 }
 
 describe("visitor ingest", () => {
+  it("skips hosted Supabase's AWS Global Accelerator hop and reads the visitor", () => {
+    // Every live visit stored a 99.82/99.83.x address (AS16509), so every
+    // visitor classified as "a cloud provider range".
+    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.83.106.7", realIp: "99.83.106.7" })).toBe("198.51.100.44");
+    expect(trustedClientIp({ forwardedFor: "198.51.100.44, 99.82.168.3" })).toBe("198.51.100.44");
+    expect(clientAddress({ forwardedFor: "198.51.100.44, 99.83.106.7", realIp: "99.83.106.7" }).ip).toBe("198.51.100.44");
+    // Only the platform hop present: unchanged, not dropped.
+    expect(trustedClientIp({ forwardedFor: "99.83.106.7", realIp: "99.83.106.7" })).toBe("99.83.106.7");
+    // An ordinary AWS address that is not Global Accelerator is still a visitor.
+    expect(trustedClientIp({ forwardedFor: "52.94.10.1" })).toBe("52.94.10.1");
+  });
+
   it("ignores a spoofed first hop, and does not let either header hide the other", () => {
     // 203.0.113.9 is in this site's excluded range. A caller can put it first,
     // or put a clean address in X-Real-IP. Neither is the rightmost public hop.
