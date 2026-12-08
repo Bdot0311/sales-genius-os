@@ -918,6 +918,13 @@
       "when": 1796753600004,
       "tag": "0130_sent_mail_capture_cursors",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796753600005,
+      "tag": "0131_captured_mail_allowance_and_identity",
+      "breakpoints": true
     }
   ]
 }
