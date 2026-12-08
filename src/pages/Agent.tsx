@@ -512,7 +512,12 @@ const Agent = () => {
           </TabsContent>
 
           <TabsContent value="configuration">
-            <ConfigTab config={config} userId={userId} onSaved={setConfig} />
+            <ConfigTab
+              config={config}
+              userId={userId}
+              hasEmployees={agents.some((agent) => agent.reports_to === config?.id)}
+              onSaved={setConfig}
+            />
           </TabsContent>
 
           <TabsContent value="history">

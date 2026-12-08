@@ -34,6 +34,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSubscription } from "@/hooks/use-subscription";
 import { capToolsToPlan, isToolOnPlan } from "@/lib/agent-tier-tools";
+import { toolsAfterSwitchToCustom } from "@/lib/custom-build-switch";
 import { AgentMissionsSection } from "@/components/agent/AgentMissionsSection";
 import { CustomBuildPromptDialog, type CustomBuildDraft } from "@/components/agent/CustomBuildPromptDialog";
 import type { PlanType } from "@/lib/plan-features";
@@ -43,6 +44,8 @@ interface ConfigTabProps {
   config: AgentConfig | null;
   userId: string | null;
   onSaved: (config: AgentConfig) => void;
+  /** Another agent already reports to this one, so it is already a team lead. */
+  hasEmployees: boolean;
 }
 
 const OBJECTION_PRESETS = [
@@ -59,7 +62,7 @@ const TONE_OPTIONS = [
   { value: "casual", label: "Casual" },
 ];
 
-export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
+export function ConfigTab({ config, userId, onSaved, hasEmployees }: ConfigTabProps) {
   const { subscription } = useSubscription();
   const plan = (subscription?.plan ?? "free") as PlanType;
   const [agentName, setAgentName] = useState("");
@@ -114,7 +117,13 @@ export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
   const applyCustomDraft = (draft: CustomBuildDraft) => {
     const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
     setRole("custom");
-    setAllowedTools(Array.isArray(draft.allowed_tools) ? draft.allowed_tools : []);
+    setAllowedTools(
+      toolsAfterSwitchToCustom({
+        tools: Array.isArray(draft.allowed_tools) ? draft.allowed_tools : [],
+        hadEmployees: hasEmployees,
+        plan,
+      }),
+    );
     // Only overwrite a field the build actually filled, so a blank from the
     // builder never wipes what this agent already had.
     if (text(draft.role_instructions)) setRoleInstructions(text(draft.role_instructions));
@@ -264,6 +273,9 @@ export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
         onApply={applyCustomDraft}
         onSkip={() => {
           setRole("custom");
+          setAllowedTools((current) =>
+            toolsAfterSwitchToCustom({ tools: current, hadEmployees: hasEmployees, plan }),
+          );
           setCustomPromptOpen(false);
         }}
         onCancel={() => setCustomPromptOpen(false)}
