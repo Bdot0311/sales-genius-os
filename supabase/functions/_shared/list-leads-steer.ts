@@ -143,6 +143,7 @@ const ACTION_TOOLS = new Set([
   "score_leads",
   "research_leads",
   "find_leads",
+  "find_youtube_creators",
   "run_full_agent",
   "delete_drafts",
   "delete_leads",

@@ -640,6 +640,79 @@ export function emailDomainMismatch(email: string, companyDomain: string): boole
   return brand(e) !== brand(c);
 }
 
+// ─── Creator platforms are not employers ─────────────────────────────────────
+
+/**
+ * Platforms people publish on, which show up in a lead's company field.
+ *
+ * A course seller whose profile says "YouTube" does not work at YouTube, but a
+ * finder handed { full_name, company: "YouTube" } looks for that name at
+ * YouTube's owner and returns a Google employee who shares it. That is how a
+ * creator lead came back as someone@google.com. These names are therefore
+ * never used as the company to search by.
+ */
+const PLATFORM_COMPANY =
+  /^\s*(?:the\s+)?(?:youtube|you\s*tube|youtube\s+channel|youtuber|instagram|tiktok|tik\s*tok|facebook|meta|twitter|x|linkedin|google|twitch|patreon|substack|medium|udemy|skillshare|teachable|thinkific|kajabi|skool|gumroad|podia|clickfunnels|spotify|apple\s+podcasts|podcast|self[-\s]?employed|freelance|freelancer|independent|content\s+creator|creator)\s*$/i;
+
+/** True when a company field names a publishing platform rather than an employer. */
+export function isPlatformCompany(value: unknown): boolean {
+  return PLATFORM_COMPANY.test(String(value ?? ""));
+}
+
+/**
+ * Corporate domains of those platforms. A link to youtube.com in a lead's
+ * website field is the creator's channel, not an employer domain, and an
+ * address at one of these returned for a creator is a stranger who shares the
+ * name.
+ */
+const PLATFORM_DOMAINS = new Set([
+  "youtube.com", "youtu.be", "google.com", "instagram.com", "tiktok.com",
+  "bytedance.com", "facebook.com", "fb.com", "meta.com", "twitter.com", "x.com",
+  "linkedin.com", "twitch.tv", "patreon.com", "substack.com", "medium.com",
+  "udemy.com", "skillshare.com", "teachable.com", "thinkific.com", "kajabi.com",
+  "skool.com", "gumroad.com", "podia.com", "clickfunnels.com", "spotify.com",
+  "apple.com", "linktr.ee", "beacons.ai", "stan.store",
+]);
+
+/** True when the domain (or the email's domain) belongs to a publishing platform. */
+export function isPlatformDomain(value: unknown): boolean {
+  const raw = String(value ?? "").trim().toLowerCase();
+  // A channel link like youtube.com/@name holds an @ too; only a bare address is an email.
+  const isEmail = /^[^\s@/]+@[^\s@/]+$/.test(raw);
+  const d = isEmail ? raw.split("@").pop() ?? "" : normalizeDomain(raw);
+  if (!d) return false;
+  for (const p of PLATFORM_DOMAINS) if (d === p || d.endsWith(`.${p}`)) return true;
+  return false;
+}
+
+const COMPANY_SUFFIX =
+  /\b(?:inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|group|gmbh|plc|sa|ag|bv|pty|the|holdings?)\b\.?/g;
+
+const companyKey = (v: unknown): string =>
+  String(v ?? "").toLowerCase().replace(COMPANY_SUFFIX, " ").replace(/[^a-z0-9]/g, "");
+
+/**
+ * Whether a provider's match plausibly sits at the company we asked about.
+ *
+ * A name-plus-company lookup can come back with a different person of the same
+ * name somewhere else entirely. Loose on purpose: "Acme Inc" and "ACME
+ * Corporation" agree, and so does a company whose domain carries its name.
+ * Returns true when there is nothing to compare, so only a clear disagreement
+ * rejects a match.
+ */
+export function sameCompany(asked: unknown, foundName: unknown, foundDomainOrEmail?: unknown): boolean {
+  const a = companyKey(asked);
+  if (a.length < 3) return true;
+  const n = companyKey(foundName);
+  const rawDomain = String(foundDomainOrEmail ?? "").trim().toLowerCase();
+  const domain = /^[^\s@/]+@[^\s@/]+$/.test(rawDomain) ? rawDomain.split("@").pop() ?? "" : normalizeDomain(rawDomain);
+  const label = domain && !PUBLIC_MAIL_DOMAINS.has(domain) ? companyKey(domain.split(".")[0]) : "";
+  if (!n && !label) return true;
+  if (n && (n.includes(a) || a.includes(n))) return true;
+  if (label && label.length >= 3 && (label.includes(a) || a.includes(label))) return true;
+  return false;
+}
+
 // ─── Banned-phrase enforcement ───────────────────────────────────────────────
 
 /**
