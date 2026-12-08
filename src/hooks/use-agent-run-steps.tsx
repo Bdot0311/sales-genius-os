@@ -79,6 +79,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_leads: "Looking through your leads",
   get_lead: "Opening the lead",
   find_leads: "Finding new leads",
+  find_youtube_creators: "Searching YouTube for creators",
   search_companies: "Searching companies",
   enrich_leads: "Filling in missing contact details",
   score_leads: "Scoring them against your ICP",

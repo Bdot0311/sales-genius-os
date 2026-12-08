@@ -45,6 +45,7 @@ export const SKILL_TOOLS = ["save_agent_skill", "delete_agent_skill"];
 
 export const LEAD_GEN_TOOLS = [
   "find_leads",
+  "find_youtube_creators",
   "search_companies",
   "verify_email",
   "enrich_leads",
@@ -348,6 +349,7 @@ export const TOOL_CATALOG: Record<string, string> = {
   get_lead: "Read one lead's full record.",
   get_agent_status: "Report this agent's own configuration and recent activity.",
   find_leads: "Source brand-new leads (people) from the lead network.",
+  find_youtube_creators: "Find YouTube creators by topic and save them as leads with the email from their channel description. Needs YouTube search turned on for the workspace.",
   search_companies: "Search companies matching an ICP.",
   verify_email: "Check one business email through the same verifier used in search and enrichment; returns an honest mailbox verdict without sending.",
   enrich_leads: "Fill missing contact/company data on existing leads.",
@@ -444,6 +446,7 @@ const TOOL_PREREQUISITES: Record<string, string[]> = {
   delete_deal: ["list_deals"],
   delete_leads: ["list_leads"],
   find_leads: ["list_leads"],
+  find_youtube_creators: ["list_leads"],
   run_full_agent: ["get_agent_status"],
   update_icp_profile: ["list_icp_profiles"],
   refresh_signals: ["list_signals"],

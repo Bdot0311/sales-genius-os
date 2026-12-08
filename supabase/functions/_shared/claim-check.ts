@@ -80,7 +80,7 @@ export const CLAIM_RULES: ClaimRule[] = [
     id: "found",
     pattern:
       /\b(?:i(?:'ve| have)?\s+(?:found|sourced|added)\s+(?:\d+|some|new|more)?\s*(?:leads?|prospects?|contacts?|people)|sourced (?:them|new))\b/i,
-    tools: ["find_leads", "search_companies"],
+    tools: ["find_leads", "find_youtube_creators", "search_companies"],
     correction: "no new leads were actually sourced in this step.",
   },
   {
@@ -172,7 +172,7 @@ export const MUTATION_TOOLS = new Set([
   "enroll_lead_in_sequence", "update_enrollment", "update_sequence_status",
   "save_email_template", "save_campaign_brief", "save_objection",
   // Leads
-  "enrich_leads", "score_leads", "research_leads", "find_leads",
+  "enrich_leads", "score_leads", "research_leads", "find_leads", "find_youtube_creators",
   "update_lead", "delete_leads", "verify_email", "refresh_signals",
   // Inbox
   "delete_inbox_threads", "classify_reply", "set_reply_label",

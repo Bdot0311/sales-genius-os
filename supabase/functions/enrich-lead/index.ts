@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { isDemoMode, demoResponse } from "../_shared/demo-mode.ts";
 import { COLDIQ_CREDITS_ERROR, coldiqConfigured, coldiqFindEmail } from "../_shared/coldiq.ts";
-import { isPersonLinkedIn, normalizeDomain, realValue } from "../_shared/email-rules.ts";
+import { isPersonLinkedIn, isPlatformCompany, isPlatformDomain, normalizeDomain, realValue, sameCompany } from "../_shared/email-rules.ts";
 import { verifyEmail, type CacheClient, type VerificationStatus } from "../_shared/email-verify.ts";
 
 import { ownerOf, resolveCaller } from "../_shared/internal-auth.ts";
@@ -279,7 +279,15 @@ serve(async (req) => {
     // branch and sent Wiza a reveal for a real person scoped to a company
     // literally named Unknown. That could only miss, and it also stole the lead
     // from the email branch below, which is the stronger identifier anyway.
-    const companyName = realValue(lead.company_name);
+    //
+    // A publishing platform is not an employer either. A creator whose company
+    // reads "YouTube" sent the finder looking for that name at Google, and it
+    // returned a Google employee who shares it.
+    const companyName = isPlatformCompany(lead.company_name) ? null : realValue(lead.company_name);
+    // Same for the website: a youtube.com channel link is not an email domain.
+    const companyDomain = isPlatformDomain(lead.company_website)
+      ? ''
+      : normalizeDomain(String(lead.company_website ?? ''));
 
     if (fullName && companyName) {
       enrichPayload.full_name = fullName;
@@ -336,8 +344,26 @@ serve(async (req) => {
     // provider sourced the lead, and returns the verdict alongside it. Adopting
     // it here means the same address is never paid for twice — the check further
     // down only runs for an address Railway did not already rule on.
-    const upstreamVerdict = railwayData?.email_verification
+    let upstreamVerdict = railwayData?.email_verification
       ?? railwayData?.lead?.email_verification ?? null;
+
+    // A name-plus-company lookup can land on someone else with the same name at
+    // another company: a coach came back as a museum employee. When what the
+    // provider matched does not sit at the company we asked about, none of it
+    // describes this lead, so none of it is kept.
+    if (railwayData && !railwayData.error && enrichPayload.company) {
+      const root = railwayData.lead ?? railwayData;
+      const p = root.person ?? root.contact ?? root.response ?? root;
+      const c = root.company ?? p?.company ?? root;
+      const matchedEmail = p?.email?.value ?? p?.email ?? p?.business_email;
+      const matchedName = c?.name ?? c?.company_name ?? root.company_name;
+      const matchedDomain = c?.website ?? c?.domain ?? root.company_domain;
+      if (!sameCompany(enrichPayload.company, matchedName, matchedEmail || matchedDomain)) {
+        console.log('[enrich-lead] discarded a match at a different company');
+        railwayData = null;
+        upstreamVerdict = null;
+      }
+    }
 
     if (railwayData && !railwayData.error) {
       // Railway returns { lead: {...} } or legacy { person, company } / flat shapes.
@@ -352,7 +378,8 @@ serve(async (req) => {
       else if (fullName && !lead.contact_name) enrichmentData.contact_name = fullName;
 
       const email = p.email?.value ?? p.email ?? p.business_email;
-      if (email && !lead.contact_email) enrichmentData.contact_email = email;
+      if (email && isPlatformDomain(email)) upstreamVerdict = null;
+      else if (email && !lead.contact_email) enrichmentData.contact_email = email;
 
       if (p.job_title || p.title) enrichmentData.job_title = p.job_title ?? p.title;
       if (p.seniority) enrichmentData.seniority = p.seniority;
@@ -425,7 +452,7 @@ serve(async (req) => {
       const { email: foundEmail, error: findErr } = await coldiqFindEmail({
         first_name: parts[0] ?? '',
         last_name: parts.length > 1 ? parts[parts.length - 1] : '',
-        domain: normalizeDomain(String(lead.company_website ?? '')),
+        domain: companyDomain,
         company_name: companyName ?? '',
         linkedin_url: isPersonLinkedIn(String(lead.linkedin_url ?? '')) ? String(lead.linkedin_url) : '',
       });

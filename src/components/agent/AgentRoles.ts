@@ -61,6 +61,7 @@ export const AGENT_TOOL_GROUPS: {
     label: "Leads",
     tools: [
       { name: "find_leads", label: "Source new leads" },
+      { name: "find_youtube_creators", label: "Find YouTube creators" },
       { name: "search_companies", label: "Search companies" },
       { name: "verify_email", label: "Check an email address" },
       { name: "enrich_leads", label: "Enrich leads" },

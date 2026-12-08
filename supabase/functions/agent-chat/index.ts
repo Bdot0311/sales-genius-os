@@ -55,6 +55,7 @@ import {
 import { signOffStartIndex } from "../_shared/email-rules.ts";
 import { findPlaceholders, hasPlaceholder, realValue } from "../_shared/email-rules.ts";
 import { asFnResult } from "../_shared/fn-result.ts";
+import { creatorLeadNote, type Creator as YouTubeCreator } from "../_shared/youtube-creators.ts";
 import { UNTRUSTED_CONTENT_RULE, fence, fenceRecords } from "../_shared/untrusted.ts";
 import {
   correctionFor,
@@ -382,6 +383,7 @@ const MUTATING_TOOLS = new Set([
   "delete_leads",
   "update_lead",
   "find_leads",
+  "find_youtube_creators",
   "enroll_lead_in_sequence",
   "run_full_agent",
 
@@ -1067,7 +1069,37 @@ const TOOLS = [
             description: "Plain-English description of who to find, e.g. 'GTM leaders at Series B SaaS companies in the US'. Use the user's request verbatim-ish. When set, the ICP scores results rather than filtering them, so niche or off-ICP searches still return people.",
           },
           count: { type: "number", description: "How many new leads to source (1-25, default 10)." },
+          require_email: {
+            type: "boolean",
+            description: "Set true when the user says every lead must have an email (\"they all need an email\", \"or it doesn't count\"). People with no email are then not saved and not counted.",
+          },
         },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_youtube_creators",
+      description:
+        "Find YouTube creators (channels) by topic and save them as leads, with the email each creator wrote in their own channel description. Use this, not find_leads, whenever the user asks for YouTube creators, YouTubers, channels, or says to search YouTube. Only works when YouTube search is turned on for this workspace; if it is not, say so and do not fall back to find_leads unless the user agrees. Each channel's description comes back so you can drop ones that do not fit what the user asked for.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "What the channels are about, in a few search words, e.g. 'business coach' or 'online course creator'. YouTube matches channel names and descriptions, so short topical phrases work best.",
+          },
+          count: { type: "number", description: "How many new creators to save (1-25, default 10)." },
+          require_email: {
+            type: "boolean",
+            description: "Default true: only save creators who list an email in their channel description. Set false only if the user wants channels without one.",
+          },
+          min_subscribers: { type: "number", description: "Optional follower floor, e.g. 5000." },
+          country: { type: "string", description: "Optional two-letter country code, e.g. US." },
+          page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen." },
+        },
+        required: ["query"],
       },
     },
   },
@@ -5248,10 +5280,15 @@ serve(async (req) => {
             found = Array.isArray(res?.leads) ? res.leads : [];
           }
           const saved: string[] = [];
+          const requireEmail = args.require_email === true;
+          let skippedNoEmail = 0;
           for (const l of found) {
             const email = String(l.business_email ?? "").trim().toLowerCase();
             const contact = String(l.contact_name ?? "").trim();
             if (!email && !contact) continue;
+            // "They all need an email or it doesn't count": a person without
+            // one is not saved, so it can never be reported as found.
+            if (requireEmail && !email) { skippedNoEmail++; continue; }
             const { data: inserted, error: insErr } = await admin
               .from("leads")
               .insert({
@@ -5289,14 +5326,132 @@ serve(async (req) => {
             searched_page: page,
             returned: found.length,
             saved_lead_ids: saved,
+            ...(requireEmail ? { skipped_without_email: skippedNoEmail } : {}),
             message: res?.message ?? res?.error ?? undefined,
-            leads: found.slice(0, 25).map((l) => ({
+            leads: (requireEmail ? found.filter((l) => String(l.business_email ?? "").trim()) : found).slice(0, 25).map((l) => ({
               contact_name: l.contact_name,
+              has_email: Boolean(String(l.business_email ?? "").trim()),
               job_title: l.job_title,
               company_name: l.company_name,
               industry: l.industry,
               icp_score: l.scores?.icp_score ?? null,
             })),
+          };
+        }
+
+        case "find_youtube_creators": {
+          const query = typeof args.query === "string" ? args.query.trim().slice(0, 200) : "";
+          if (query.length < 2) return { error: "Say what kind of channels to look for, e.g. 'business coach'." };
+          const want = Math.min(Math.max(Number(args.count) || 10, 1), 25);
+          const requireEmail = args.require_email !== false;
+          const country = typeof args.country === "string" && /^[A-Za-z]{2}$/.test(args.country.trim())
+            ? args.country.trim().toUpperCase()
+            : undefined;
+          const minSubs = Number.isFinite(Number(args.min_subscribers)) && Number(args.min_subscribers) > 0
+            ? Math.floor(Number(args.min_subscribers))
+            : undefined;
+
+          // Same function the Leads page uses, with the user's token, so the
+          // workspace grant and the YouTube key are checked in one place.
+          let pageToken: string | null = typeof args.page_token === "string" && args.page_token ? args.page_token : null;
+          const kept: YouTubeCreator[] = [];
+          let seen = 0;
+          let noEmail = 0;
+          let already = 0;
+          let quota = 0;
+          let failure: string | null = null;
+          for (let round = 0; round < 4 && kept.length < want; round++) {
+            const r = await invokeFn("youtube-creators", {
+              action: "search",
+              query,
+              max: 50,
+              ...(country ? { country } : {}),
+              ...(minSubs ? { min_subscribers: minSubs } : {}),
+              ...(pageToken ? { page_token: pageToken } : {}),
+            });
+            if (r?.error) { failure = String(r.error); break; }
+            quota += Number(r?.quota_units) || 0;
+            const batch: YouTubeCreator[] = Array.isArray(r?.creators) ? r.creators : [];
+            pageToken = typeof r?.next_page_token === "string" ? r.next_page_token : null;
+            for (const c of batch) {
+              if (kept.length >= want) break;
+              seen++;
+              if (requireEmail && !(Array.isArray(c.emails) && c.emails.length)) { noEmail++; continue; }
+              const { data: dupe } = await admin
+                .from("leads")
+                .select("id")
+                .eq("user_id", userId)
+                .eq("company_website", c.url)
+                .limit(1);
+              if ((dupe ?? []).length) { already++; continue; }
+              kept.push(c);
+            }
+            if (!pageToken) break;
+          }
+
+          const saved: { lead_id: string; c: YouTubeCreator }[] = [];
+          for (const c of kept) {
+            const email = c.emails?.[0] ?? null;
+            const { data: inserted, error: insErr } = await admin
+              .from("leads")
+              .insert({
+                user_id: userId,
+                company_name: c.title,
+                contact_name: c.title,
+                contact_email: email,
+                company_website: c.url,
+                country: c.country,
+                source: "youtube",
+                notes: creatorLeadNote(c),
+                lead_status: "active",
+                // The address came from the creator's own page. Enrichment
+                // would look the channel name up as a person at "YouTube".
+                enrichment_status: "enriched",
+              })
+              .select("id")
+              .maybeSingle();
+            if (!insErr && inserted?.id) saved.push({ lead_id: inserted.id, c });
+          }
+
+          toolEvents.push({
+            name,
+            label: `Saved ${saved.length} YouTube creator${saved.length === 1 ? "" : "s"}`,
+            status: failure && saved.length === 0 ? "error" : "ok",
+            detail: failure ?? `"${query}", ${seen} channels read${requireEmail ? `, ${noEmail} without an email skipped` : ""}`,
+          });
+
+          if (failure && saved.length === 0) {
+            const notOn = /not turned on/i.test(failure);
+            return {
+              error: failure,
+              note: notOn
+                ? "YouTube search is not on for this workspace. Tell the user so; do not substitute find_leads unless they say to."
+                : "Nothing was saved. Tell the user the YouTube search failed and why.",
+            };
+          }
+          return {
+            saved_count: saved.length,
+            wanted: want,
+            channels_read: seen,
+            ...(requireEmail ? { skipped_without_email: noEmail } : {}),
+            skipped_already_saved: already,
+            next_page_token: pageToken,
+            quota_units: quota,
+            creators: saved.map(({ lead_id, c }) => ({
+              lead_id,
+              channel: c.title,
+              url: c.url,
+              email: c.emails?.[0] ?? null,
+              subscribers: c.subscribers,
+              country: c.country,
+              description: String(c.description ?? "").slice(0, 280),
+            })),
+            note:
+              "Emails were taken from each creator's own channel description and are not verified. " +
+              "Read each description: a channel that plainly is not what the user asked for does not count; delete it with delete_leads if you have that tool, otherwise name it. " +
+              (saved.length < want
+                ? "Fewer than asked were found; say how many, and offer to search again with next_page_token or other search words."
+                : ""),
           };
         }
 
@@ -5368,6 +5523,7 @@ ${agentProhibitions(profile?.full_name)}
 - Use send_outreach only for a brand new email you just wrote in the conversation and have not saved as a draft.
 - To identify or verify target COMPANIES (accounts), use search_companies — it returns company name, domain, location and size and saves nothing. Use it when the user asks about companies rather than people, or to resolve a company name/domain before prospecting; then pass that company into find_leads to source contacts there.
 - To source NEW people, use find_leads. If the user describes who they want (any role, industry, company type, or a one-off ask that is not the ICP), pass that description as \`query\` and the search runs broad on it, using the saved ICP only to score/qualify the results. If they just say "find more leads" or "source from my ICP" with no specific target, omit \`query\` to source people matching the saved ICP. It excludes anyone already in the account and advances the result page, so calling it again returns different people. Do not refuse or narrow an off-ICP request; run it as a query and let the ICP score it. Only say you cannot search if there is neither a query nor a saved ICP.
+- YOUTUBE: when the user asks for YouTube creators, YouTubers or channels, or says to search YouTube, use find_youtube_creators and never find_leads. It saves only creators who list an email unless require_email is false. Count only creators it saved; never report a lead as found when it has no email and the user said they must have one. Read each returned description; a channel that plainly does not match what the user asked for does not count toward the total, and you delete it with delete_leads if you have that tool, or name it so the user can.
 - Never invent leads, metrics, emails or results. Only report what the tools returned.
 - NUMBERS THE USER CANNOT BACK ARE FORBIDDEN. Never put a percentage, multiplier ("3x"), dollar amount, customer/team count, time saving, or "doubled/tripled" claim into an email, a subject line, or a message unless the exact figure came from the user's own business context, a saved proof point, or a tool result. No hedged versions ("up to 80%", "most teams see"). If you have no verified figure, write the point with no quantity at all. If a draft comes back rejected for an invented figure, say so plainly and ask the user for a real proof point instead of regenerating the same claim.
 - Never sign an email with a stand-in identity ("Sender Name", "Your Name", "Your Company"). Use the sender's real name and company, and if you do not have them, say so instead of guessing.
@@ -5410,11 +5566,12 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
       { marker: "- Use send_outreach only", tools: ["send_outreach"] },
       { marker: "- To identify or verify target COMPANIES", tools: ["search_companies"] },
       { marker: "- To source NEW people", tools: ["find_leads"] },
+      { marker: "- YOUTUBE:", tools: ["find_youtube_creators"] },
       { marker: "COLD EMAIL RULES", tools: ["draft_outreach", "send_outreach"] },
     ];
     const capabilityLine = (() => {
       const bits: string[] = ["reading the user's leads and account status"];
-      if (allowedTools.includes("find_leads") || allowedTools.includes("search_companies")) bits.push("sourcing new leads and companies");
+      if (allowedTools.includes("find_leads") || allowedTools.includes("find_youtube_creators") || allowedTools.includes("search_companies")) bits.push("sourcing new leads and companies");
       if (allowedTools.includes("enrich_leads") || allowedTools.includes("score_leads") || allowedTools.includes("research_leads")) bits.push("enriching, researching and scoring leads");
       if (allowedTools.includes("draft_outreach") || allowedTools.includes("draft_sequence")) bits.push("drafting cold emails and sequences");
       if (allowedTools.includes("send_drafts") || allowedTools.includes("send_outreach")) bits.push("sending outreach");
