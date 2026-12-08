@@ -152,7 +152,7 @@ export default function VsRocketReach() {
             Pick RocketReach if you look people up one at a time and that is the whole job. Pick OutReign if you want the rest of it too: finding the accounts, ranking them, verifying the address, drafting the first email and handling the reply. It is the better RocketReach alternative only if that wider workflow is what you are missing.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >
@@ -296,7 +296,7 @@ export default function VsRocketReach() {
             Free plan. No credit card. 100 lead searches included.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >

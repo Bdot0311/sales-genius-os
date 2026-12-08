@@ -148,7 +148,7 @@ export default function VsApollo() {
             Pick Apollo if the biggest contact database is the thing you are missing and you will do your own prioritising. Pick OutReign if you are one person or a small team and need the list already ranked, the addresses verified, and a first draft written for every lead. Apollo gives you a database; OutReign tells you who to email first.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >
@@ -280,7 +280,7 @@ export default function VsApollo() {
             Free plan. No credit card. 100 lead searches included.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >

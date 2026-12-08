@@ -140,7 +140,7 @@ const ColdEmailSoftware = () => {
               {/* CTAs */}
               <div className="mb-6 flex w-full max-w-[20rem] flex-col items-center gap-3 sm:mb-8 sm:max-w-none sm:flex-row sm:justify-center sm:gap-4">
                 <Link
-                  to="/auth"
+                  to="/auth?mode=signup"
                   className="cta-pill-glow inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full px-8 text-sm font-semibold text-white group sm:w-auto transition-transform active:scale-[0.98] hover:scale-[1.02]"
                   style={{ background: "linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)" }}
                   aria-label="Start sending cold email free"
@@ -347,7 +347,7 @@ const ColdEmailSoftware = () => {
                   transition={{ duration: 0.55, ease, delay: 0.38 }}
                 >
                   <Link
-                    to="/auth"
+                    to="/auth?mode=signup"
                     className="cta-pill-glow inline-flex h-[52px] items-center justify-center gap-2 rounded-full px-8 text-sm font-semibold text-white transition-transform active:scale-[0.98] hover:scale-[1.02]"
                     style={{ background: "linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)" }}
                   >
@@ -510,7 +510,7 @@ const ColdEmailSoftware = () => {
                   transition={{ duration: 0.55, ease, delay: 0.38 }}
                 >
                   <Link
-                    to="/auth"
+                    to="/auth?mode=signup"
                     className="cta-pill-glow inline-flex h-[52px] items-center justify-center gap-2 rounded-full px-8 text-sm font-semibold text-white transition-transform active:scale-[0.98] hover:scale-[1.02]"
                     style={{ background: "linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)" }}
                   >

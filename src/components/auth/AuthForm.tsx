@@ -38,7 +38,15 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
   const [resetEmail, setResetEmail] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  // "Start free" links pass ?mode=signup so a new visitor lands on the form
+  // that creates an account, not on "Welcome back". Everything else (Log in,
+  // expired sessions, invites) keeps opening on Sign In.
+  const [mode, setMode] = useState<"signin" | "signup">(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mode") === "signup"
+      ? "signup"
+      : "signin",
+  );
   // Anti-automation for the signup form. Supabase Auth is the endpoint here, so
   // unlike the campaign-setup form these can only be checked in the browser —
   // they stop scripted form fillers, not a bot posting straight to the API.
@@ -569,7 +577,7 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
           >
             {mode === "signin" 
               ? "Sign in to your account — no subscription required"
-              : "Create your free account. Upgrade only when you're ready."
+              : "Free plan: 100 lead searches a month, no card needed."
             }
           </p>
         </div>

@@ -141,7 +141,7 @@ export default function VsLusha() {
             Pick Lusha if you are dialling and what you need is phone numbers. Pick OutReign if you are emailing and what you need is the list ranked, the address verified and the first message drafted. They are different jobs, and most small teams only need one of them.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >
@@ -261,7 +261,7 @@ export default function VsLusha() {
             Free plan. No credit card. 100 lead searches included.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >

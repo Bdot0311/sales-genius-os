@@ -129,7 +129,7 @@ export const Navbar = () => {
             <div className="flex items-center gap-2 sm:gap-3">
               {/* Light/dark display toggle */}
               <div className="hidden md:block"><ThemeToggle /></div>
-              <Button className="h-9 rounded-full px-4 text-xs font-semibold md:hidden" onClick={() => handleNavigation("/auth")}>Start free</Button>
+              <Button className="h-9 rounded-full px-4 text-xs font-semibold md:hidden" onClick={() => handleNavigation("/auth?mode=signup")}>Start free</Button>
 
               {/* De-emphasized Login */}
               <button
@@ -146,7 +146,7 @@ export const Navbar = () => {
                   height: '40px',
                   background: 'linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)',
                 }}
-                onClick={() => navigate("/auth")}
+                onClick={() => navigate("/auth?mode=signup")}
               >
                 Sign up
                 <ArrowRight className="w-3.5 h-3.5" />
