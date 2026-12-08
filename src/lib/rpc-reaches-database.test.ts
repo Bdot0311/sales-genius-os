@@ -35,7 +35,9 @@ const PENDING = [
   "claim_warmup_sends",
   "complete_agent_mission_send",
   "credit_bounced_send",
-  "get_daily_email_count",
+  // get_daily_email_count is installed by 0131, with captured Gmail mail
+  // excluded from the history side. get_monthly_email_count was already
+  // journalled and that same migration replaces it.
   "grant_topup_credits",
   "leads_due_for_hiring_refresh",
   "release_agent_mission_lead",
