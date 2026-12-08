@@ -265,11 +265,9 @@ each function refuses with 503 rather than half-redeeming when one is absent.
 |---|---|---|
 | `LOVABLE_SEND_URL` | `auth-email-hook`, `_shared/managed-email.ts` | Transactional email cannot send |
 | `RESEND_API_KEY` | `send-seo-digest` | Returns `{success: false, error: "Email gateway not configured"}` |
-| `MAILCHIMP_GATEWAY_URL` | `send-blog-newsletter` | Returns `{success: false, error: "Mailchimp blog delivery configuration missing"}`. The gateway takes `LOVABLE_API_KEY` as the bearer and `MAILCHIMP_MARKETING_API_KEY` as `X-Connection-Api-Key` |
-| `MAILCHIMP_MARKETING_API_KEY` | `send-blog-newsletter` | The same missing-configuration response. Both this and `LOVABLE_API_KEY` are required |
-| `MAILCHIMP_BLOG_AUDIENCE_ID` | `send-blog-newsletter` | The same missing-configuration response. The audience the published post is sent to |
-| `MAILCHIMP_BLOG_FROM_EMAIL` | `send-blog-newsletter` | The same missing-configuration response |
-| `MAILCHIMP_BLOG_SITE_URL` | `send-blog-newsletter` | The same missing-configuration response. Relative links in the post are resolved against it |
+| `GHOST_API_KEY` | `send-blog-newsletter`, `newsletter-subscribe` | Ghost Admin API key for blog delivery and public newsletter signup. Set with the other edge function secrets (Supabase Dashboard → Project Settings → Edge Functions → Secrets, or `supabase secrets set`). Sent as `X-Connection-Api-Key` to the Lovable Ghost connector at `https://connector-gateway.lovable.dev/ghost`; `LOVABLE_API_KEY` is the bearer. Blog delivery returns `{success: false, error: "Ghost blog delivery configuration missing"}` without it. Public signup returns `{success: false, error: "Signup is unavailable right now."}` |
+| `GHOST_NEWSLETTER_SLUG` | `send-blog-newsletter`, `newsletter-subscribe` | Slug of the Ghost newsletter both functions publish or subscribe to. Same edge function secrets as `GHOST_API_KEY`. Unset uses `default-newsletter`. A slug that matches nothing stops delivery with `Ghost newsletter not found` and public signup with `Could not subscribe right now. Try again shortly.` |
+| `MAILCHIMP_BLOG_SITE_URL` | `send-blog-newsletter` | Optional. Defaults to `https://outreign.io`. Relative links in the post are resolved against it; delivery still runs when it is unset |
 | `VAPID_PRIVATE_KEY` + `VAPID_SUBJECT` | `_shared/notify-push.ts`, `send-push-notification`, `run-seo-audit` | **Silent.** `notify-push.ts` returns early and no web push is sent. `VAPID_SUBJECT` defaults if unset |
 | `FIREBASE_MESSAGING_API_KEY` | `send-fcm-notification` | Mobile push unavailable |
 | `NOTIFICATION_EMAIL` | ~6 functions | Defaults to `support@bdotindustries.com` |
