@@ -26,6 +26,7 @@ const PUBLIC_LANDING_PREFIXES = [
   // Supabase, auth and white-label on every visit for nothing.
   "/ai-sdr-agent", "/prospect-research", "/stop-emails-going-to-spam", "/ai-agent-skills",
   "/vs-apollo", "/vs-instantly", "/vs-lusha", "/vs-zoominfo", "/vs-rocketreach", "/partners",
+  "/customers",
 ];
 const isPublicLandingPath = (pathname: string) => {
   if (pathname === "/") return true;
@@ -78,6 +79,7 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const Security = lazy(() => import("./pages/Security"));
 const Accessibility = lazy(() => import("./pages/Accessibility"));
+const Customers = lazy(() => import("./pages/Customers"));
 const Confirmation = lazy(() => import("./pages/Confirmation"));
 const HelpCenter = lazy(() => import("./pages/HelpCenter"));
 const Install = lazy(() => import("./pages/Install"));
@@ -578,6 +580,7 @@ const App = () => {
               <Route path="/vs-zoominfo" element={<VsZoomInfo />} />
               <Route path="/vs-rocketreach" element={<VsRocketReach />} />
               <Route path="/partners" element={<Partners />} />
+              <Route path="/customers" element={<Customers />} />
               <Route path="/guides" element={<Navigate to="/blog" replace />} />
               <Route path="/guides/email-warmup" element={<Navigate to="/blog/email-warmup" replace />} />
               <Route path="/guides/b2b-icp-criteria-template" element={<Navigate to="/blog/b2b-icp-criteria-template" replace />} />

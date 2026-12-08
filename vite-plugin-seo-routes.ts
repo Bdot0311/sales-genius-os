@@ -90,6 +90,12 @@ const ROUTES: RouteMeta[] = [
       "OutReign's accessibility statement: our WCAG 2.1 Level AA commitment, keyboard and screen-reader support, known limitations, and how to report a barrier.",
   },
   {
+    path: "/customers",
+    title: "OutReign Customers and Their Results",
+    description:
+      "Named OutReign customers and the results each one got from outbound with OutReign, plus OutReign's rating, its source and the number of reviews.",
+  },
+  {
     path: "/partners",
     title: "Partners — Tools That Work Alongside OutReign",
     description:
