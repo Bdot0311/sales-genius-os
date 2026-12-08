@@ -122,7 +122,7 @@ export const FinalCTA = () => {
               className="mt-4 text-xs"
               style={{ color: "hsl(var(--foreground) / 0.55)" }}
             >
-              No card to start · 14-day trial on paid plans · 30 days to get your money back
+              Free plan: 100 lead searches a month · No card needed
             </p>
           </motion.div>
         </div>

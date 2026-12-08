@@ -391,3 +391,19 @@ describe("start free opens sign up", () => {
     expect(NAV.lastIndexOf('navigate("/auth")', login)).toBeGreaterThan(-1);
   });
 });
+
+/**
+ * Fivecube's review: a first visit met five offers (a Black Friday code, 100
+ * free searches, a 14-day trial, a money-back guarantee and a call). The
+ * owner's call (Dec 8): the one offer on the homepage is the free plan's 100
+ * lead searches. Trial and refund terms stay on the pricing page.
+ */
+describe("the homepage makes one offer", () => {
+  for (const file of ["HeroSection.tsx", "DifferentiationSection.tsx", "FinalCTA.tsx"]) {
+    it(`${file} names the free plan and no trial`, () => {
+      const text = readFileSync(join(DIR, file), "utf8");
+      expect(text).not.toContain("14-day trial");
+      expect(text).not.toContain("money back");
+    });
+  }
+});

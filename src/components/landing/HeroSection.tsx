@@ -107,9 +107,7 @@ export const HeroSection = () => {
         >
           100 free lead searches
           <span className="hidden h-3 w-px bg-foreground/20 sm:inline-block" aria-hidden="true" />
-          14-day trial on paid plans
-          <span className="hidden h-3 w-px bg-foreground/20 sm:inline-block" aria-hidden="true" />
-          Built with you on a call
+          No card needed
         </p>
 
         {/* Social proof line */}
