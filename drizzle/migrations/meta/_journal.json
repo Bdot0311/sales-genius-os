@@ -855,6 +855,13 @@
       "when": 1796704000000,
       "tag": "0121_support_session_revocation",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1796704847110,
+      "tag": "0122_apply_pending_0121",
+      "breakpoints": true
     }
   ]
 }

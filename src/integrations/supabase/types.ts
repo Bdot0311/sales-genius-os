@@ -6960,6 +6960,7 @@ export type Database = {
         Row: {
           action: string
           admin_id: string
+          auth_session_id: string | null
           created_at: string
           details: NonNullable<Json>
           entity_id: string | null
@@ -6972,6 +6973,7 @@ export type Database = {
         Insert: {
           action: string
           admin_id: string
+          auth_session_id?: string | null
           created_at?: string
           details?: NonNullable<Json>
           entity_id?: string | null
@@ -6983,6 +6985,7 @@ export type Database = {
         Update: {
           action?: string
           admin_id?: string
+          auth_session_id?: string | null
           created_at?: string
           details?: NonNullable<Json>
           entity_id?: string | null
@@ -8985,6 +8988,10 @@ export type Database = {
         Args: { owner_id: string }
         Returns: undefined
       }
+      attach_support_auth_session: {
+        Args: { p_event_id: string; p_session_id: string }
+        Returns: boolean
+      }
       attach_verdict_to_send: {
         Args: {
           p_sent_email_id: string
@@ -9383,6 +9390,10 @@ export type Database = {
         Args: { _amount: number; _description?: string }
         Returns: Json
       }
+      delete_recorded_support_session: {
+        Args: { p_session_id: string }
+        Returns: undefined
+      }
       deliverability_call_edge: {
         Args: { p_function_name: string; p_payload?: Json }
         Returns: number
@@ -9653,6 +9664,10 @@ export type Database = {
         Returns: number
       }
       pick_sending_account: { Args: { p_user_id: string }; Returns: string }
+      pin_new_auth_session: {
+        Args: { p_session_id: string; p_user_id: string }
+        Returns: boolean
+      }
       plan_for_user: {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["subscription_plan"]
@@ -9785,6 +9800,14 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      revoke_support_auth_session: {
+        Args: { p_session_id: string }
+        Returns: boolean
+      }
+      revoke_support_sessions_for_grant: {
+        Args: { p_grant_id: string }
+        Returns: number
+      }
       saved_lead_facets: { Args: Record<PropertyKey, never>; Returns: Json }
       search_saved_leads: {
         Args: {
@@ -9854,6 +9877,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: undefined
+      }
+      support_auth_session_state: {
+        Args: { p_session_id: string }
+        Returns: Json
       }
       sweep_lead_no_response: {
         Args: Record<PropertyKey, never>
