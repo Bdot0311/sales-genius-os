@@ -94,58 +94,54 @@ export function CookieConsentBanner() {
     <>
       {open && !settingsOpen ? (
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-40"
-          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+          className="pointer-events-none fixed inset-x-3 bottom-3 z-40 sm:inset-x-auto sm:left-4 sm:bottom-4"
+          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
         >
           <section
             ref={panelRef}
             tabIndex={-1}
             aria-label="Cookie choices"
-            className="consent-sheet pointer-events-auto w-full border-x-0 border-b-0 focus:outline-none"
+            className="consent-sheet pointer-events-auto w-full overflow-hidden rounded-2xl border shadow-lg focus:outline-none sm:w-[22rem]"
           >
             <div className="consent-accent h-px w-full" aria-hidden="true" />
             {/*
-              * A bar across the bottom, not a card. It spans the viewport so
-              * it reads as the site asking rather than as a widget sitting on
-              * top of it, and the choice sits on one line on a desktop.
+              * A small card in the corner, not a bar across the page. The bar
+              * sat over the hero's Start free buttons on desktop and mobile
+              * (Fivecube's review, Nov 30), so a visitor had to answer the
+              * cookie question before they could start.
               */}
-            <div className="mx-auto flex w-full max-w-7xl flex-col gap-2.5 px-4 py-3 sm:px-6 sm:py-4 lg:flex-row lg:items-center lg:gap-6 lg:py-3.5">
-              <div className="min-w-0 lg:flex-1">
-                <h2 className="consent-strong text-sm font-semibold tracking-tight">Your privacy choices</h2>
-                <p className="consent-muted text-[0.8125rem] leading-snug sm:text-sm sm:leading-relaxed">
-                  We count visits without cookies. If you accept, we also use cookies to measure clicks and other
-                  actions and to understand which companies visit our site.{" "}
-                  <Link
-                    to="/privacy"
-                    className="consent-strong font-medium underline underline-offset-4 transition-colors hover:text-primary"
-                  >
-                    Privacy policy
-                  </Link>
-                </p>
-              </div>
+            <div className="flex flex-col gap-2.5 p-3.5 sm:p-4">
+              <p className="consent-muted text-[0.8125rem] leading-snug">
+                <span className="consent-strong font-semibold">Cookies? </span>
+                We count visits without them. Accept to also measure clicks and see which companies visit.{" "}
+                <Link
+                  to="/privacy"
+                  className="consent-strong font-medium underline underline-offset-4 transition-colors hover:text-primary"
+                >
+                  Privacy policy
+                </Link>
+              </p>
               {/*
                 * Reject is as easy to reach as Accept, and neither is hidden
                 * behind the settings link. A consent choice that takes more
                 * clicks to refuse than to give is not a free choice.
                 */}
-              <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="consent-muted min-h-10 justify-start px-0 hover:bg-transparent hover:text-primary sm:px-3"
+                  className="consent-muted mr-auto min-h-9 px-0 text-xs hover:bg-transparent hover:text-primary"
                   onClick={openSettingsFromBanner}
                 >
-                  Cookie settings
+                  Settings
                 </Button>
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-                  <Button type="button" variant="outline" size="sm" className="min-h-10 px-5" onClick={() => all("denied")}>
-                    Reject all
-                  </Button>
-                  <Button type="button" size="sm" className="cta-pill-glow min-h-10 px-5" onClick={() => all("granted")}>
-                    Accept all
-                  </Button>
-                </div>
+                <Button type="button" variant="outline" size="sm" className="min-h-9 px-4" onClick={() => all("denied")}>
+                  Reject all
+                </Button>
+                <Button type="button" size="sm" className="min-h-9 px-4" onClick={() => all("granted")}>
+                  Accept all
+                </Button>
               </div>
             </div>
           </section>
