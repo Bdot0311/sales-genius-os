@@ -890,6 +890,13 @@
       "when": 1796753600000,
       "tag": "0126_custom_leads_keep_delegate",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796753600001,
+      "tag": "0127_apply_pending_custom_team_lead_update",
+      "breakpoints": true
     }
   ]
 }
