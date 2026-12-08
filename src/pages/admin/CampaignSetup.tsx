@@ -12,6 +12,7 @@ import { countActionable, describeRequest } from "@/lib/campaign-setup-status";
 import { DFY_SOURCE } from "@/lib/dfy-applications";
 import { Loader2, RefreshCw, ShieldOff, Send, ChevronDown, ChevronRight, LogIn } from "lucide-react";
 import { startSupportSession } from "@/lib/support-session";
+import { edgeErrorMessage } from "@/lib/edge-error";
 
 interface SetupRequest {
   id: string;
@@ -161,7 +162,9 @@ const AdminCampaignSetup = () => {
       const { data, error } = await supabase.functions.invoke("request-campaign-setup-access", {
         body: { email: opts.email, userId: opts.userId, note: opts.note || null },
       });
-      if (error) throw error;
+      // Show the function's own reason (e.g. the once-a-day limit), not the
+      // generic "non-2xx status code" from the transport.
+      if (error) throw new Error(await edgeErrorMessage(error, "Could not send the request"));
       const res = data as { success?: boolean; error?: string; email?: string };
       if (!res?.success) throw new Error(res?.error || "Could not send the request");
       toast.success(`Access request sent to ${res.email}`);
