@@ -918,6 +918,20 @@
       "when": 1796768955517,
       "tag": "0130_apply_pending_signup_profile_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796771700001,
+      "tag": "0131_sent_mail_capture_cursors",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796771700002,
+      "tag": "0132_captured_mail_allowance_and_identity",
+      "breakpoints": true
     }
   ]
 }

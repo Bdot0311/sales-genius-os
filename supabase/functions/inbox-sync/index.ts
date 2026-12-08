@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { claimReplyNotifications, notifyRepliesReceived } from "../_shared/notify-events.ts";
 import { ownMessageAfterReply } from "../_shared/reply-stop.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+import { captureSentMail } from "../_shared/capture-sent-mail.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -338,6 +339,19 @@ serve(async (req) => {
 
     const defaultMailbox =
       Object.values(mailboxes).find((m) => m.token) as Mailbox;
+
+    // Mail sent from Gmail outside OutReign (by hand, Claude, another AI tool)
+    // to a saved lead is logged here first, so the reply check below covers it.
+    // A failure here never stops the reply check.
+    let captured = { logged: 0, skipped: 0, errors: [] as string[] };
+    try {
+      captured = await captureSentMail(adminClient, user.id, Object.values(mailboxes));
+      if (captured.errors.length) {
+        console.error(`[inbox-sync] sent-mail capture: ${captured.errors.slice(0, 5).join(" | ")}`);
+      }
+    } catch (e) {
+      console.error("[inbox-sync] sent-mail capture failed:", (e as Error).message);
+    }
 
     const { data: activeThreads, error: threadsError } = await adminClient
       .from("sent_emails")
@@ -708,6 +722,7 @@ serve(async (req) => {
         replies: fresh.concat(agentReplies),
         threadsChecked: threads.length,
         newReplies: replies.length,
+        capturedSent: captured.logged,
         // A throttled sweep is partial, not empty.
         rateLimitedThreads: throttledThreadIds.length,
         partial: throttledThreadIds.length > 0,
