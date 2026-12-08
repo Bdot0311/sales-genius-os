@@ -18,6 +18,22 @@ import { sessionIdFromAccessToken } from "../../supabase/functions/_shared/suppo
 export const SUPPORT_SESSION_KEY = "outreign:support-session";
 export const SUPPORT_MARKER_KEY = "outreign:support-marker";
 
+/**
+ * localStorage key of this project's Supabase auth session.
+ * The client derives `sb-<project-ref>-auth-token` and does not set its own.
+ */
+export function supabaseAuthStorageKey(): string {
+  const fromClient = Reflect.get(supabase, "storageKey");
+  if (typeof fromClient === "string" && fromClient.length > 0) return fromClient;
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  if (typeof url !== "string" || url.length === 0) return "";
+  try {
+    return `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return "";
+  }
+}
+
 export interface SupportSessionStash {
   grantId: string;
   customerId: string;

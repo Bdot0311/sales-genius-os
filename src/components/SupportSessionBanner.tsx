@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { analytics as heycatch } from "@/lib/heycatch";
 import { isPostHogEnabled, posthog } from "@/lib/posthog";
 import {
+  SUPPORT_MARKER_KEY,
   clearSupportMarker,
   endSupportSession,
   inspectSupportSession,
   noteSupportSession,
   readSupportMarker,
   readSupportSession,
+  supabaseAuthStorageKey,
   writeSupportMarker,
   type SupportView,
 } from "@/lib/support-session";
@@ -27,22 +29,44 @@ export function SupportSessionBanner() {
 
   useEffect(() => {
     let cancelled = false;
+    // Load, tab focus, the interval, and storage can overlap. One check at a
+    // time, so a burst makes one status call and ends the visit at most once.
+    let inFlight = false;
     const run = async () => {
-      const next = await inspectSupportSession();
-      if (cancelled) return;
-      if (next.persistMarker) writeSupportMarker(next.persistMarker);
-      if (next.clearUnmatchedMarker) clearSupportMarker();
-      watching.current = next.kind === "banner";
-      noteSupportSession(next.kind === "banner");
-      if (next.kind === "banner") {
-        if (isPostHogEnabled) posthog.reset();
-        heycatch.resetIdentity();
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const next = await inspectSupportSession();
+        if (cancelled) return;
+        if (next.persistMarker) writeSupportMarker(next.persistMarker);
+        if (next.clearUnmatchedMarker) clearSupportMarker();
+        watching.current = next.kind === "banner";
+        noteSupportSession(next.kind === "banner");
+        if (next.kind === "banner") {
+          if (isPostHogEnabled) posthog.reset();
+          heycatch.resetIdentity();
+        }
+        setView(next);
+        if (next.kind === "end") await endSupportSession();
+      } finally {
+        inFlight = false;
       }
-      setView(next);
-      if (next.kind === "end") void endSupportSession();
     };
+    // Check on load even when this tab has no marker and no stash. The support
+    // sign-in is the shared Supabase session. The stash stays in the tab that
+    // started the visit, and the marker can already be gone: another tab clears
+    // it as unmatched while still on the admin token (the marker is written
+    // before setSession), and ending the visit clears the marker before sign-out.
+    // A load in either case is holding the customer's session. Skipping this
+    // status call leaves that session up with no banner, which is the bug #469 closed.
     void run();
-    const onStorage = () => { void run(); };
+    // Other tabs write localStorage constantly. A support check is due only
+    // when the marker changes, the Supabase session changes, or storage is cleared.
+    const onStorage = (event: StorageEvent) => {
+      const key = event.key;
+      if (key !== null && key !== SUPPORT_MARKER_KEY && key !== supabaseAuthStorageKey()) return;
+      void run();
+    };
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
       if (watching.current || readSupportMarker() || readSupportSession()) void run();
