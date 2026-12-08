@@ -1,5 +1,6 @@
 # GitHub update deployment — December 8, 2026
 
+- [x] Checked updates through #486 (86388bad). Applied pending 0128/0129 through managed 0130, registering profiles.job_title in schema_contract; verified exact live migration hashes, signup helper, new column and corrected article. Regenerated types cleared the Settings error; preview build OK. Redeployed inbox-sync; preflight 200 and invalid-token POST 401. All 23 focused regressions and inbox-sync Deno check passed. No signup, mailbox sync or customer email triggered; real mailbox reply ingestion was not exercised.
 - [x] Redeployed agent-chat from merged update #479; live OPTIONS returns 200 and unsigned POST returns 401. Managed database history matches repository through 0127, with no pending migrations. All 21 team regressions and Deno checks passed; no agent jobs or customer emails triggered. Authenticated model/team execution was not exercised.
 - [x] Applied pending custom-team leadership migration 0126 through managed checkpoint 0127; verified no eligible custom team leaders remain without delegation.
 - [x] Redeployed request-campaign-setup-access from merged updates #477/#478; live preflight returns 200 and unsigned POST returns 401. Deno check passed; no access requests or customer emails triggered.

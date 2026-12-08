@@ -389,7 +389,7 @@ describe("captured mail does not spend the send allowance", () => {
   it("is the same exclusion in the migration drizzle will run", () => {
     const supabase = readFileSync(`${MIGRATIONS}/${migration}`, "utf8");
     const drizzle = readFileSync(
-      "drizzle/migrations/0131_captured_mail_allowance_and_identity.sql",
+      "drizzle/migrations/0132_captured_mail_allowance_and_identity.sql",
       "utf8",
     );
     expect(drizzle).toContain(`supabase/migrations/${migration}`);
