@@ -148,7 +148,7 @@ export default function VsInstantly() {
             Pick Instantly if you already have a list you trust and the sending is all you need. Pick OutReign if working out who is worth contacting is the part that costs you the day. Instantly is a sender; OutReign is a sender that first tells you who is worth sending to.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >
@@ -271,7 +271,7 @@ export default function VsInstantly() {
             Free plan. No credit card. 100 lead searches included.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >

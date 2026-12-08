@@ -97,7 +97,7 @@ const AgentSkills = () => (
         </p>
 
         <Link
-          to="/auth"
+          to="/auth?mode=signup"
           className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
           style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
         >

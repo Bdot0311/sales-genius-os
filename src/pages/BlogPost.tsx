@@ -336,7 +336,7 @@ const BlogPost = () => {
                 <p className="m-0 font-semibold" style={{ fontFamily: DISPLAY }}>Try OutReign free</p>
                 <p className="m-0 text-[15px]" style={{ color: C.muted }}>Explore the sample lead workflow, then choose a paid plan for live prospecting and enrichment.</p>
               </div>
-              <Link to="/auth" className="inline-flex items-center justify-center min-h-11 px-5 rounded-full text-sm font-medium shrink-0 hover:opacity-90" style={{ background: C.ink, color: C.paper }}>
+              <Link to="/auth?mode=signup" className="inline-flex items-center justify-center min-h-11 px-5 rounded-full text-sm font-medium shrink-0 hover:opacity-90" style={{ background: C.ink, color: C.paper }}>
                 Get started free →
               </Link>
             </div>

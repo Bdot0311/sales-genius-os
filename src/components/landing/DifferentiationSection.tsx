@@ -130,7 +130,7 @@ export const DifferentiationSection = () => {
           >
             <motion.a
               href="/auth"
-              onClick={(e) => { e.preventDefault(); navigate("/auth"); }}
+              onClick={(e) => { e.preventDefault(); navigate("/auth?mode=signup"); }}
               className="inline-flex items-center gap-1.5 text-sm font-medium group min-h-[40px]"
               style={{ color: "hsl(261 75% 65%)" }}
               whileHover={{ x: 3, color: "hsl(261 75% 80%)" }}

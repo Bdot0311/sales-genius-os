@@ -355,7 +355,7 @@ const AiSdrAgent = () => {
                   transition={{ duration: 0.55, ease, delay: 0.38 }}
                 >
                   <Link
-                    to="/auth"
+                    to="/auth?mode=signup"
                     className="cta-pill-glow inline-flex h-[52px] items-center justify-center gap-2 rounded-full px-8 text-sm font-semibold text-white transition-transform active:scale-[0.98] hover:scale-[1.02]"
                     style={{ background: "linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)" }}
                   >

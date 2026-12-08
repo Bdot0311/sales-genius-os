@@ -147,7 +147,7 @@ export default function VsZoomInfo() {
             Pick ZoomInfo if you have a data budget, an annual contract to sign and a team to work the list it gives you. Pick OutReign if you want to start this afternoon on a monthly plan, with the list ranked and the first emails drafted for you. They are built for different buyers, and the price tells you which one you are.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >
@@ -267,7 +267,7 @@ export default function VsZoomInfo() {
             Free plan. No credit card. 100 lead searches included.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate("/auth?mode=signup")}
             className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%), hsl(261 75% 50%))" }}
           >

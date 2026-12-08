@@ -100,7 +100,7 @@ const AlternativeTo = () => {
                 email from real research, sends it, and handles the reply.
               </p>
               <a
-                href="/auth"
+                href="/auth?mode=signup"
                 className="inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90"
                 style={{
                   background:

@@ -58,14 +58,14 @@ export const HeroSection = () => {
         <div
           className="mb-6 flex w-full max-w-[20rem] flex-col items-center gap-3 sm:mb-8 sm:max-w-none sm:flex-row sm:justify-center sm:gap-4"
         >
-          {/* The href stays "/auth" in the markup whatever the session is: the
+          {/* The href stays "/auth?mode=signup" in the markup whatever the session is: the
               hero is prerendered to static HTML and hydrated, so anything
               rendered from `signedIn` would differ between the server pass and
               the first client paint. The session is read in the handler, which
               is the same thing the booking CTA below already does. */}
           <a
-            href="/auth"
-            onClick={(e) => { e.preventDefault(); navigate(signedIn ? "/dashboard" : "/auth"); }}
+            href="/auth?mode=signup"
+            onClick={(e) => { e.preventDefault(); navigate(signedIn ? "/dashboard" : "/auth?mode=signup"); }}
             className="cta-pill-glow inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full px-8 text-sm font-semibold text-white group sm:w-auto transition-transform active:scale-[0.98] hover:scale-[1.02]"
             style={{ background: "linear-gradient(135deg, hsl(261 75% 60%) 0%, hsl(261 75% 50%) 100%)" }}
             aria-label="Start free with 100 lead searches"

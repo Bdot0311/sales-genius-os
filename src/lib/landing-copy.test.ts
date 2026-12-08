@@ -276,7 +276,7 @@ describe("the hero lets someone start", () => {
 
   it("offers the free plan it promises two rows below", () => {
     expect(HERO).toContain("Start free");
-    expect(HERO).toContain('href="/auth"');
+    expect(HERO).toContain('href="/auth?mode=signup"');
   });
 
   it("keeps the campaign-setup call, below it rather than instead of it", () => {
@@ -291,7 +291,7 @@ describe("the hero lets someone start", () => {
     // false during the server pass, so branching on it in markup mismatches the
     // first client paint. It is read inside the click handler instead, which is
     // what the booking CTA beside it already did.
-    expect(HERO).toContain('navigate(signedIn ? "/dashboard" : "/auth")');
+    expect(HERO).toContain('navigate(signedIn ? "/dashboard" : "/auth?mode=signup")');
     expect(HERO).not.toMatch(/\{signedIn \?[^}]*\}\s*</);
   });
 });
@@ -367,5 +367,27 @@ describe("no AI tells in shipped landing copy", () => {
     const steps = readFileSync(join(DIR, "HowItWorks.tsx"), "utf8");
     expect(steps).toContain("Hey Jordan, saw Northline");
     expect(steps).not.toContain("Hey Jordan —");
+  });
+});
+
+/**
+ * Fivecube's review (Nov 30): "Start free" opened a form that said "Welcome
+ * back", with Sign Up as the second tab. Start free now asks for the sign-up
+ * tab, and the form opens on it only when asked, so Log in and expired
+ * sessions still land on Sign In.
+ */
+describe("start free opens sign up", () => {
+  const FORM = readFileSync(join(DIR, "..", "auth", "AuthForm.tsx"), "utf8");
+  const NAV = readFileSync(join(DIR, "..", "Navbar.tsx"), "utf8");
+
+  it("opens the form on Sign Up only when the link asks for it", () => {
+    expect(FORM).toContain('get("mode") === "signup"');
+    expect(FORM).toContain("Free plan: 100 lead searches a month, no card needed.");
+  });
+
+  it("sends Start free and Sign up there, and Log in to Sign In", () => {
+    expect(NAV).toMatch(/handleNavigation\("\/auth\?mode=signup"\)\}>Start free/);
+    const login = NAV.indexOf("Log in");
+    expect(NAV.lastIndexOf('navigate("/auth")', login)).toBeGreaterThan(-1);
   });
 });

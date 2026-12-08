@@ -65,7 +65,7 @@ describe("one list, so the hero and footer cannot disagree", () => {
     // This named the primary CTA by its label, so renaming the button broke an
     // assertion about where a badge row sits. It looks for the buttons
     // themselves: the free signup and the campaign-setup booking.
-    const signup = HERO.indexOf('href="/auth"');
+    const signup = HERO.indexOf('href="/auth?mode=signup"');
     const booking = HERO.indexOf("CAMPAIGN_SETUP_BOOKING_URL}");
     const badges = HERO.indexOf("<FeaturedBadges");
     expect(signup, "hero has a signup CTA").toBeGreaterThan(-1);
