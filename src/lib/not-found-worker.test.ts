@@ -34,7 +34,6 @@ describe("the edge 404 worker", () => {
       "/blog/any-post",
       "/help/article/getting-started",
       "/client-portal/token123",
-      "/customers",
     ]) {
       expect(isKnownPath(path), path).toBe(true);
     }

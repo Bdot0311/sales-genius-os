@@ -21,7 +21,6 @@ import PricingPage from "./pages/PricingPage";
 import Partners from "./pages/Partners";
 import Security from "./pages/Security";
 import Accessibility from "./pages/Accessibility";
-import Customers from "./pages/Customers";
 import AlternativeTo from "./pages/AlternativeTo";
 import HelpCenter from "./pages/HelpCenter";
 import RequestIntegration from "./pages/RequestIntegration";
@@ -87,7 +86,6 @@ const PAGES: Record<string, Prerenderable> = {
   "/partners": { Component: Partners },
   "/security": { Component: Security },
   "/accessibility": { Component: Accessibility },
-  "/customers": { Component: Customers },
   // Help centre and the integration request page shipped as an empty #root, so
   // Google crawled them, found no prose and left them out of the index
   // ("Crawled - currently not indexed"). They are presentational: HelpCenter

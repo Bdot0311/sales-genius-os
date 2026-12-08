@@ -42,7 +42,6 @@ const footerLinks = {
   resources: [
     { label: "Blog", href: "/blog" },
     { label: "Help Center", href: "/help" },
-    { label: "Customers", href: "/customers" },
     { label: "Partners", href: "/partners" },
     { label: "API Docs", href: PUBLIC_DOCS_URL },
     { label: "API Status", href: "/api-status" },

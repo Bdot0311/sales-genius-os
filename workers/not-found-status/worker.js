@@ -51,7 +51,6 @@ export const APP_ROUTES = [
   "/vs-zoominfo",
   "/vs-rocketreach",
   "/partners",
-  "/customers",
   "/guides",
   "/guides/email-warmup",
   "/guides/b2b-icp-criteria-template",
