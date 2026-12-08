@@ -22,11 +22,11 @@ const plansThatMayLead = Object.entries(PLAN_TO_AGENT_TIER)
   .sort();
 
 describe("existing custom leads gain delegate_to_agent", () => {
-  it("is the next journalled migration and matches its supabase mirror", () => {
+  it("is journalled exactly once and matches its supabase mirror", () => {
     const journal = JSON.parse(readFileSync("drizzle/migrations/meta/_journal.json", "utf8")) as {
       entries: { tag: string }[];
     };
-    expect(journal.entries.at(-1)?.tag).toBe("0126_custom_leads_keep_delegate");
+    expect(journal.entries.filter((entry) => entry.tag === "0126_custom_leads_keep_delegate")).toHaveLength(1);
     expect(readFileSync(MIRROR, "utf8")).toBe(MIGRATION);
   });
 

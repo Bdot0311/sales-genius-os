@@ -1,3 +1,8 @@
+# GitHub update deployment — December 8, 2026
+
+- [x] Applied pending custom-team leadership migration 0126 through managed checkpoint 0127; verified no eligible custom team leaders remain without delegation.
+- [x] Redeployed request-campaign-setup-access from merged updates #477/#478; live preflight returns 200 and unsigned POST returns 401. Deno check passed; no access requests or customer emails triggered.
+
 # GitHub update deployment — December 4, 2026
 
 - [x] Applied the exact two requested SQL files through managed migrations 0111/0112, which also ran pending registered updates 0103–0110. Verified creator-only skill policy, YouTube table/RLS/admin and owner policies, consent helper and sequence build column live. Earlier unrelated migration-history anomalies left unchanged.
