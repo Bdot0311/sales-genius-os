@@ -1138,6 +1138,7 @@ export type Database = {
           status: string
           task: string
           user_id: string
+          wake_claimed_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1154,6 +1155,7 @@ export type Database = {
           status?: string
           task: string
           user_id: string
+          wake_claimed_at?: string | null
         }
         Update: {
           chain_depth?: number
@@ -1169,6 +1171,7 @@ export type Database = {
           status?: string
           task?: string
           user_id?: string
+          wake_claimed_at?: string | null
         }
         Relationships: [
           {

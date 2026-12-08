@@ -29,6 +29,149 @@ export const MAX_TEAM_CHAIN_DEPTH = 5;
 /** Longest employee report copied back into the lead's thread. */
 export const MAX_REPORT_CHARS = 6000;
 
+/**
+ * How long a hand-off may stay `running` before it is treated as dead.
+ *
+ * The delegate busy check uses this same window. A newer hand-off is allowed
+ * once the window passes, so a `running` row older than the window must not
+ * keep counting as in flight — that is what left the lead asleep forever
+ * after an employee run died without a final pass.
+ */
+export const HANDOFF_RUNNING_WINDOW_MS = 30 * 60 * 1000;
+
+/** Stored on a hand-off that was closed because it outlived the window, and posted into the lead's thread. */
+export const STALE_HANDOFF_RESULT =
+  "This hand-off stayed running past the 30-minute limit without a final report, so it was closed. The employee did not finish; nothing further was done on this task.";
+
+export interface HandoffTiming {
+  status: string;
+  created_at?: string | null;
+  completed_at?: string | null;
+}
+
+/** ISO timestamp: running rows created strictly before this are stale. */
+export function runningHandoffCutoff(nowMs: number, windowMs = HANDOFF_RUNNING_WINDOW_MS): string {
+  return new Date(nowMs - windowMs).toISOString();
+}
+
+/**
+ * A `running` row that still counts as in flight.
+ *
+ * A missing or unparseable `created_at` stays fresh, so a live row is not
+ * hidden just because its timestamp could not be read. Done and failed rows
+ * are never in flight.
+ */
+export function isFreshRunningHandoff(
+  handoff: { status: string; created_at?: string | null },
+  nowMs: number,
+  windowMs = HANDOFF_RUNNING_WINDOW_MS,
+): boolean {
+  if (handoff.status !== "running") return false;
+  if (!handoff.created_at) return true;
+  const created = new Date(handoff.created_at).getTime();
+  if (Number.isNaN(created)) return true;
+  return nowMs - created <= windowMs;
+}
+
+export function isStaleRunningHandoff(
+  handoff: { status: string; created_at?: string | null },
+  nowMs: number,
+  windowMs = HANDOFF_RUNNING_WINDOW_MS,
+): boolean {
+  return handoff.status === "running" && !isFreshRunningHandoff(handoff, nowMs, windowMs);
+}
+
+/** How many hand-offs still block the lead. Stale `running` rows do not count. */
+export function freshRunningCount(
+  handoffs: { status: string; created_at?: string | null }[],
+  nowMs: number,
+  windowMs = HANDOFF_RUNNING_WINDOW_MS,
+): number {
+  return handoffs.filter((h) => isFreshRunningHandoff(h, nowMs, windowMs)).length;
+}
+
+/**
+ * After this caller closed a hand-off (finished, failed to start, or expired):
+ * wake the lead only when nothing fresh is still running and the lead is not
+ * mid-turn.
+ *
+ * A running lead already loaded its history, so a wake from here would run
+ * a second turn beside the one that has not seen the report yet. That lead
+ * schedules its own wake when the turn ends. Skipping here is what keeps the
+ * two from both firing.
+ */
+export function shouldWakeLeadAfterClose(input: {
+  closedAny: boolean;
+  freshRunning: number;
+  leadRunStatus: string | null | undefined;
+}): boolean {
+  if (!input.closedAny) return false;
+  if (input.freshRunning > 0) return false;
+  if (input.leadRunStatus === "running") return false;
+  return true;
+}
+
+/**
+ * End of a lead turn that will not continue.
+ *
+ * Wake when a hand-off completed after this pass read its history and nothing
+ * fresh is still running. Completions from before the read were already in
+ * that history, so waking again would spend another turn on reports the lead
+ * has already seen. `alreadyWoke` covers a wake this same request already
+ * scheduled. Across requests, only the caller that fills `wake_claimed_at`
+ * actually wakes.
+ */
+export function shouldWakeLeadAtTurnEnd(input: {
+  willContinue: boolean;
+  leadHasTeam: boolean;
+  alreadyWoke: boolean;
+  historyReadAt: string;
+  nowMs: number;
+  handoffs: HandoffTiming[];
+}): boolean {
+  if (input.willContinue || !input.leadHasTeam || input.alreadyWoke) return false;
+  if (freshRunningCount(input.handoffs, input.nowMs) > 0) return false;
+  const readAt = new Date(input.historyReadAt).getTime();
+  if (Number.isNaN(readAt)) return false;
+  return input.handoffs.some((h) => completedAfter(h, readAt));
+}
+
+function completedAfter(handoff: HandoffTiming, readAtMs: number): boolean {
+  if (handoff.status !== "done" && handoff.status !== "failed") return false;
+  if (!handoff.completed_at) return false;
+  const completed = new Date(handoff.completed_at).getTime();
+  return !Number.isNaN(completed) && completed >= readAtMs;
+}
+
+/**
+ * The one place a wake may be scheduled when both decisions are in view.
+ *
+ * A closer wakes an idle lead. A running lead is woken by its own end of
+ * turn instead. The two answers cannot both be yes: once the closer is going
+ * to wake, the end-of-turn path stands down.
+ */
+export function leadWakeSource(input: {
+  closedAny: boolean;
+  leadRunStatus: string | null | undefined;
+  willContinue: boolean;
+  leadHasTeam: boolean;
+  alreadyWoke: boolean;
+  historyReadAt: string;
+  nowMs: number;
+  handoffs: HandoffTiming[];
+}): "after_close" | "end_of_turn" | null {
+  const freshRunning = freshRunningCount(input.handoffs, input.nowMs);
+  if (shouldWakeLeadAfterClose({
+    closedAny: input.closedAny,
+    freshRunning,
+    leadRunStatus: input.leadRunStatus,
+  })) {
+    return "after_close";
+  }
+  if (shouldWakeLeadAtTurnEnd(input)) return "end_of_turn";
+  return null;
+}
+
 export const TEAM_TOOL_NAMES = ["delegate_to_agent", "get_team_updates"] as const;
 
 export const TEAM_TOOL_DEFS = [
@@ -121,9 +264,11 @@ TEAM ROLE: You work for the lead agent ${leadName}. The message you are answerin
 }
 
 /** Recent finished team work, so every agent on the team shares the same context. */
-export function teamNotes(recent: TeamHandoff[]): string {
+export function teamNotes(recent: TeamHandoff[], nowMs = Date.now()): string {
   const done = recent.filter((h) => h.status === "done" && h.result).slice(0, 5);
-  const running = recent.filter((h) => h.status === "running");
+  // A running row older than the window is dead. Listing it as RUNNING is how
+  // a killed employee kept showing as still at work after the wake was blocked.
+  const running = recent.filter((h) => isFreshRunningHandoff(h, nowMs));
   if (!done.length && !running.length) return "";
   const lines: string[] = [];
   for (const h of running) lines.push(`- RUNNING ${h.employee_name ?? "employee"}: ${clip(h.task, 200)}`);
