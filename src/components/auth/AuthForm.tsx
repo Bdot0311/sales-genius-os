@@ -29,12 +29,17 @@ import { PLAN_SEARCH_LIMITS } from "../../../supabase/functions/_shared/plan-lim
 
 interface AuthFormProps {
   onSuccess?: () => void;
+  // Lets the page heading follow the Sign In / Sign Up tab.
+  onModeChange?: (mode: "signin" | "signup") => void;
 }
 
-export const AuthForm = ({ onSuccess }: AuthFormProps) => {
+export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
   const [resetEmail, setResetEmail] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
@@ -47,6 +52,9 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
       ? "signup"
       : "signin",
   );
+  useEffect(() => {
+    onModeChange?.(mode);
+  }, [mode, onModeChange]);
   // Anti-automation for the signup form. Supabase Auth is the endpoint here, so
   // unlike the campaign-setup form these can only be checked in the browser —
   // they stop scripted form fillers, not a bot posting straight to the API.
@@ -500,7 +508,13 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
           // Confirmation link must land on /auth, where Supabase links are
           // claimed and the user is signed straight in.
           emailRedirectTo: `${window.location.origin}/auth`,
-          data: { signup_source: signupSource },
+          // full_name reaches profiles through the handle_new_user trigger.
+          data: {
+            signup_source: signupSource,
+            full_name: fullName.trim(),
+            company_name: companyName.trim(),
+            ...(jobTitle.trim() ? { job_title: jobTitle.trim() } : {}),
+          },
         },
       });
 
@@ -762,7 +776,21 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="signup-email">Email</Label>
+                <Label htmlFor="signup-name">Full name</Label>
+                <Input
+                  id="signup-name"
+                  type="text"
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                  maxLength={120}
+                  placeholder="Jane Smith"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="signup-email">Work email</Label>
                 <Input
                   id="signup-email"
                   type="email"
@@ -770,6 +798,35 @@ export const AuthForm = ({ onSuccess }: AuthFormProps) => {
                   onChange={(e) => setEmail(e.target.value)}
                   required
                   placeholder="you@company.com"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="signup-company">Company name</Label>
+                <Input
+                  id="signup-company"
+                  type="text"
+                  autoComplete="organization"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  required
+                  maxLength={160}
+                  placeholder="Acme Inc."
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="signup-title">
+                  Job title <span className="text-muted-foreground font-normal">(optional)</span>
+                </Label>
+                <Input
+                  id="signup-title"
+                  type="text"
+                  autoComplete="organization-title"
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="Founder, Head of Sales"
                 />
               </div>
 
