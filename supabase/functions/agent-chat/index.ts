@@ -59,6 +59,7 @@ import { creatorLeadNote, nextCreatorPage, type Creator as YouTubeCreator } from
 import { UNTRUSTED_CONTENT_RULE, fence, fenceRecords } from "../_shared/untrusted.ts";
 import {
   MAX_TEAM_CHAIN_DEPTH,
+  STALE_HANDOFF_RESULT,
   TEAM_TOOL_DEFS,
   TEAM_TOOL_NAMES,
   TEAM_WAKE_MESSAGE,
@@ -66,7 +67,11 @@ import {
   handoffBrief,
   leadTeamPrompt,
   reportMessage,
+  runningHandoffCutoff,
+  shouldWakeLeadAfterClose,
+  shouldWakeLeadAtTurnEnd,
   tierAllowsTeams,
+  type HandoffTiming,
   type TeamHandoff,
   type TeamMember,
 } from "../_shared/agent-team.ts";
@@ -1231,6 +1236,10 @@ serve(async (req) => {
   // Set when this turn is an employee working on a team hand-off; called
   // from the catch below so a crashed employee still reports back to its lead.
   let failTeamHandoff: ((note: string) => Promise<void>) | null = null;
+  // Set once the team helpers exist. The catch below uses it so a lead turn
+  // that dies after reports arrived still wakes, the same way a crashed
+  // employee still reports back.
+  let wakeLeadForTurn: (() => Promise<void>) | null = null;
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -1583,6 +1592,11 @@ serve(async (req) => {
 
 
     // --- load history ----------------------------------------------------
+    // Taken before the read. A hand-off that completes after this was not in
+    // the rows below, which is the gap a wake has to close. A later pass of
+    // the same run reads history again and must not wake for reports it
+    // already loaded.
+    const teamHistoryReadAt = new Date().toISOString();
     const { data: recentHistory } = await admin
       .from("agent_chat_messages")
       .select("role, content, tool_events")
@@ -1708,6 +1722,247 @@ serve(async (req) => {
       task: string;
       chain_depth: number;
     } | null = null;
+    let teamNames = new Map<string, string>();
+    // This request already scheduled a wake of its own thread. The end-of-turn
+    // path checks it so the two wakes cannot both be the one this process fires.
+    let teamWakeScheduled = false;
+
+    const postTeamReport = async (
+      leadThreadId: string,
+      employeeName: string,
+      task: string,
+      result: string,
+      failed: boolean,
+    ) => {
+      const { error } = await admin.from("agent_chat_messages").insert({
+        thread_id: leadThreadId,
+        user_id: userId,
+        role: "assistant",
+        content: reportMessage(employeeName, task, result, failed),
+        tool_events: [],
+      });
+      if (error) throw error;
+      await admin
+        .from("agent_chat_threads")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", leadThreadId);
+    };
+
+    /**
+     * Starts the lead's next turn. `claimed` is the rows whose wake_claimed_at
+     * this caller filled. If the wake never starts, those are cleared so a
+     * later close can try — a claim that sticks with no wake is the lead
+     * asleep for good, which is the failure this exists to stop.
+     */
+    const scheduleLeadWake = (
+      leadThreadId: string,
+      chainDepth: number,
+      leadAgentId: string | null,
+      claimed: { ids: string[]; at: string } | null,
+    ) => {
+      if (leadThreadId === threadId) teamWakeScheduled = true;
+      const releaseClaim = async () => {
+        if (!claimed?.ids.length) return;
+        const { error } = await admin
+          .from("agent_team_handoffs")
+          .update({ wake_claimed_at: null })
+          .in("id", claimed.ids)
+          .eq("wake_claimed_at", claimed.at);
+        if (error) console.error("[agent-chat] could not release the team wake claim", error);
+      };
+      const wake = fetch(`${supabaseUrl}/functions/v1/agent-chat`, {
+        method: "POST",
+        headers: { Authorization: authHeader, apikey: anonKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          threadId: leadThreadId,
+          message: TEAM_WAKE_MESSAGE,
+          timezone: userTz,
+          teamChainDepth: chainDepth,
+          ...(leadAgentId ? { agentId: leadAgentId } : {}),
+        }),
+      })
+        .then(async (r) => {
+          if (!r.ok) {
+            const body = await r.text();
+            console.error("[agent-chat] could not wake the lead agent", r.status, body.slice(0, 200));
+            await releaseClaim();
+            return;
+          }
+          await r.text();
+        })
+        .catch(async (e) => {
+          console.error("[agent-chat] could not wake the lead agent", e);
+          await releaseClaim();
+        });
+      const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
+      if (typeof waitUntil === "function") waitUntil(wake);
+    };
+
+    /**
+     * Wake when this close was the last fresh hand-off and the lead is idle.
+     *
+     * The update that fills a null wake_claimed_at is the only one that may
+     * wake, so a finishing employee and the lead's own end of turn cannot
+     * both do it. A claim that errors (the column is not installed yet) still
+     * wakes: losing the mutex must not swallow the report.
+     */
+    const maybeWakeLead = async (
+      leadThreadId: string,
+      chainDepth: number,
+      leadAgentId: string | null,
+    ) => {
+      const cutoff = runningHandoffCutoff(Date.now());
+      const { count: stillRunning, error: countError } = await admin
+        .from("agent_team_handoffs")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("lead_thread_id", leadThreadId)
+        .eq("status", "running")
+        .gte("created_at", cutoff);
+      if (countError) throw countError;
+      const { data: leadThread, error: leadError } = await admin
+        .from("agent_chat_threads")
+        .select("run_status")
+        .eq("id", leadThreadId)
+        .maybeSingle();
+      if (leadError) throw leadError;
+      if (!shouldWakeLeadAfterClose({
+        closedAny: true,
+        freshRunning: stillRunning ?? 0,
+        leadRunStatus: (leadThread as { run_status?: string } | null)?.run_status,
+      })) return;
+
+      const claimedAt = new Date().toISOString();
+      const { data: claimedRows, error: claimError } = await admin
+        .from("agent_team_handoffs")
+        .update({ wake_claimed_at: claimedAt })
+        .eq("user_id", userId)
+        .eq("lead_thread_id", leadThreadId)
+        .in("status", ["done", "failed"])
+        .is("wake_claimed_at", null)
+        .select("id, chain_depth");
+      if (claimError) {
+        console.warn("[agent-chat] team wake claim unavailable", claimError);
+        scheduleLeadWake(leadThreadId, chainDepth, leadAgentId, null);
+        return;
+      }
+      if (!claimedRows?.length) return;
+      const depth = claimedRows.reduce(
+        (max: number, row: { chain_depth?: number | null }) => Math.max(max, Number(row.chain_depth ?? 0)),
+        chainDepth,
+      );
+      scheduleLeadWake(leadThreadId, depth, leadAgentId, {
+        ids: claimedRows.map((row: { id: string }) => String(row.id)),
+        at: claimedAt,
+      });
+    };
+
+    /**
+     * Closes running hand-offs older than the window and posts one report per
+     * row this call changed. The status = 'running' filter is the idempotency
+     * guard: a second sweep updates nothing and reports nothing.
+     * Best-effort, like every other team read — a missing table is a warning,
+     * not a failed turn.
+     */
+    const expireStaleHandoffs = async (scope?: { leadAgentId?: string; leadThreadId?: string }) => {
+      try {
+        const cutoff = runningHandoffCutoff(Date.now());
+        let q = admin
+          .from("agent_team_handoffs")
+          .update({
+            status: "failed",
+            result: STALE_HANDOFF_RESULT.slice(0, 8000),
+            completed_at: new Date().toISOString(),
+          })
+          .eq("user_id", userId)
+          .eq("status", "running")
+          .lt("created_at", cutoff);
+        if (scope?.leadAgentId) q = q.eq("lead_agent_id", scope.leadAgentId) as typeof q;
+        if (scope?.leadThreadId) q = q.eq("lead_thread_id", scope.leadThreadId) as typeof q;
+        const { data, error } = await q.select(
+          "id, lead_thread_id, lead_agent_id, employee_agent_id, task, chain_depth",
+        );
+        if (error) throw error;
+        const byLead = new Map<string, { leadAgentId: string | null; chainDepth: number }>();
+        for (const row of (data ?? []) as Array<{
+          lead_thread_id: string | null;
+          lead_agent_id: string | null;
+          employee_agent_id: string | null;
+          task: string | null;
+          chain_depth: number | null;
+        }>) {
+          const leadThreadId = row.lead_thread_id ? String(row.lead_thread_id) : "";
+          if (!leadThreadId) continue;
+          const employeeName = teamNames.get(String(row.employee_agent_id ?? "")) ?? "employee";
+          try {
+            await postTeamReport(leadThreadId, employeeName, String(row.task ?? ""), STALE_HANDOFF_RESULT, true);
+          } catch (postError) {
+            console.error("[agent-chat] could not post a stale hand-off report", postError);
+          }
+          const depth = Number(row.chain_depth ?? 0);
+          const prev = byLead.get(leadThreadId);
+          if (!prev || depth > prev.chainDepth) {
+            byLead.set(leadThreadId, { leadAgentId: row.lead_agent_id ?? null, chainDepth: depth });
+          }
+        }
+        for (const [leadThreadId, info] of byLead) {
+          await maybeWakeLead(leadThreadId, info.chainDepth, info.leadAgentId);
+        }
+      } catch (e) {
+        console.warn("[agent-chat] could not expire stale hand-offs", e);
+      }
+    };
+
+    /**
+     * Close one hand-off, post its report, expire any other stale rows on that
+     * lead's thread, and wake if nothing fresh is left and the lead is idle.
+     * The employee's final pass and a start that failed before the employee
+     * could report both go through here, so a fast failure wakes the lead too.
+     */
+    const settleHandoff = async (args: {
+      handoffId: string;
+      leadThreadId: string | null;
+      leadAgentId: string | null;
+      chainDepth: number;
+      task: string;
+      employeeName: string;
+      status: "done" | "failed";
+      result: string;
+      reportBody?: string;
+    }) => {
+      try {
+        const { data: updated, error } = await admin
+          .from("agent_team_handoffs")
+          .update({
+            status: args.status,
+            result: args.result.slice(0, 8000),
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", args.handoffId)
+          .eq("user_id", userId)
+          .eq("status", "running")
+          .select("id");
+        if (error) throw error;
+        // Lost the race, or it was already closed. The winner reports and wakes.
+        if (!updated?.length || !args.leadThreadId) return;
+        try {
+          await postTeamReport(
+            args.leadThreadId,
+            args.employeeName,
+            args.task,
+            args.reportBody ?? args.result,
+            args.status === "failed",
+          );
+        } catch (postError) {
+          console.error("[agent-chat] could not post the team report", postError);
+        }
+        await expireStaleHandoffs({ leadThreadId: args.leadThreadId });
+        await maybeWakeLead(args.leadThreadId, args.chainDepth, args.leadAgentId);
+      } catch (e) {
+        console.error("[agent-chat] could not finish the team hand-off", e);
+      }
+    };
+
     if (config && tierAllowsTeams(agentTier)) {
       try {
         const cfg = config as any;
@@ -1718,10 +1973,15 @@ serve(async (req) => {
         if (teamError) throw teamError;
         const rows = (teamRows ?? []) as (TeamMember & { reports_to: string | null })[];
         const names = new Map(rows.map((r) => [r.id, r.agent_name?.trim() || "Unnamed agent"]));
+        teamNames = names;
         teamEmployees = rows.filter((r) => r.reports_to === cfg.id);
         const leadId: string | null =
           cfg.reports_to && names.has(cfg.reports_to) ? cfg.reports_to : teamEmployees.length ? cfg.id : null;
         if (leadId) {
+          // Before the prompt is built, so a killed run stops showing as RUNNING
+          // and stops blocking the wake. Rows this call actually flips to failed
+          // get a report; a second load updates nothing.
+          await expireStaleHandoffs({ leadAgentId: leadId });
           const { data: handoffRows } = await admin
             .from("agent_team_handoffs")
             .select("id, employee_agent_id, employee_thread_id, lead_thread_id, lead_agent_id, task, status, result, chain_depth, created_at")
@@ -1770,71 +2030,106 @@ serve(async (req) => {
     }
 
     /**
-     * Ends this employee's hand-off: records the report, posts it into the
-     * lead's thread, and wakes the lead once nobody else on that thread is
-     * still working. Runs once; a second call is a no-op.
+     * Ends this employee's hand-off. Runs once; a second call is a no-op
+     * because ownHandoff is cleared, and the row update itself only matches
+     * status = 'running'.
      */
     const finishHandoff = async (status: "done" | "failed", result: string) => {
       const h = ownHandoff;
       if (!h) return;
       ownHandoff = null;
-      try {
-        const { data: updated } = await admin
-          .from("agent_team_handoffs")
-          .update({ status, result: result.slice(0, 8000), completed_at: new Date().toISOString() })
-          .eq("id", h.id)
-          .eq("status", "running")
-          .select("id");
-        if (!updated?.length || !h.lead_thread_id) return;
-        await admin.from("agent_chat_messages").insert({
-          thread_id: h.lead_thread_id,
-          user_id: userId,
-          role: "assistant",
-          content: reportMessage(
-            (config as any)?.agent_name?.trim() || "Unnamed agent",
-            h.task,
-            result,
-            status === "failed",
-          ),
-          tool_events: [],
-        });
-        await admin
-          .from("agent_chat_threads")
-          .update({ updated_at: new Date().toISOString() })
-          .eq("id", h.lead_thread_id);
-        const { count: stillRunning } = await admin
-          .from("agent_team_handoffs")
-          .select("id", { count: "exact", head: true })
-          .eq("lead_thread_id", h.lead_thread_id)
-          .eq("status", "running");
-        if ((stillRunning ?? 0) > 0) return;
-        // A lead mid-turn will read the reports from history on its next turn.
-        const { data: leadThread } = await admin
-          .from("agent_chat_threads")
-          .select("run_status")
-          .eq("id", h.lead_thread_id)
-          .maybeSingle();
-        if ((leadThread as any)?.run_status === "running") return;
-        const wake = fetch(`${supabaseUrl}/functions/v1/agent-chat`, {
-          method: "POST",
-          headers: { Authorization: authHeader, apikey: anonKey, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            threadId: h.lead_thread_id,
-            message: TEAM_WAKE_MESSAGE,
-            timezone: userTz,
-            teamChainDepth: h.chain_depth,
-            ...(h.lead_agent_id ? { agentId: h.lead_agent_id } : {}),
-          }),
-        })
-          .then((r) => r.text())
-          .catch((e) => console.error("[agent-chat] could not wake the lead agent", e));
-        const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
-        if (typeof waitUntil === "function") waitUntil(wake);
-      } catch (e) {
-        console.error("[agent-chat] could not finish the team hand-off", e);
-      }
+      await settleHandoff({
+        handoffId: h.id,
+        leadThreadId: h.lead_thread_id,
+        leadAgentId: h.lead_agent_id,
+        chainDepth: h.chain_depth,
+        task: h.task,
+        employeeName: (config as any)?.agent_name?.trim() || "Unnamed agent",
+        status,
+        result,
+      });
     };
     failTeamHandoff = (note: string) => finishHandoff("failed", note);
+
+    /**
+     * The lead's turn loaded history before any report that arrived while it
+     * was running, and nothing else will start a turn once it stops. After
+     * the run is released (so a closer that finishes in the same moment sees
+     * an idle lead and can take the claim), wake if something completed
+     * since that read and nothing fresh is still running.
+     */
+    const wakeIfTeamReportedDuringTurn = async () => {
+      if (!teamEmployees.length || teamWakeScheduled) return;
+      try {
+        const cutoff = runningHandoffCutoff(Date.now());
+        const nowMs = Date.now();
+        const [{ count: stillRunning, error: countError }, { data: completed, error: completedError }] = await Promise.all([
+          admin
+            .from("agent_team_handoffs")
+            .select("id", { count: "exact", head: true })
+            .eq("user_id", userId)
+            .eq("lead_thread_id", threadId)
+            .eq("status", "running")
+            .gte("created_at", cutoff),
+          admin
+            .from("agent_team_handoffs")
+            .select("status, completed_at")
+            .eq("user_id", userId)
+            .eq("lead_thread_id", threadId)
+            .in("status", ["done", "failed"])
+            .gte("completed_at", teamHistoryReadAt)
+            .limit(20),
+        ]);
+        if (countError) throw countError;
+        if (completedError) throw completedError;
+        const handoffs: HandoffTiming[] = [
+          ...((completed ?? []) as HandoffTiming[]),
+        ];
+        if ((stillRunning ?? 0) > 0) {
+          handoffs.push({ status: "running", created_at: new Date(nowMs).toISOString() });
+        }
+        if (!shouldWakeLeadAtTurnEnd({
+          willContinue: false,
+          leadHasTeam: true,
+          alreadyWoke: teamWakeScheduled,
+          historyReadAt: teamHistoryReadAt,
+          nowMs,
+          handoffs,
+        })) return;
+
+        const claimedAt = new Date().toISOString();
+        const { data: claimedRows, error: claimError } = await admin
+          .from("agent_team_handoffs")
+          .update({ wake_claimed_at: claimedAt })
+          .eq("user_id", userId)
+          .eq("lead_thread_id", threadId)
+          .in("status", ["done", "failed"])
+          .is("wake_claimed_at", null)
+          .gte("completed_at", teamHistoryReadAt)
+          .select("id, chain_depth, lead_agent_id");
+        if (claimError) {
+          console.warn("[agent-chat] team wake claim unavailable", claimError);
+          scheduleLeadWake(threadId, teamChainDepth, (config as any)?.id ?? null, null);
+          return;
+        }
+        if (!claimedRows?.length) return;
+        const depth = claimedRows.reduce(
+          (max: number, row: { chain_depth?: number | null }) => Math.max(max, Number(row.chain_depth ?? 0)),
+          0,
+        );
+        const leadAgentId =
+          (claimedRows.find((row: { lead_agent_id?: string | null }) => row.lead_agent_id)?.lead_agent_id as string | undefined)
+          ?? (config as any)?.id
+          ?? null;
+        scheduleLeadWake(threadId, depth, leadAgentId, {
+          ids: claimedRows.map((row: { id: string }) => String(row.id)),
+          at: claimedAt,
+        });
+      } catch (e) {
+        console.warn("[agent-chat] could not wake the lead for team reports", e);
+      }
+    };
+    wakeLeadForTurn = wakeIfTeamReportedDuringTurn;
     const scopeNote = scopeNoteFor(config as any) + tierScopeNote(agentTier, tierRemoved);
 
     const invokeFn = async (name: string, body: unknown): Promise<any> => {
@@ -5303,13 +5598,17 @@ serve(async (req) => {
           const context = typeof args.context === "string" ? args.context : "";
           const empName = employee.agent_name?.trim() || "Unnamed agent";
           const leadName = (config as any)?.agent_name?.trim() || "your lead agent";
+          // Same window as the busy check below. A row older than it must be
+          // failed and reported before a new hand-off starts, or it stays
+          // 'running' and the next finish never wakes the lead.
+          await expireStaleHandoffs({ leadThreadId: threadId });
           const { data: busy } = await admin
             .from("agent_team_handoffs")
             .select("id, task")
             .eq("user_id", userId)
             .eq("employee_agent_id", employee.id)
             .eq("status", "running")
-            .gte("created_at", new Date(Date.now() - 30 * 60_000).toISOString())
+            .gte("created_at", runningHandoffCutoff(Date.now()))
             .limit(1);
           if (busy?.length) {
             return {
@@ -5368,22 +5667,20 @@ serve(async (req) => {
             })
             .catch(async (e) => {
               console.error("[agent-chat] employee run failed", e);
-              // The employee never got to report, so report for it.
-              const { data: closed } = await admin
-                .from("agent_team_handoffs")
-                .update({ status: "failed", result: "The agent could not start.", completed_at: new Date().toISOString() })
-                .eq("id", handoffId)
-                .eq("status", "running")
-                .select("id");
-              if (closed?.length) {
-                await admin.from("agent_chat_messages").insert({
-                  thread_id: threadId,
-                  user_id: userId,
-                  role: "assistant",
-                  content: reportMessage(empName, task, "The agent could not start. Nothing was done.", true),
-                  tool_events: [],
-                });
-              }
+              // The employee never got to report. Close, post, and wake through
+              // the same path as a finished hand-off, so a failed start that
+              // was the last running row still wakes the lead.
+              await settleHandoff({
+                handoffId,
+                leadThreadId: threadId,
+                leadAgentId: (config as any)?.id ?? null,
+                chainDepth: teamChainDepth + 1,
+                task,
+                employeeName: empName,
+                status: "failed",
+                result: "The agent could not start.",
+                reportBody: "The agent could not start. Nothing was done.",
+              });
             });
           const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
           if (typeof waitUntil === "function") waitUntil(run);
@@ -6977,7 +7274,10 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         }),
       })
         .then(async (r) => {
-          if (!r.ok) throw new Error(`continuation failed: ${r.status}`);
+          if (!r.ok) {
+            const body = await r.text();
+            throw new Error(`continuation failed: ${r.status} ${body.slice(0, 200)}`);
+          }
           await r.text();
         })
         .catch(async (e) => {
@@ -7000,12 +7300,31 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
             console.error("agent-chat could not record the continuation failure", noteError);
           }
           await releaseRunClaim?.();
+          // A network error is ambiguous: the next pass may still be running,
+          // and closing the hand-off here would throw away its report. An HTTP
+          // error means that invocation has already finished.
+          const finished = e instanceof Error && e.message.startsWith("continuation failed:");
+          if (!finished) return;
+          try {
+            await failTeamHandoff?.("The follow-up pass did not start, so this hand-off stopped before it could finish.");
+          } catch (teamError) {
+            console.error("agent-chat could not report the failed hand-off", teamError);
+          }
+          try {
+            await wakeLeadForTurn?.();
+          } catch (wakeError) {
+            console.error("agent-chat could not wake the lead after the continuation failed", wakeError);
+          }
         });
 
       const waitUntil = (globalThis as any).EdgeRuntime?.waitUntil;
       if (typeof waitUntil === "function") waitUntil(continueRun);
     } else {
+      // Release first. A hand-off that finishes in this window then sees an
+      // idle lead and can take the wake claim; if it already finished while
+      // this turn was running, the claim is still open and this takes it.
       await releaseRunClaim?.();
+      await wakeLeadForTurn?.();
     }
 
     return json({
@@ -7033,6 +7352,11 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
       await failTeamHandoff?.("The agent hit an unexpected error before finishing.");
     } catch (teamError) {
       console.error("agent-chat could not report the failed hand-off", teamError);
+    }
+    try {
+      await wakeLeadForTurn?.();
+    } catch (wakeError) {
+      console.error("agent-chat could not wake the lead after the failed turn", wakeError);
     }
     return json({ error: "The agent hit an unexpected error." }, 500);
   }
