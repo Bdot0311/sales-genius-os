@@ -29,6 +29,7 @@ const BigStatSection = lazy(() => import("@/components/landing/BigStatSection").
 const DifferentiationSection = lazy(() => import("@/components/landing/DifferentiationSection").then(m => ({ default: m.DifferentiationSection })));
 const FounderNoteSection = lazy(() => import("@/components/landing/FounderNoteSection").then(m => ({ default: m.FounderNoteSection })));
 const FAQSection = lazy(() => import("@/components/landing/FAQSection").then(m => ({ default: m.FAQSection })));
+const NewsletterSignup = lazy(() => import("@/components/landing/NewsletterSignup").then(m => ({ default: m.NewsletterSignup })));
 const FinalCTA = lazy(() => import("@/components/landing/FinalCTA").then(m => ({ default: m.FinalCTA })));
 const TrustBar = lazy(() => import("@/components/landing/TrustBar").then(m => ({ default: m.TrustBar })));
 const BlogStrip = lazy(() => import("@/components/landing/BlogStrip").then(m => ({ default: m.BlogStrip })));
@@ -212,6 +213,7 @@ const Index = () => {
                 <DeferredSection><FounderNoteSection /></DeferredSection>
                 <DeferredSection><FAQSection /></DeferredSection>
                 <DeferredSection><BlogStrip /></DeferredSection>
+                <DeferredSection><NewsletterSignup /></DeferredSection>
                 <DeferredSection><FinalCTA /></DeferredSection>
                 <DeferredSection><TrustBar /></DeferredSection>
               </>
