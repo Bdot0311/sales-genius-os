@@ -376,6 +376,7 @@ export type Database = {
           run_request: string | null
           run_started_at: string | null
           run_status: string
+          team_parent_thread_id: string | null
           title: string
           updated_at: string
           user_id: string
@@ -392,6 +393,7 @@ export type Database = {
           run_request?: string | null
           run_started_at?: string | null
           run_status?: string
+          team_parent_thread_id?: string | null
           title?: string
           updated_at?: string
           user_id: string
@@ -407,6 +409,7 @@ export type Database = {
           run_request?: string | null
           run_started_at?: string | null
           run_status?: string
+          team_parent_thread_id?: string | null
           title?: string
           updated_at?: string
           user_id?: string
@@ -417,6 +420,13 @@ export type Database = {
             columns: ["agent_config_id"]
             isOneToOne: false
             referencedRelation: "agent_configs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_chat_threads_team_parent_thread_id_fkey"
+            columns: ["team_parent_thread_id"]
+            isOneToOne: false
+            referencedRelation: "agent_chat_threads"
             referencedColumns: ["id"]
           },
         ]
@@ -450,6 +460,7 @@ export type Database = {
           prospecting_industry: string | null
           prospecting_job_title: string | null
           reply_delay_minutes: number | null
+          reports_to: string | null
           role: string
           role_instructions: string | null
           signature: string | null
@@ -487,6 +498,7 @@ export type Database = {
           prospecting_industry?: string | null
           prospecting_job_title?: string | null
           reply_delay_minutes?: number | null
+          reports_to?: string | null
           role?: string
           role_instructions?: string | null
           signature?: string | null
@@ -523,6 +535,7 @@ export type Database = {
           prospecting_industry?: string | null
           prospecting_job_title?: string | null
           reply_delay_minutes?: number | null
+          reports_to?: string | null
           role?: string
           role_instructions?: string | null
           signature?: string | null
@@ -537,6 +550,13 @@ export type Database = {
             columns: ["icp_profile_id"]
             isOneToOne: false
             referencedRelation: "icp_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_configs_reports_to_fkey"
+            columns: ["reports_to"]
+            isOneToOne: false
+            referencedRelation: "agent_configs"
             referencedColumns: ["id"]
           },
         ]
@@ -1102,6 +1122,87 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      agent_team_handoffs: {
+        Row: {
+          chain_depth: number
+          completed_at: string | null
+          context: string | null
+          created_at: string
+          employee_agent_id: string | null
+          employee_thread_id: string | null
+          id: string
+          lead_agent_id: string | null
+          lead_thread_id: string | null
+          result: string | null
+          status: string
+          task: string
+          user_id: string
+          wake_claimed_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          chain_depth?: number
+          completed_at?: string | null
+          context?: string | null
+          created_at?: string
+          employee_agent_id?: string | null
+          employee_thread_id?: string | null
+          id?: string
+          lead_agent_id?: string | null
+          lead_thread_id?: string | null
+          result?: string | null
+          status?: string
+          task: string
+          user_id: string
+          wake_claimed_at?: string | null
+        }
+        Update: {
+          chain_depth?: number
+          completed_at?: string | null
+          context?: string | null
+          created_at?: string
+          employee_agent_id?: string | null
+          employee_thread_id?: string | null
+          id?: string
+          lead_agent_id?: string | null
+          lead_thread_id?: string | null
+          result?: string | null
+          status?: string
+          task?: string
+          user_id?: string
+          wake_claimed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_team_handoffs_employee_agent_id_fkey"
+            columns: ["employee_agent_id"]
+            isOneToOne: false
+            referencedRelation: "agent_configs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_team_handoffs_employee_thread_id_fkey"
+            columns: ["employee_thread_id"]
+            isOneToOne: false
+            referencedRelation: "agent_chat_threads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_team_handoffs_lead_agent_id_fkey"
+            columns: ["lead_agent_id"]
+            isOneToOne: false
+            referencedRelation: "agent_configs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_team_handoffs_lead_thread_id_fkey"
+            columns: ["lead_thread_id"]
+            isOneToOne: false
+            referencedRelation: "agent_chat_threads"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       agent_tool_receipts: {
         Row: {

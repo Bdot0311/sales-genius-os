@@ -876,6 +876,13 @@
       "when": 1796752800000,
       "tag": "0124_agent_team_wake_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1796752800001,
+      "tag": "0125_apply_agent_team_updates",
+      "breakpoints": true
     }
   ]
 }
