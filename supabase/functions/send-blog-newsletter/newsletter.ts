@@ -32,7 +32,7 @@ export function buildNewsletter(post: PublishedArticle, template: string, html: 
     .replace(/<t([dh])>/g, '<t$1 style="padding:10px;border:1px solid #252525;text-align:left">')
     .replace(/<p style="[^"]*">/, '<p style="background:#e9dffb;color:#25143f;padding:24px;border-radius:8px;font-size:16px;line-height:1.8">');
   const values: Record<string, string> = {
-    ISSUE: `<p style="color:#000000">OUTREIGN FIELD NOTES | ${escape(date.toUpperCase())}</p>`,
+    ISSUE: `<p style="color:#000000">THE SIGNAL STANDARD | ${escape(date.toUpperCase())}</p>`,
     TITLE: `<h2 style="color:#000000">${escape(post.title)}</h2>`,
     DESCRIPTION: `<p style="color:#000000">${escape(post.description)}</p><p style="color:#000000;padding-top:12px">${escape(date)}</p>`,
     SUBTITLE: `<h3 style="color:#925cf0">${escape(post.title)}</h3>`,

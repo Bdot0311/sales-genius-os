@@ -10,10 +10,10 @@ export const NewsletterSignup = () => (
     >
       <Mail className="mx-auto mb-4 h-7 w-7 text-primary" aria-hidden="true" />
       <h2 id="newsletter-heading" className="font-display text-3xl sm:text-4xl font-extrabold text-foreground">
-        Outbound field notes, <span className="italic text-primary">in your inbox</span>
+        The Signal <span className="italic text-primary">Standard</span>
       </h2>
       <p className="mx-auto mt-4 max-w-xl text-base text-muted-foreground">
-        Every new OutReign article, delivered in full. Practical outbound tactics, no filler. Unsubscribe anytime.
+        The BDØT Industries newsletter on outbound sales, useful automation and building OutReign. Every issue in full. Unsubscribe anytime.
       </p>
       <a
         href={GHOST_SIGNUP_URL}
