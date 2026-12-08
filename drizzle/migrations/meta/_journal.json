@@ -911,6 +911,13 @@
       "when": 1796753600003,
       "tag": "0129_signup_fields_fill_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796753600004,
+      "tag": "0130_sent_mail_capture_cursors",
+      "breakpoints": true
     }
   ]
 }
