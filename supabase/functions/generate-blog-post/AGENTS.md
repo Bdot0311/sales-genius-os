@@ -1,0 +1,1 @@
+- Blog articles follow the owner's Signal Standard spec: generate-blog-post emits `:::signal`/`:::check` blocks and the fixed sign-off, which `BlogPost.tsx` renders on the light paper/orange article design; older posts without them still render. Why: one markdown format serves both new and existing articles without schema changes.
