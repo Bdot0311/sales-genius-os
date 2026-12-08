@@ -69,16 +69,18 @@ Deno.serve(async (req) => {
       .from("suppressed_emails").select("id").ilike("email", email).limit(1).maybeSingle();
     if (suppressed) return json(400, { error: "This customer cannot receive emails" });
 
-    // Limit to one ask per customer per 24 hours across all admins.
+    // Admins ask for access for campaign setup and for support issues, which
+    // can come up any time, so there is no daily cap. A short guard only stops
+    // a double tap from emailing the customer twice.
     const { data: recent } = await admin
       .from("campaign_setup_requests").select("id")
       .eq("user_id", userId)
-      .gte("access_requested_at", new Date(Date.now() - 24 * 3600 * 1000).toISOString())
+      .gte("access_requested_at", new Date(Date.now() - 2 * 60 * 1000).toISOString())
       .limit(1).maybeSingle();
-    if (recent) return json(429, { error: "An access request was already sent to this customer in the last 24 hours" });
+    if (recent) return json(429, { error: "An access request was just sent to this customer. Try again in a couple of minutes." });
 
     const sendRes = await sendAppEmail(admin, "campaign-setup-access-request", email, {
-      idempotencyKey: `campaign-setup-access-${userId}-${new Date().toISOString().slice(0, 10)}`,
+      idempotencyKey: `campaign-setup-access-${userId}-${new Date().toISOString().slice(0, 16)}`,
       templateData: { name: profile.full_name?.split(" ")[0] ?? null, note, days: 14 },
     });
     if (!sendRes.sent && sendRes.reason === "failed") {
