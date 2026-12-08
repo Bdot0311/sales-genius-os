@@ -83,6 +83,10 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({} as Record<string, unknown>));
     const description = typeof body.description === "string" ? body.description.trim() : "";
+    // Set when an existing agent is being switched to Custom build: the user
+    // picked "custom", so a preset role from the model becomes a custom build
+    // carrying that role's tools as ticked boxes rather than overriding them.
+    const forceCustom = body.force_custom === true;
     if (description.length < 10) {
       return json({ error: "Describe the agent in a sentence or two.", error_code: "invalid_input" }, 400);
     }
@@ -179,7 +183,7 @@ serve(async (req) => {
         : allowedToolsFor({ role: requestedRole });
     const cappedTools = capToolsToTier(wanted, tier);
     const removedByPlan = blockedToolsFor(wanted, tier);
-    const role = removedByPlan.length > 0 ? "custom" : requestedRole;
+    const role = removedByPlan.length > 0 || forceCustom ? "custom" : requestedRole;
 
     // Everything the user actually told us. Generated positioning has to trace
     // back to one of these or it does not get saved — it would otherwise be

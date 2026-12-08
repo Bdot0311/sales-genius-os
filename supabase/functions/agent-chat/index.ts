@@ -1679,7 +1679,14 @@ serve(async (req) => {
     // a custom build can never grant itself capabilities the plan doesn't have.
     const agentTier = await resolveAgentTier(admin as any, userId);
     const roleTools = allowedToolsFor(config as any);
-    const allowedTools = capToolsToTier(roleTools, agentTier);
+    // Team tools are only real when the agent actually has employees, so they
+    // are taken out here and added back below once the team is read. A custom
+    // build leads only if "Lead a team" is ticked; preset roles always may.
+    const teamToolSet = new Set<string>(TEAM_TOOL_NAMES as readonly string[]);
+    const cappedRoleTools = capToolsToTier(roleTools, agentTier);
+    const mayLeadTeam =
+      String((config as any)?.role ?? "full_cycle") !== "custom" || cappedRoleTools.includes("delegate_to_agent");
+    const allowedTools = cappedRoleTools.filter((t) => !teamToolSet.has(t));
     const tierRemoved = blockedToolsFor(roleTools, agentTier);
 
     // Whether this turn must run the checker before it may answer. Decided
@@ -1993,7 +2000,7 @@ serve(async (req) => {
             ...h,
             employee_name: names.get(h.employee_agent_id) ?? "employee",
           })) as (TeamHandoff & { lead_thread_id: string | null; employee_thread_id: string | null })[];
-          if (teamEmployees.length) {
+          if (teamEmployees.length && mayLeadTeam) {
             (allowedTools as string[]).push(...TEAM_TOOL_NAMES);
             (scopedTools as any[]).push(...TEAM_TOOL_DEFS);
             for (const def of TEAM_TOOL_DEFS) {

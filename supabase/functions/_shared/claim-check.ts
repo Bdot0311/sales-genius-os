@@ -177,7 +177,7 @@ export const MUTATION_TOOLS = new Set([
   // Inbox
   "delete_inbox_threads", "classify_reply", "set_reply_label",
   // Background runs and the agent itself
-  "start_bulk_run", "control_bulk_run", "run_full_agent",
+  "start_bulk_run", "control_bulk_run", "run_full_agent", "delegate_to_agent",
   "save_agent_mission", "set_agent_mission_status",
   // Deals and ICP
   "create_deal", "update_deal", "delete_deal",
