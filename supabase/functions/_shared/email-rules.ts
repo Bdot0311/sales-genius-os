@@ -643,13 +643,14 @@ export function emailDomainMismatch(email: string, companyDomain: string): boole
 // ─── Creator platforms are not employers ─────────────────────────────────────
 
 /**
- * Platforms people publish on, which show up in a lead's company field.
+ * Platforms people publish on, which also show up in a lead's company field.
  *
  * A course seller whose profile says "YouTube" does not work at YouTube, but a
  * finder handed { full_name, company: "YouTube" } looks for that name at
- * YouTube's owner and returns a Google employee who shares it. That is how a
- * creator lead came back as someone@google.com. These names are therefore
- * never used as the company to search by.
+ * YouTube's owner and returns a Google employee who shares it. Recognizing the
+ * name is not the same as blanking it: Google, Meta, LinkedIn and the rest
+ * employ people this product sells to. `enrichmentEmployer` applies the name
+ * only when the lead itself is a creator.
  */
 const PLATFORM_COMPANY =
   /^\s*(?:the\s+)?(?:youtube|you\s*tube|youtube\s+channel|youtuber|instagram|tiktok|tik\s*tok|facebook|meta|twitter|x|linkedin|google|twitch|patreon|substack|medium|udemy|skillshare|teachable|thinkific|kajabi|skool|gumroad|podia|clickfunnels|spotify|apple\s+podcasts|podcast|self[-\s]?employed|freelance|freelancer|independent|content\s+creator|creator)\s*$/i;
@@ -657,6 +658,121 @@ const PLATFORM_COMPANY =
 /** True when a company field names a publishing platform rather than an employer. */
 export function isPlatformCompany(value: unknown): boolean {
   return PLATFORM_COMPANY.test(String(value ?? ""));
+}
+
+/**
+ * Company text that is never an employer, on a creator lead or any other.
+ *
+ * "Self-employed" and "YouTube channel" do not name a firm. "Apple Podcasts"
+ * is a show directory, not the employer of someone who works at Apple.
+ */
+const NON_EMPLOYER_COMPANY =
+  /^\s*(?:the\s+)?(?:youtube\s+channel|you\s*tuber|content\s+creator|creator|self[-\s]?employed|freelance|freelancer|independent|podcast|apple\s+podcasts)\s*$/i;
+
+/** True when the company field is creator wording rather than a firm. */
+export function isNonEmployerCompany(value: unknown): boolean {
+  return NON_EMPLOYER_COMPANY.test(String(value ?? ""));
+}
+
+/**
+ * A company field that is only the place a creator publishes.
+ *
+ * "YouTube" and "Kajabi" are how those leads were stored, and searching either
+ * name returns an employee of the platform. Someone who works at YouTube's
+ * owner is stored as Google, not YouTube.
+ */
+const CREATOR_PLATFORM_LABEL =
+  /^\s*(?:the\s+)?(?:youtube|you\s*tube|kajabi)\s*$/i;
+
+/**
+ * A job title that is the creator, not a role at a firm that works with them.
+ *
+ * Anchored so "Creator Partnerships Manager" and "Creative Director" — real
+ * jobs at the platforms — stay jobs. "Senior Content Creator" still matches.
+ */
+const CREATOR_TITLE =
+  /^\s*(?:(?:senior|jr|junior|lead|head|chief)\s+)*(?:content\s+creator|course\s+creator|you\s*tuber|podcaster|influencer|tiktoker|creator)\s*$/i;
+
+const PROFILE_RESERVED = new Set([
+  "about", "account", "accounts", "ads", "blog", "business", "careers",
+  "directory", "explore", "groups", "help", "home", "i", "intent", "jobs",
+  "legal", "login", "marketplace", "p", "privacy", "reel", "reels", "search",
+  "settings", "share", "sharer", "signup", "stories", "tos", "videos", "watch",
+]);
+
+function siteOf(value: unknown): { host: string; path: string } | null {
+  let raw = String(value ?? "").trim();
+  if (!raw || /\s/.test(raw)) return null;
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (!host || !host.includes(".")) return null;
+    return { host, path: url.pathname.replace(/\/+$/, "") };
+  } catch {
+    return null;
+  }
+}
+
+function firstSegment(path: string): string {
+  return path.split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
+}
+
+/**
+ * A channel or profile link, as opposed to the platform's own corporate site.
+ *
+ * youtube.com/@coach is the creator. youtube.com, google.com and linkedin.com
+ * are employers. A LinkedIn /in/ URL is a normal B2B website field and is not
+ * a creator signal.
+ */
+export function isCreatorProfileUrl(value: unknown): boolean {
+  const site = siteOf(value);
+  if (!site) return false;
+  const { host, path } = site;
+  if (host.endsWith(".substack.com") && host !== "substack.com") return true;
+  if (!path) return false;
+
+  const segment = firstSegment(path);
+  const open = !!segment && !PROFILE_RESERVED.has(segment);
+  if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+    return /^\/(?:@|channel\/|c\/|user\/)/i.test(path);
+  }
+  if (host === "youtu.be") return open;
+  if (host === "instagram.com" || host.endsWith(".instagram.com")) return open;
+  if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return /^\/@[^/]+/i.test(path) || host === "vm.tiktok.com";
+  if (host === "linktr.ee" || host === "beacons.ai" || host === "stan.store") return open;
+  if (host === "twitter.com" || host === "x.com" || host.endsWith(".twitter.com")) return open;
+  if (host === "twitch.tv" || host.endsWith(".twitch.tv")) return open && segment !== "directory";
+  if (host === "facebook.com" || host === "fb.com" || host === "m.facebook.com") {
+    return open && segment !== "profile.php" && segment !== "pages";
+  }
+  if (host === "patreon.com") return open;
+  if (host === "medium.com") return /^\/@[^/]+/i.test(path);
+  if (host === "open.spotify.com") return /^\/(?:show|episode)\//i.test(path);
+  if (host === "podcasts.apple.com") return path.split("/").filter(Boolean).length >= 2;
+  return false;
+}
+
+export type EnrichmentLead = {
+  source?: unknown;
+  company_name?: unknown;
+  company_website?: unknown;
+  job_title?: unknown;
+};
+
+/**
+ * Whether this lead is a creator rather than an employee of the platform.
+ *
+ * Any one signal is enough: the lead was saved from YouTube, the website is a
+ * channel or profile, the company field is creator wording or a publishing
+ * label (YouTube, Kajabi), or the job title is the creator role itself.
+ */
+export function isCreatorLead(lead: EnrichmentLead): boolean {
+  if (String(lead.source ?? "").trim().toLowerCase() === "youtube") return true;
+  if (isCreatorProfileUrl(lead.company_website)) return true;
+  const company = String(lead.company_name ?? "");
+  if (isNonEmployerCompany(company) || CREATOR_PLATFORM_LABEL.test(company)) return true;
+  return CREATOR_TITLE.test(String(lead.job_title ?? ""));
 }
 
 /**
@@ -683,6 +799,49 @@ export function isPlatformDomain(value: unknown): boolean {
   if (!d) return false;
   for (const p of PLATFORM_DOMAINS) if (d === p || d.endsWith(`.${p}`)) return true;
   return false;
+}
+
+export type EnrichmentEmployer = {
+  creator: boolean;
+  /** Name to search by. Null when this lead has no employer to ask about. */
+  companyName: string | null;
+  /** Bare domain for the email finder. Empty when the website is not a company site. */
+  companyDomain: string;
+};
+
+/**
+ * Company name and domain enrichment may send for this lead.
+ *
+ * Creator-only wording is never an employer. A platform name (Google, Meta,
+ * LinkedIn, ...) is dropped only for a creator lead, and so is a platform
+ * domain. An employee of those companies keeps both, which is how enrichment
+ * worked before creator leads were special-cased.
+ */
+export function enrichmentEmployer(lead: EnrichmentLead): EnrichmentEmployer {
+  const creator = isCreatorLead(lead);
+  const company = realValue(lead.company_name);
+  const website = String(lead.company_website ?? "");
+  const dropCompany = company != null && (
+    isNonEmployerCompany(company) || (creator && isPlatformCompany(company))
+  );
+  return {
+    creator,
+    companyName: dropCompany ? null : company,
+    companyDomain: creator && isPlatformDomain(website) ? "" : normalizeDomain(website),
+  };
+}
+
+/**
+ * Whether a provider-found address belongs to this lead.
+ *
+ * False when it is empty, and when a creator was handed an address on a
+ * platform (talisha@google.com for a channel). An employee of that platform
+ * keeps jane@google.com.
+ */
+export function keepProviderEmail(lead: EnrichmentLead, email: unknown): boolean {
+  const addr = String(email ?? "").trim();
+  if (!addr) return false;
+  return !(isCreatorLead(lead) && isPlatformDomain(addr));
 }
 
 const COMPANY_SUFFIX =

@@ -33,6 +33,26 @@ export function shouldFetchMore(kept: number, target: number, calls: number, nex
   return kept < target && nextPageToken !== null && calls < MAX_SEARCH_CALLS;
 }
 
+/**
+ * Which page token to hand back after one search page.
+ *
+ * Filling the ask partway through a page used to advance to the following
+ * page, so the unread channels on this page were never offered again. When
+ * this page had a token, hand that token back and the next call reads it
+ * again (channels already saved are skipped). The first page has no token;
+ * the following page is returned and `skippedRestOfPage` says the tail of
+ * this one was not saved.
+ */
+export function nextCreatorPage(
+  requestedToken: string | null,
+  nextToken: string | null,
+  cutShort: boolean,
+): { token: string | null; skippedRestOfPage: boolean } {
+  if (!cutShort) return { token: nextToken, skippedRestOfPage: false };
+  if (requestedToken) return { token: requestedToken, skippedRestOfPage: false };
+  return { token: nextToken, skippedRestOfPage: true };
+}
+
 /** The name of the secret the edge function reads the key from. */
 export const YOUTUBE_KEY_SECRET = "YOUTUBE_API_KEY";
 

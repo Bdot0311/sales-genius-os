@@ -6,6 +6,7 @@ import {
   PAGE_TARGET,
   UNITS_PER_SEARCH_CALL,
   shouldFetchMore,
+  nextCreatorPage,
   YOUTUBE_KEY_SECRET,
   atLeast,
   channelIdsFromSearch,
@@ -48,6 +49,21 @@ const channels = {
     },
   ],
 };
+
+describe("resuming a page that filled early", () => {
+  it("advances when the whole page was read", () => {
+    expect(nextCreatorPage("PAGE1", "PAGE2", false)).toEqual({ token: "PAGE2", skippedRestOfPage: false });
+    expect(nextCreatorPage(null, null, false)).toEqual({ token: null, skippedRestOfPage: false });
+  });
+
+  it("hands back the token of the page that was cut short", () => {
+    expect(nextCreatorPage("PAGE2", "PAGE3", true)).toEqual({ token: "PAGE2", skippedRestOfPage: false });
+  });
+
+  it("says the first page's unread tail was skipped", () => {
+    expect(nextCreatorPage(null, "PAGE2", true)).toEqual({ token: "PAGE2", skippedRestOfPage: true });
+  });
+});
 
 describe("turning YouTube's two answers into creators", () => {
   it("keeps the search's order, drops duplicates and channels the second call did not return", () => {

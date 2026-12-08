@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { isDemoMode, demoResponse } from "../_shared/demo-mode.ts";
 import { COLDIQ_CREDITS_ERROR, coldiqConfigured, coldiqFindEmail } from "../_shared/coldiq.ts";
-import { isPersonLinkedIn, isPlatformCompany, isPlatformDomain, normalizeDomain, realValue, sameCompany } from "../_shared/email-rules.ts";
+import { enrichmentEmployer, isPersonLinkedIn, keepProviderEmail, sameCompany } from "../_shared/email-rules.ts";
 import { verifyEmail, type CacheClient, type VerificationStatus } from "../_shared/email-verify.ts";
 
 import { ownerOf, resolveCaller } from "../_shared/internal-auth.ts";
@@ -280,14 +280,11 @@ serve(async (req) => {
     // literally named Unknown. That could only miss, and it also stole the lead
     // from the email branch below, which is the stronger identifier anyway.
     //
-    // A publishing platform is not an employer either. A creator whose company
-    // reads "YouTube" sent the finder looking for that name at Google, and it
-    // returned a Google employee who shares it.
-    const companyName = isPlatformCompany(lead.company_name) ? null : realValue(lead.company_name);
-    // Same for the website: a youtube.com channel link is not an email domain.
-    const companyDomain = isPlatformDomain(lead.company_website)
-      ? ''
-      : normalizeDomain(String(lead.company_website ?? ''));
+    // A creator whose company reads "YouTube" sent the finder looking for that
+    // name at Google, and it returned a Google employee who shares it. Someone
+    // who actually works at Google, Meta or LinkedIn still searches by that
+    // company and domain. The split lives in enrichmentEmployer.
+    const { companyName, companyDomain } = enrichmentEmployer(lead);
 
     if (fullName && companyName) {
       enrichPayload.full_name = fullName;
@@ -378,7 +375,9 @@ serve(async (req) => {
       else if (fullName && !lead.contact_name) enrichmentData.contact_name = fullName;
 
       const email = p.email?.value ?? p.email ?? p.business_email;
-      if (email && isPlatformDomain(email)) upstreamVerdict = null;
+      // A creator looked up as a platform employee comes back as someone@google.com.
+      // A person who works at Google keeps that address, and its verdict.
+      if (email && !keepProviderEmail(lead, email)) upstreamVerdict = null;
       else if (email && !lead.contact_email) enrichmentData.contact_email = email;
 
       if (p.job_title || p.title) enrichmentData.job_title = p.job_title ?? p.title;
