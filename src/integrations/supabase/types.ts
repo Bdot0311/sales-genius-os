@@ -6424,6 +6424,36 @@ export type Database = {
           },
         ]
       }
+      sent_mail_capture_cursors: {
+        Row: {
+          integration_id: string
+          last_internal_date: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          integration_id: string
+          last_internal_date: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          integration_id?: string
+          last_internal_date?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sent_mail_capture_cursors_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: true
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       seo_audit_runs: {
         Row: {
           error: string | null
