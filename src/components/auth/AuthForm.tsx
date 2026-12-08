@@ -508,7 +508,7 @@ export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
           // Confirmation link must land on /auth, where Supabase links are
           // claimed and the user is signed straight in.
           emailRedirectTo: `${window.location.origin}/auth`,
-          // full_name reaches profiles through the handle_new_user trigger.
+          // handle_new_user copies full_name, company_name and job_title to profiles (0129).
           data: {
             signup_source: signupSource,
             full_name: fullName.trim(),

@@ -5208,6 +5208,7 @@ export type Database = {
           id: string
           include_compliance_footer: boolean | null
           include_unsubscribe: boolean | null
+          job_title: string | null
           last_sign_in_at: string | null
           outcome_consent: boolean | null
           outcome_consent_decided_at: string | null
@@ -5230,6 +5231,7 @@ export type Database = {
           id: string
           include_compliance_footer?: boolean | null
           include_unsubscribe?: boolean | null
+          job_title?: string | null
           last_sign_in_at?: string | null
           outcome_consent?: boolean | null
           outcome_consent_decided_at?: string | null
@@ -5251,6 +5253,7 @@ export type Database = {
           id?: string
           include_compliance_footer?: boolean | null
           include_unsubscribe?: boolean | null
+          job_title?: string | null
           last_sign_in_at?: string | null
           outcome_consent?: boolean | null
           outcome_consent_decided_at?: string | null

@@ -73,6 +73,7 @@ const Settings = () => {
     full_name: "",
     email: "",
     company_name: "",
+    job_title: "",
     physical_address: "",
     include_unsubscribe: true,
     include_compliance_footer: true,
@@ -105,6 +106,7 @@ const Settings = () => {
           full_name: (profileData.full_name as string) || "",
           email: (profileData.email as string) || user.email || "",
           company_name: (profileData.company_name as string) || "",
+          job_title: (profileData.job_title as string) || "",
           physical_address: (profileData.physical_address as string) || "",
           include_unsubscribe: profileData.include_unsubscribe !== false,
           include_compliance_footer: profileData.include_compliance_footer !== false,
@@ -114,6 +116,7 @@ const Settings = () => {
           full_name: "",
           email: user.email || "",
           company_name: "",
+          job_title: "",
           physical_address: "",
           include_unsubscribe: true,
           include_compliance_footer: true,
@@ -137,6 +140,7 @@ const Settings = () => {
           full_name: profile.full_name,
           email: profile.email,
           company_name: profile.company_name,
+          job_title: profile.job_title.trim() || null,
           physical_address: profile.physical_address,
           include_unsubscribe: profile.include_unsubscribe,
           include_compliance_footer: profile.include_compliance_footer,
@@ -383,6 +387,16 @@ const Settings = () => {
                     value={profile.company_name}
                     onChange={(e) => setProfile({ ...profile, company_name: e.target.value })}
                     placeholder="Acme Inc."
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="job_title">Job Title</Label>
+                  <Input
+                    id="job_title"
+                    value={profile.job_title}
+                    onChange={(e) => setProfile({ ...profile, job_title: e.target.value })}
+                    placeholder="Founder, Head of Sales"
+                    maxLength={120}
                   />
                 </div>
 
