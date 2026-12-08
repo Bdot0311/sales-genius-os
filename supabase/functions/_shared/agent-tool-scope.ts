@@ -188,6 +188,16 @@ export const DELIVERABILITY_TOOLS = [
 
 export const FULL_CYCLE_EXTRA_TOOLS = ["run_full_agent"];
 
+/**
+ * Leading a team: handing work to the agents that report to this one.
+ *
+ * Preset roles lead their team whenever it has members. A custom build only
+ * does if this is ticked, so "you pick exactly which actions this agent may
+ * take" stays true for hand-offs too. get_team_updates rides along with it in
+ * agent-chat; it is not a separate grant.
+ */
+export const TEAM_LEAD_TOOLS = ["delegate_to_agent"];
+
 /** Every tool a custom build can be granted. */
 export const ALL_AGENT_TOOLS = [
   ...new Set([
@@ -205,6 +215,7 @@ export const ALL_AGENT_TOOLS = [
     ...DELIVERABILITY_TOOLS,
     ...SKILL_TOOLS,
     ...FULL_CYCLE_EXTRA_TOOLS,
+    ...TEAM_LEAD_TOOLS,
   ]),
 ];
 
@@ -349,6 +360,8 @@ export const TOOL_CATALOG: Record<string, string> = {
   get_lead: "Read one lead's full record.",
   get_agent_status: "Report this agent's own configuration and recent activity.",
   find_leads: "Source brand-new leads (people) from the lead network.",
+  delegate_to_agent:
+    "Lead a team: hand tasks to the agents that report to this one and read their reports back. Only works on plans with more than one agent build, and only once other agents are set to report to this one.",
   find_youtube_creators: "Find YouTube creators by topic and save them as leads with the email from their channel description. Needs YouTube search turned on for the workspace.",
   search_companies: "Search companies matching an ICP.",
   verify_email: "Check one business email through the same verifier used in search and enrichment; returns an honest mailbox verdict without sending.",

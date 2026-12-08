@@ -156,6 +156,12 @@ export const AGENT_TOOL_GROUPS: {
     tools: [{ name: "run_full_agent", label: "Trigger a full agent run" }],
   },
   {
+    label: "Team",
+    // Growth, Pro and Elite. The agents it leads are the ones whose
+    // "Reports to" is set to this agent.
+    tools: [{ name: "delegate_to_agent", label: "Lead a team (hand work to agents that report to it)" }],
+  },
+  {
     label: "Skills",
     // list_agent_skills is core, so it is not offered here: every build
     // already has it. Only the ability to change the list is a grant.

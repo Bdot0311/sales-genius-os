@@ -35,6 +35,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useSubscription } from "@/hooks/use-subscription";
 import { capToolsToPlan, isToolOnPlan } from "@/lib/agent-tier-tools";
 import { AgentMissionsSection } from "@/components/agent/AgentMissionsSection";
+import { CustomBuildPromptDialog, type CustomBuildDraft } from "@/components/agent/CustomBuildPromptDialog";
 import type { PlanType } from "@/lib/plan-features";
 
 
@@ -98,6 +99,36 @@ export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
   const [icpSnapshot, setIcpSnapshot] = useState<ICPSnapshot | null>(null);
   const [icpProfileId, setIcpProfileId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Switching an existing agent from a preset role to Custom build opens the
+  // same describe-it step a new custom build gets.
+  const [customPromptOpen, setCustomPromptOpen] = useState(false);
+
+  const handleRoleChange = (next: AgentRole) => {
+    if (next === "custom" && role !== "custom") {
+      setCustomPromptOpen(true);
+      return;
+    }
+    setRole(next);
+  };
+
+  const applyCustomDraft = (draft: CustomBuildDraft) => {
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    setRole("custom");
+    setAllowedTools(Array.isArray(draft.allowed_tools) ? draft.allowed_tools : []);
+    // Only overwrite a field the build actually filled, so a blank from the
+    // builder never wipes what this agent already had.
+    if (text(draft.role_instructions)) setRoleInstructions(text(draft.role_instructions));
+    if (text(draft.persona)) setPersona(text(draft.persona));
+    if (text(draft.tone)) setTone(text(draft.tone));
+    if (text(draft.company_context)) setCompanyContext(text(draft.company_context));
+    if (Array.isArray(draft.value_props) && draft.value_props.length > 0) setValueProps(draft.value_props);
+    if (text(draft.prospecting_job_title)) setProspectJobTitle(text(draft.prospecting_job_title));
+    if (text(draft.prospecting_industry)) setProspectIndustry(text(draft.prospecting_industry));
+    if (text(draft.prospecting_country)) setProspectCountry(text(draft.prospecting_country));
+    if (text(draft.prospecting_company_size)) setProspectCompanySize(text(draft.prospecting_company_size));
+    setCustomPromptOpen(false);
+    toast.success("Custom build filled in. Press Save to keep it.");
+  };
 
   // Populate form from config
   useEffect(() => {
@@ -227,6 +258,16 @@ export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
 
   return (
     <div className="space-y-5 max-w-3xl">
+      <CustomBuildPromptDialog
+        open={customPromptOpen}
+        agentName={agentName}
+        onApply={applyCustomDraft}
+        onSkip={() => {
+          setRole("custom");
+          setCustomPromptOpen(false);
+        }}
+        onCancel={() => setCustomPromptOpen(false)}
+      />
       {/* Identity */}
       <Panel className="border-border/60 bg-card/60">
         <PanelHeader className="pb-3">
@@ -246,7 +287,7 @@ export function ConfigTab({ config, userId, onSaved }: ConfigTabProps) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="agent-role">Role</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as AgentRole)}>
+            <Select value={role} onValueChange={(v) => handleRoleChange(v as AgentRole)}>
               <SelectTrigger id="agent-role">
                 <SelectValue placeholder="Select role" />
               </SelectTrigger>

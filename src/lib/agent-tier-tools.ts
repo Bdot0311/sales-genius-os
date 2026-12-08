@@ -26,8 +26,10 @@ export const TIER_BLOCKED_TOOLS: Record<AgentTierId, string[]> = {
     "update_sending_account",
     "update_sequence_status",
     "update_enrollment",
+    // One agent build on these plans, so there is no team to lead.
+    "delegate_to_agent",
   ],
-  starter: ["draft_sequence", "enroll_lead_in_sequence", "run_full_agent"],
+  starter: ["draft_sequence", "enroll_lead_in_sequence", "run_full_agent", "delegate_to_agent"],
   growth: [],
   pro: [],
   elite: [],
