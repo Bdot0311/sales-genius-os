@@ -272,6 +272,32 @@ export function isProviderError(message: string | null | undefined): boolean {
   return PROVIDER_ERROR.test(String(message ?? ""));
 }
 
+/**
+ * A deliverability problem holds new sends, it does not stop the agent.
+ *
+ * An open alert or a high bounce rate used to pause the whole mission, so the
+ * agent stopped finding leads and drafting too, and one bounce alert left
+ * every mission idle until someone noticed. Now the run keeps working and
+ * every new email waits for approval instead of sending. Replies are handled
+ * elsewhere and are never held by this.
+ */
+export function sendHoldDecision(input: {
+  sent: number;
+  bounced: number;
+  openAlerts: number;
+  bounceRate?: number;
+}): { hold: boolean; reason: string | null } {
+  if (input.openAlerts > 0) {
+    return { hold: true, reason: "A deliverability alert is open, so new emails wait for approval instead of sending." };
+  }
+  const bounceRate = input.bounceRate ?? DEFAULT_BOUNCE_RATE;
+  if (input.sent >= MIN_SENT_FOR_BOUNCE && input.bounced / input.sent >= bounceRate) {
+    const pct = Math.round((input.bounced / input.sent) * 1000) / 10;
+    return { hold: true, reason: `${pct}% of recent sends bounced, so new emails wait for approval instead of sending.` };
+  }
+  return { hold: false, reason: null };
+}
+
 export function pauseDecision(input: {
   sent: number;
   bounced: number;
