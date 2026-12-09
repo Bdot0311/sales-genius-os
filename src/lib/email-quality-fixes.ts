@@ -1,3 +1,4 @@
+import { BANNED_PHRASES } from "../../supabase/functions/_shared/email-rules";
 const SPAM_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bfree\b/gi, "included"],
   [/\bguarantee(?:d)?\b/gi, "aim"],
@@ -24,6 +25,226 @@ const BANNED_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bindustry-leading\b/gi, "established"],
   [/\bbest-in-class\b/gi, "reliable"],
 ];
+
+/**
+ * Plain swaps for banned phrases where another word keeps the meaning.
+ *
+ * "quick call" used to miss the eleven-phrase table and fall through to the
+ * email writer, which refused. A swap is safe in the middle of a sentence.
+ * Deleting a phrase that is not the whole sentence is not — see fixBannedPhrases.
+ */
+const BANNED_SWAPS: Record<string, string> = {
+  "quick call": "call",
+  "quick question": "question",
+  "touching base": "following up",
+  "touch base": "follow up",
+  "circling back": "following up",
+  "just following up": "following up",
+  "wanted to follow up": "following up",
+  "just checking in": "following up",
+  "wanted to check in": "following up",
+  "optimize": "improve",
+  "seamless": "smooth",
+  "supercharge": "speed up",
+  "unlock": "open up",
+  "empower": "help",
+  "game-changing": "useful",
+  "next-gen": "new",
+  "all-in-one": "single",
+};
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The next word is still grammatically tied to the clause we would remove.
+ * "I hope this finds you well, but the timing is off." must stay whole.
+ */
+const ATTACHED_NEXT = new Set([
+  "and", "but", "or", "nor", "so", "yet", "for",
+  "because", "if", "when", "while", "although", "though",
+  "which", "that", "who", "whose", "whom", "whereas", "unless", "until", "then",
+]);
+
+type TextEdit = { start: number; end: number; replacement: string };
+
+type Removal = { edit: TextEdit; capitalizeAt: number | null };
+
+function applyMatchCase(match: string, replacement: string): string {
+  const head = /^[A-Z]/.test(match)
+    ? replacement.charAt(0).toUpperCase()
+    : replacement.charAt(0).toLowerCase();
+  return head + replacement.slice(1);
+}
+
+/**
+ * Word swaps from the older table, plus BANNED_SWAPS.
+ *
+ * "just checking in" is in both. The older rule rewrote it to "Following up, ",
+ * which turned "Just checking in on the pilot" into "Following up, on the pilot".
+ * The word swap does not invent that comma. The empty "I hope this finds you well"
+ * rule is not a swap — it deleted the words wherever they sat.
+ */
+const SWAP_RULES: Array<{ pattern: RegExp; replacement: string }> = [
+  ...BANNED_REPLACEMENTS
+    .filter(([pattern, replacement]) => replacement && !/just checking in/.test(pattern.source))
+    .map(([pattern, replacement]) => ({ pattern, replacement })),
+  ...Object.entries(BANNED_SWAPS).map(([phrase, replacement]) => ({
+    pattern: new RegExp(`\\b${escapeRe(phrase)}\\b`, "gi"),
+    replacement,
+  })),
+];
+
+function phraseHasSwap(phrase: string): boolean {
+  return SWAP_RULES.some((rule) => new RegExp(`^(?:${rule.pattern.source})$`, "i").test(phrase));
+}
+
+/**
+ * Remove the match only when it is the entire sentence or clause.
+ *
+ * Left edge is a sentence boundary. Right edge may also be a comma, semicolon,
+ * or colon, so "I hope this finds you well, the pilot is the issue." can drop
+ * the pleasantry. A comma followed by "but" / "and" / "that" stays, because
+ * the next clause was written to hang off this one.
+ */
+function removalEdit(text: string, start: number, end: number): Removal | null {
+  let from = start;
+  while (from > 0 && !/[.!?\n]/.test(text[from - 1])) from--;
+
+  let clauseEnd = end;
+  while (clauseEnd < text.length && !/[.!?\n,;:]/.test(text[clauseEnd])) clauseEnd++;
+
+  const core = text.slice(from, clauseEnd).replace(/\s+/g, " ").trim().replace(/[,;:]+$/g, "").trim();
+  if (core.toLowerCase() !== text.slice(start, end).toLowerCase()) return null;
+
+  const boundary = text[clauseEnd];
+  if (boundary === "," || boundary === ";" || boundary === ":") {
+    const nextWord = text.slice(clauseEnd + 1).match(/^\s*([A-Za-z']+)/)?.[1]?.toLowerCase() ?? "";
+    if (nextWord && ATTACHED_NEXT.has(nextWord)) return null;
+  }
+
+  let to = clauseEnd;
+  if (boundary === ".") {
+    while (to < text.length && text[to] === ".") to++;
+  } else if (boundary && /[!?,;:]/.test(boundary)) {
+    to++;
+  }
+
+  let gap = to;
+  while (gap < text.length && /[ \t]/.test(text[gap])) gap++;
+  const onOwnLine = (from === 0 || text[from - 1] === "\n") && (gap === text.length || text[gap] === "\n");
+
+  if (onOwnLine) {
+    let nl = gap;
+    while (nl < text.length && text[nl] === "\n") nl++;
+    if (text.slice(0, from).trim() === "") from = 0;
+    const capitalizeAt = nl < text.length && /[a-z]/.test(text[nl]) ? nl : null;
+    return { edit: { start: from, end: nl, replacement: "" }, capitalizeAt };
+  }
+
+  const moreOnLine = gap < text.length && text[gap] !== "\n";
+  if (!moreOnLine) return { edit: { start: from, end: gap, replacement: "" }, capitalizeAt: null };
+
+  // The gap before this clause and the gap after it are both in the span.
+  // Put one space back when another sentence continues on the line.
+  const lead = from === 0 || text[from - 1] === "\n" ? "" : " ";
+  const capitalizeAt = /[a-z]/.test(text[gap]) ? gap : null;
+  return { edit: { start: from, end: gap, replacement: lead }, capitalizeAt };
+}
+
+function collectBannedEdits(body: string): TextEdit[] {
+  const edits: TextEdit[] = [];
+  for (const rule of SWAP_RULES) {
+    const re = new RegExp(rule.pattern.source, "gi");
+    for (const match of body.matchAll(re)) {
+      if (match.index === undefined || match[0].length === 0) continue;
+      const replacement = applyMatchCase(match[0], rule.replacement);
+      if (body.slice(match.index, match.index + match[0].length) === replacement) continue;
+      edits.push({ start: match.index, end: match.index + match[0].length, replacement });
+    }
+  }
+  for (const phrase of BANNED_PHRASES) {
+    if (phraseHasSwap(phrase)) continue;
+    const re = new RegExp(`\\b${escapeRe(phrase)}\\b`, "gi");
+    for (const match of body.matchAll(re)) {
+      if (match.index === undefined) continue;
+      const removal = removalEdit(body, match.index, match.index + match[0].length);
+      if (!removal) continue;
+      if (body.slice(removal.edit.start, removal.edit.end) !== removal.edit.replacement) {
+        edits.push(removal.edit);
+      }
+      if (removal.capitalizeAt == null) continue;
+      const at = removal.capitalizeAt;
+      // A swap that opens the next sentence ("quick call") carries the capital.
+      // Capitalizing the letter as its own edit would sit inside that swap.
+      const swap = edits.find((edit) => edit.start === at);
+      if (swap) {
+        swap.replacement = swap.replacement.charAt(0).toUpperCase() + swap.replacement.slice(1);
+        continue;
+      }
+      const letter = body[at];
+      if (letter && letter !== letter.toUpperCase()) {
+        edits.push({ start: at, end: at + 1, replacement: letter.toUpperCase() });
+      }
+    }
+  }
+  return resolveEdits(body, edits);
+}
+
+/**
+ * Two safe removals share the space between their sentences. That overlap is
+ * only the gap, so both edits stay and the later one starts where the earlier
+ * one ends. A real overlap (a swap inside a span) keeps the longer edit.
+ */
+function resolveEdits(body: string, edits: TextEdit[]): TextEdit[] {
+  const sorted = [...edits].sort((a, b) => a.start - b.start || b.end - a.end);
+  const accepted: TextEdit[] = [];
+  for (const edit of sorted) {
+    const prev = accepted.find((other) => edit.start < other.end && edit.end > other.start);
+    if (!prev) {
+      accepted.push(edit);
+      continue;
+    }
+    const overlapStart = Math.max(edit.start, prev.start);
+    const overlapEnd = Math.min(edit.end, prev.end);
+    const whitespaceOnly = /^[ \t]+$/.test(body.slice(overlapStart, overlapEnd));
+    if (whitespaceOnly && prev.end < edit.end && edit.start >= prev.start) {
+      // The earlier edit owns the shared gap, including any space it puts back.
+      const shrunk = { ...edit, start: prev.end, replacement: "" };
+      if (body.slice(shrunk.start, shrunk.end) !== shrunk.replacement) accepted.push(shrunk);
+      continue;
+    }
+    if (edit.end - edit.start > prev.end - prev.start) {
+      accepted[accepted.indexOf(prev)] = edit;
+    }
+  }
+  return accepted;
+}
+
+/**
+ * Fix banned phrases without rewriting the rest of the draft.
+ *
+ * A swap ("quick call" → "call", "touching base" → "following up") keeps the
+ * sentence. A pleasantry, closer, or filler line that is the whole sentence
+ * or clause is removed, and the next sentence is recapitalized. Anything else
+ * ("solutions that", "teams like yours", "worth exploring", "I noticed") stays.
+ * Leaving it is what keeps the banned-phrase score from rising, so the email
+ * writer still runs and its refusal is shown.
+ *
+ * The old tidy ran on every draft, including ones it had not edited: it
+ * collapsed "..." and stripped the indent from every line. Edits here replace
+ * only their own span, so untouched text stays byte-identical.
+ */
+function fixBannedPhrases(body: string): string {
+  const edits = collectBannedEdits(body);
+  if (edits.length === 0) return body;
+  // A removed closing paragraph leaves the blank line that separated it.
+  const stripTrailing = edits.some((edit) => edit.end === body.length && edit.replacement === "");
+  let out = body;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, edit.start) + edit.replacement + out.slice(edit.end);
+  }
+  return stripTrailing ? out.replace(/\n+$/, "") : out;
+}
 
 const SIGN_OFF = /^(best|regards|thanks|thank you|sincerely|cheers|warmly|all the best)[\s,!.:-]*$/i;
 
@@ -136,8 +357,9 @@ export function applyEmailQualityFix(body: string, label: string): string {
       SPAM_REPLACEMENTS.forEach(([pattern, replacement]) => { fixed = fixed.replace(pattern, replacement); });
       break;
     case "Banned Phrases":
-      BANNED_REPLACEMENTS.forEach(([pattern, replacement]) => { fixed = fixed.replace(pattern, replacement); });
-      break;
+      // The original body, not the trimmed copy. Trim and the old whole-draft
+      // tidy rewrote indentation and ellipses the edit never touched.
+      return fixBannedPhrases(body);
     case "CTA":
       fixed = singleCta(fixed);
       break;
