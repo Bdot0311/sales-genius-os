@@ -9,7 +9,9 @@
 --   reply_received       -> the reply agent answers it (approval mode: drafted
 --                           for approval; autopilot: sent), via agent-run's
 --                           reply phase, with its usual grounding and checks
---   bounce               -> that lead's follow-ups stop and the lead is marked
+--   bounce               -> that lead's follow-ups stop and the lead is marked.
+--                           smtp_code rides along: a hard label with a 4xx
+--                           (or no code) is not proof the address is bad.
 --   deliverability_alert -> a critical mailbox problem pauses that mailbox
 --
 -- The triggers never block the insert that fires them, and the unique key
@@ -98,6 +100,7 @@ BEGIN
     INSERT INTO public.agent_events (user_id, kind, ref_id, payload)
     VALUES (NEW.user_id, 'bounce', NEW.id,
             jsonb_build_object('bounce_type', NEW.bounce_type, 'to_email', NEW.to_email,
+                               'smtp_code', NEW.smtp_code,
                                'sent_email_id', NEW.sent_email_id, 'sending_account_id', NEW.sending_account_id))
     ON CONFLICT (kind, ref_id) DO NOTHING;
   EXCEPTION WHEN OTHERS THEN
@@ -162,15 +165,34 @@ BEGIN
          processed_at = CASE WHEN attempts >= 3 THEN now() ELSE processed_at END
    WHERE status = 'processing' AND claimed_at < now() - interval '10 minutes';
 
+  -- One call answers at most four users' replies (dispatch-agent-events,
+  -- REPLY_USERS_PER_INVOCATION). Claiming every due reply would leave the
+  -- rest 'processing' until this call released them, and a kill used to
+  -- count that as an attempt. Rows looked at and not claimed stay pending;
+  -- the lock lasts only for this statement.
   RETURN QUERY
+  WITH picked AS (
+    SELECT id, user_id, kind, created_at
+    FROM public.agent_events
+    WHERE status = 'pending' AND not_before <= now()
+    ORDER BY created_at
+    LIMIT greatest(1, least(coalesce(p_limit, 25), 100))
+    FOR UPDATE SKIP LOCKED
+  ),
+  reply_users AS (
+    SELECT user_id
+    FROM picked
+    WHERE kind = 'reply_received'
+    GROUP BY user_id
+    ORDER BY min(created_at)
+    LIMIT 4
+  )
   UPDATE public.agent_events e
      SET status = 'processing', attempts = e.attempts + 1, claimed_at = now()
    WHERE e.id IN (
-     SELECT id FROM public.agent_events
-      WHERE status = 'pending' AND not_before <= now()
-      ORDER BY created_at
-      LIMIT greatest(1, least(coalesce(p_limit, 25), 100))
-      FOR UPDATE SKIP LOCKED
+     SELECT id FROM picked
+      WHERE kind <> 'reply_received'
+         OR user_id IN (SELECT user_id FROM reply_users)
    )
   RETURNING e.*;
 END;

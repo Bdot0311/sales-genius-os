@@ -34,6 +34,7 @@ import {
 import { isGarbageEmail, isTruncatedModelOutput } from "../_shared/draft-context.ts";
 import { AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { capToolsToTier, resolveAgentTier } from "../_shared/agent-tier-scope.ts";
+import { secretsEqual } from "../_shared/internal-auth.ts";
 import { remainingAgentReplies } from "../_shared/agent-reply-limit.ts";
 import { notifyAgentRunFinished, notifyMeetingRequested } from "../_shared/notify-events.ts";
 import { researchBlockForLead } from "../_shared/lead-research-block.ts";
@@ -256,8 +257,7 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
      */
     const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
     const internalSecret = Deno.env.get("INTERNAL_TRIGGER_SECRET") ?? "";
-    const isInternalCall = !!bearerToken &&
-      (bearerToken === serviceKey || (!!internalSecret && bearerToken === internalSecret));
+    const isInternalCall = secretsEqual(bearerToken, serviceKey) || secretsEqual(bearerToken, internalSecret);
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const eventRun = isInternalCall &&
       reqBody.trigger === "event" &&
@@ -591,8 +591,12 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
     const cfgValuePropsText = cfgValueProps.join("\n");
 
     // Run mode: "approval" queues drafts for human review, "autonomous" sends directly.
-    const approvalMode =
-      reqBody.mode === "approval"
+    // An event run is not a person clicking Run. The body must not override the
+    // approval mode stored on the agent, or a caller that can name the agent
+    // could send mail the agent was configured to draft.
+    const approvalMode = eventRun
+      ? (agentConfig as any).approval_mode !== false
+      : reqBody.mode === "approval"
         ? true
         : reqBody.mode === "autonomous"
         ? false

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -24,7 +25,11 @@ function workerHandler() {
   let handler: (req: Request) => Promise<Response>;
   let reads = 0;
   const guards = stripImports(read("supabase/functions/_shared/internal-auth.ts")).replace(/export /g, "");
-  const requireServiceRole = new Function("Deno", compiled(guards) + "\nreturn requireServiceRole;")({ env: { get: (key: string) => ({ SUPABASE_SERVICE_ROLE_KEY: "test-service", INTERNAL_TRIGGER_SECRET: "test-internal" }[key]) } });
+  const requireServiceRole = new Function("Deno", "createHash", "timingSafeEqual", compiled(guards) + "\nreturn requireServiceRole;")(
+    { env: { get: (key: string) => ({ SUPABASE_SERVICE_ROLE_KEY: "test-service", INTERNAL_TRIGGER_SECRET: "test-internal" }[key]) } },
+    createHash,
+    timingSafeEqual,
+  );
   const source = stripImports(read("supabase/functions/dispatch-webhooks/index.ts"));
   new Function("serve", "createClient", "Deno", "requireServiceRole", "isValidWebhookUrl", compiled(source))(
     (fn: typeof handler) => { handler = fn; },

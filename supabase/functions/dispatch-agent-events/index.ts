@@ -10,25 +10,43 @@
  *    agent-run, with the same grounding, spam checks and approval mode as a
  *    scheduled run. Approval mode drafts the answer for approval; autopilot
  *    sends it. One run per user covers every reply that arrived together.
- *  - bounce: a hard bounce or block stops that lead's follow-ups (active
- *    enrollments and anything still scheduled) and marks the lead bounced.
+ *    At most one wave of users per call, and only while a full run still fits
+ *    inside the cron's deadline. The rest go back to pending without an
+ *    attempt spent, because a killed call used to fail them untried.
+ *  - bounce: a hard bounce with a 5xx code, or a block, stops that lead's
+ *    follow-ups (active enrollments and anything still scheduled) and marks
+ *    the lead bounced. A hard label with a 4xx or no code does not.
  *  - deliverability_alert: a critical "this mailbox cannot send" alert pauses
- *    that mailbox. Rate alerts only hold new sends (agent-mission-runner).
+ *    that mailbox. The same alert raised for a domain, with no mailbox id,
+ *    pauses this user's active mailboxes on that domain. Rate alerts only
+ *    hold new sends (agent-mission-runner). The scan that inserted the alert
+ *    already notified; this does not notify again.
  *
- * Every action is written to agent_actions under the agent that took it, so
- * it shows in the agent's history. Nothing here sends mail itself.
+ * Every action is written to agent_actions under the agent that took it, once
+ * per event, so a retry does not add a second row. Nothing here sends mail
+ * itself.
  */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { corsHeaders, requireServiceRole } from "../_shared/internal-auth.ts";
-import { notifyDeliverabilityAlert } from "../_shared/notify-events.ts";
 import {
   type AgentBuild,
+  DISPATCH_BUDGET_MS,
+  agentPauseReason,
+  alertPausesDomain,
   alertPausesMailbox,
+  attemptsAfterRelease,
   bounceStopsLead,
+  exactEmailIlikePattern,
+  hasTimeForQuickWork,
+  onDomain,
+  partitionReplyUsers,
+  pausedMailboxIds,
   pickDeliverabilityAgent,
   pickReplyAgent,
+  replyRunTimeoutMs,
   retryAt,
+  sameEmail,
 } from "../_shared/agent-events.ts";
 
 type AgentEvent = {
@@ -38,47 +56,114 @@ type AgentEvent = {
   ref_id: string;
   payload: Record<string, unknown> | null;
   attempts: number;
+  result: Record<string, unknown> | null;
 };
+
+type DbError = { message: string } | null;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+function dbOrThrow(error: DbError, what: string) {
+  if (error) throw new Error(`${what}: ${error.message}`);
+}
 
 async function finish(
   admin: SupabaseClient,
   ids: string[],
   status: "done" | "skipped" | "failed",
   result: Record<string, unknown>,
-  agentId: string | null = null,
+  agentId?: string | null,
 ) {
   if (!ids.length) return;
-  await admin.from("agent_events").update({
+  const patch: Record<string, unknown> = {
     status,
     result,
-    agent_config_id: agentId,
     processed_at: new Date().toISOString(),
-  }).in("id", ids);
+  };
+  // Undefined means "leave the agent that already recorded this event". A
+  // retry that only closes the row must not wipe that.
+  if (agentId !== undefined) patch.agent_config_id = agentId;
+  const { error } = await admin.from("agent_events").update(patch).in("id", ids);
+  dbOrThrow(error, "agent_events");
 }
 
 /** Put events back for a later try, or fail them once out of tries. */
 async function retryLater(admin: SupabaseClient, events: AgentEvent[], error: string) {
   for (const ev of events) {
     const at = retryAt(ev.attempts);
+    const paused = pausedMailboxIds(ev.result);
+    const result = paused.length ? { error, paused_mailbox_ids: paused } : { error };
     if (at) {
-      await admin.from("agent_events").update({ status: "pending", not_before: at, result: { error } }).eq("id", ev.id);
+      const { error: updErr } = await admin.from("agent_events").update({
+        status: "pending",
+        not_before: at,
+        result,
+      }).eq("id", ev.id);
+      if (updErr) console.error(`[dispatch-agent-events] retry ${ev.id}: ${updErr.message}`);
     } else {
-      await finish(admin, [ev.id], "failed", { error });
+      try {
+        await finish(admin, [ev.id], "failed", result);
+      } catch (e) {
+        console.error(`[dispatch-agent-events] fail ${ev.id}: ${(e as Error).message}`);
+      }
     }
   }
 }
 
+/**
+ * Claimed events this call did not start. The claim already incremented
+ * attempts; put that back so a deadline, not a failure, is what happened.
+ */
+async function releaseUnstarted(admin: SupabaseClient, events: AgentEvent[]) {
+  for (const ev of events) {
+    const { error } = await admin.from("agent_events").update({
+      status: "pending",
+      attempts: attemptsAfterRelease(ev.attempts),
+      claimed_at: null,
+    }).eq("id", ev.id).eq("status", "processing");
+    if (error) console.error(`[dispatch-agent-events] release ${ev.id}: ${error.message}`);
+  }
+}
+
 async function loadBuilds(admin: SupabaseClient, userId: string): Promise<AgentBuild[]> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("agent_configs")
     .select("id, agent_name, role, enabled, is_primary, allowed_tools")
     .eq("user_id", userId)
     .order("is_primary", { ascending: false })
     .order("created_at", { ascending: true });
+  dbOrThrow(error, "agent_configs");
   return (data ?? []) as AgentBuild[];
+}
+
+async function eventActionExists(
+  admin: SupabaseClient,
+  userId: string,
+  eventId: string,
+  actionType: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("agent_actions")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("action_type", actionType)
+    .contains("metadata", { event_id: eventId })
+    .limit(1);
+  dbOrThrow(error, "agent_actions");
+  return (data ?? []).length > 0;
+}
+
+async function recordEventAction(
+  admin: SupabaseClient,
+  userId: string,
+  eventId: string,
+  actionType: string,
+  row: Record<string, unknown>,
+) {
+  if (await eventActionExists(admin, userId, eventId, actionType)) return;
+  const { error } = await admin.from("agent_actions").insert(row);
+  dbOrThrow(error, "agent_actions");
 }
 
 async function handleReplies(
@@ -87,6 +172,7 @@ async function handleReplies(
   serviceKey: string,
   userId: string,
   events: AgentEvent[],
+  timeoutMs: number,
 ) {
   const ids = events.map((e) => e.id);
   const agent = pickReplyAgent(await loadBuilds(admin, userId));
@@ -100,6 +186,7 @@ async function handleReplies(
       method: "POST",
       headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ trigger: "event", phases: "replies", userId, agentId: agent.id }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     await retryLater(admin, events, `agent-run unreachable: ${(e as Error).message}`.slice(0, 300));
@@ -127,21 +214,43 @@ async function handleReplies(
 }
 
 async function handleBounce(admin: SupabaseClient, ev: AgentEvent) {
+  if (await eventActionExists(admin, ev.user_id, ev.id, "lead_stopped")) {
+    await finish(admin, [ev.id], "done", { already_recorded: true });
+    return;
+  }
   const p = ev.payload ?? {};
   const bounceType = String(p.bounce_type ?? "");
-  if (!bounceStopsLead(bounceType)) {
-    await finish(admin, [ev.id], "skipped", { reason: `A ${bounceType || "soft"} bounce does not stop the lead.` });
+  const smtpCode = p.smtp_code == null ? null : String(p.smtp_code);
+  if (!bounceStopsLead(bounceType, smtpCode)) {
+    const hardish = bounceType.toLowerCase() === "hard" || bounceType.toLowerCase() === "permanent";
+    await finish(admin, [ev.id], "skipped", {
+      reason: hardish
+        ? "A hard bounce without a 5xx code does not prove the address is bad."
+        : `A ${bounceType || "soft"} bounce does not stop the lead.`,
+    });
     return;
   }
   const toEmail = String(p.to_email ?? "").trim().toLowerCase();
   let leadId: string | null = null;
   if (typeof p.sent_email_id === "string") {
-    const { data } = await admin.from("sent_emails").select("lead_id").eq("id", p.sent_email_id).eq("user_id", ev.user_id).maybeSingle();
+    const { data, error } = await admin.from("sent_emails").select("lead_id").eq("id", p.sent_email_id).eq("user_id", ev.user_id).maybeSingle();
+    dbOrThrow(error, "sent_emails");
     leadId = (data as { lead_id?: string | null } | null)?.lead_id ?? null;
   }
   if (!leadId && toEmail) {
-    const { data } = await admin.from("leads").select("id").eq("user_id", ev.user_id).ilike("contact_email", toEmail).limit(1);
-    leadId = ((data ?? [])[0] as { id?: string } | undefined)?.id ?? null;
+    const { data, error } = await admin
+      .from("leads")
+      .select("id, contact_email")
+      .eq("user_id", ev.user_id)
+      .ilike("contact_email", exactEmailIlikePattern(toEmail))
+      .order("id", { ascending: true })
+      .limit(5);
+    dbOrThrow(error, "leads");
+    const rows = (data ?? []) as { id?: string; contact_email?: string | null }[];
+    const match = rows
+      .filter((row) => sameEmail(row.contact_email, toEmail) && typeof row.id === "string")
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)))[0];
+    leadId = match?.id ?? null;
   }
   if (!leadId) {
     await finish(admin, [ev.id], "skipped", { reason: "The bounced address is not a saved lead." });
@@ -149,26 +258,29 @@ async function handleBounce(admin: SupabaseClient, ev: AgentEvent) {
   }
 
   const now = new Date().toISOString();
-  const { data: stopped } = await admin
+  const { data: stopped, error: enrollmentErr } = await admin
     .from("sequence_enrollments")
     .update({ status: "bounced", next_action_at: null, paused_reason: "Their address bounced.", updated_at: now })
     .eq("user_id", ev.user_id)
     .eq("lead_id", leadId)
     .in("status", ["active", "paused"])
     .select("id");
-  const { data: cancelled } = await admin
+  dbOrThrow(enrollmentErr, "sequence_enrollments");
+  const { data: cancelled, error: sentErr } = await admin
     .from("sent_emails")
     .update({ status: "cancelled", error_message: "Not sent: this lead's address bounced." })
     .eq("user_id", ev.user_id)
     .eq("lead_id", leadId)
     .in("status", ["scheduled", "pending"])
     .select("id");
-  await admin
+  dbOrThrow(sentErr, "sent_emails");
+  const { error: leadErr } = await admin
     .from("leads")
     .update({ pipeline_stage: "bounced" })
     .eq("id", leadId)
     .eq("user_id", ev.user_id)
     .in("pipeline_stage", ["new", "contacted", "no_response"]);
+  dbOrThrow(leadErr, "leads");
 
   const enrollments = (stopped ?? []).length;
   const unsent = (cancelled ?? []).length;
@@ -177,7 +289,7 @@ async function handleBounce(admin: SupabaseClient, ev: AgentEvent) {
     enrollments ? `stopped ${enrollments === 1 ? "their follow-ups" : `${enrollments} sequences`}` : null,
     unsent ? `cancelled ${unsent} scheduled email${unsent === 1 ? "" : "s"}` : null,
   ].filter(Boolean).join(" and ") || "marked the lead bounced";
-  await admin.from("agent_actions").insert({
+  await recordEventAction(admin, ev.user_id, ev.id, "lead_stopped", {
     user_id: ev.user_id,
     agent_config_id: agent?.id ?? null,
     sent_email_id: typeof p.sent_email_id === "string" ? p.sent_email_id : null,
@@ -190,52 +302,136 @@ async function handleBounce(admin: SupabaseClient, ev: AgentEvent) {
   await finish(admin, [ev.id], "done", { lead_id: leadId, enrollments_stopped: enrollments, emails_cancelled: unsent }, agent?.id ?? null);
 }
 
+async function pauseActiveMailboxes(
+  admin: SupabaseClient,
+  userId: string,
+  ids: string[],
+  reason: string,
+): Promise<string[]> {
+  if (!ids.length) return [];
+  const { data, error } = await admin
+    .from("sending_accounts")
+    .update({ status: "paused", paused_reason: reason, updated_at: new Date().toISOString() })
+    .in("id", ids)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .select("id");
+  dbOrThrow(error, "sending_accounts");
+  return ((data ?? []) as { id?: string }[]).map((row) => row.id).filter((id): id is string => !!id);
+}
+
 async function handleAlert(admin: SupabaseClient, ev: AgentEvent) {
+  if (await eventActionExists(admin, ev.user_id, ev.id, "mailbox_paused")) {
+    await finish(admin, [ev.id], "done", { already_recorded: true });
+    return;
+  }
+  const remembered = pausedMailboxIds(ev.result);
   const p = ev.payload ?? {};
   const alert = {
     alert_type: String(p.alert_type ?? ""),
     severity: String(p.severity ?? ""),
     sending_account_id: typeof p.sending_account_id === "string" ? p.sending_account_id : null,
+    domain: typeof p.domain === "string" ? p.domain : null,
   };
-  if (!alertPausesMailbox(alert)) {
+  const agent = pickDeliverabilityAgent(await loadBuilds(admin, ev.user_id));
+  const reason = agentPauseReason(alert.alert_type);
+  const label = alert.alert_type.replace(/_/g, " ");
+
+  const logPause = async (pausedIds: string[], emails: string[]) => {
+    const one = pausedIds.length === 1;
+    const who = emails.length === 1
+      ? emails[0]
+      : pausedIds.length > 1
+      ? `${pausedIds.length} mailboxes${alert.domain ? ` on ${alert.domain}` : ""}`
+      : alert.domain
+      ? `Mailboxes on ${alert.domain}`
+      : "A mailbox";
+    await recordEventAction(admin, ev.user_id, ev.id, "mailbox_paused", {
+      user_id: ev.user_id,
+      agent_config_id: agent?.id ?? null,
+      action_type: "mailbox_paused",
+      status: "completed",
+      description: `${who} had a critical ${label} alert, so I paused sending from ${one ? "it" : "them"}. Turn ${one ? "it" : "them"} back on in Deliverability once it is fixed.`,
+      metadata: {
+        phase: "event",
+        event_id: ev.id,
+        alert_id: ev.ref_id,
+        sending_account_id: pausedIds.length === 1 ? pausedIds[0] : null,
+        sending_account_ids: pausedIds,
+        domain: alert.domain,
+      },
+    });
+    // The scan that inserted the alert already told the user. A second push
+    // is the same problem again. The action row is the record that sending stopped.
+    await finish(admin, [ev.id], "done", { paused_mailboxes: pausedIds }, agent?.id ?? null);
+  };
+
+  if (remembered.length) {
+    const { data, error } = await admin
+      .from("sending_accounts")
+      .select("id, email")
+      .in("id", remembered)
+      .eq("user_id", ev.user_id);
+    dbOrThrow(error, "sending_accounts");
+    const rows = (data ?? []) as { id?: string; email?: string | null }[];
+    const emails = rows.map((row) => row.email).filter((email): email is string => !!email);
+    await logPause(remembered, emails);
+    return;
+  }
+
+  const pausesOne = alertPausesMailbox(alert);
+  const pausesDomain = alertPausesDomain(alert);
+  if (!pausesOne && !pausesDomain) {
     await finish(admin, [ev.id], "skipped", {
       reason: "Not a mailbox outage. New sends wait for approval while the alert is open; replies continue.",
     });
     return;
   }
-  const { data: mailbox } = await admin
-    .from("sending_accounts")
-    .select("id, email, status")
-    .eq("id", alert.sending_account_id!)
-    .eq("user_id", ev.user_id)
-    .maybeSingle();
-  const box = mailbox as { id: string; email?: string | null; status?: string | null } | null;
-  if (!box || box.status !== "active") {
+
+  let targets: { id: string; email: string | null }[] = [];
+  if (pausesOne) {
+    const { data: mailbox, error } = await admin
+      .from("sending_accounts")
+      .select("id, email, status")
+      .eq("id", alert.sending_account_id!)
+      .eq("user_id", ev.user_id)
+      .maybeSingle();
+    dbOrThrow(error, "sending_accounts");
+    const box = mailbox as { id: string; email?: string | null; status?: string | null } | null;
+    if (!box || box.status !== "active") {
+      await finish(admin, [ev.id], "skipped", { reason: "That mailbox is not active." });
+      return;
+    }
+    targets = [{ id: box.id, email: box.email ?? null }];
+  } else {
+    const { data, error } = await admin
+      .from("sending_accounts")
+      .select("id, email")
+      .eq("user_id", ev.user_id)
+      .eq("status", "active");
+    dbOrThrow(error, "sending_accounts");
+    targets = ((data ?? []) as { id?: string; email?: string | null }[])
+      .filter((row) => typeof row.id === "string" && onDomain(row.email, alert.domain))
+      .map((row) => ({ id: row.id as string, email: row.email ?? null }));
+    if (!targets.length) {
+      await finish(admin, [ev.id], "skipped", { reason: "No active mailbox on that domain." });
+      return;
+    }
+  }
+
+  const pausedIds = await pauseActiveMailboxes(admin, ev.user_id, targets.map((t) => t.id), reason);
+  if (!pausedIds.length) {
     await finish(admin, [ev.id], "skipped", { reason: "That mailbox is not active." });
     return;
   }
-  const label = alert.alert_type.replace(/_/g, " ");
-  await admin
-    .from("sending_accounts")
-    .update({ status: "paused", paused_reason: `Paused by your agent: ${label} alert.`, updated_at: new Date().toISOString() })
-    .eq("id", box.id)
-    .eq("user_id", ev.user_id)
-    .eq("status", "active");
-  const agent = pickDeliverabilityAgent(await loadBuilds(admin, ev.user_id));
-  await admin.from("agent_actions").insert({
-    user_id: ev.user_id,
-    agent_config_id: agent?.id ?? null,
-    action_type: "mailbox_paused",
-    status: "completed",
-    description: `${box.email ?? "A mailbox"} had a critical ${label} alert, so I paused sending from it. Turn it back on in Deliverability once it is fixed.`,
-    metadata: { phase: "event", event_id: ev.id, alert_id: ev.ref_id, sending_account_id: box.id },
-  });
-  await notifyDeliverabilityAlert(ev.user_id, {
-    alertType: alert.alert_type,
-    title: `Paused ${box.email ?? "a mailbox"}`,
-    detail: `A critical ${label} alert. Your agent stopped sending from it until it is fixed.`,
-  });
-  await finish(admin, [ev.id], "done", { paused_mailbox: box.id }, agent?.id ?? null);
+  const pausedSet = new Set(pausedIds);
+  const emails = targets.filter((t) => pausedSet.has(t.id) && t.email).map((t) => t.email as string);
+  ev.result = { ...(ev.result ?? {}), paused_mailbox_ids: pausedIds };
+  const { error: markErr } = await admin.from("agent_events").update({
+    result: ev.result,
+  }).eq("id", ev.id);
+  dbOrThrow(markErr, "agent_events");
+  await logPause(pausedIds, emails);
 }
 
 serve(async (req) => {
@@ -247,6 +443,8 @@ serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const admin = createClient(supabaseUrl, serviceKey);
   const body = await req.json().catch(() => ({})) as { batch?: number };
+  const startedAt = Date.now();
+  const timeLeft = () => DISPATCH_BUDGET_MS - (Date.now() - startedAt);
 
   const { data, error } = await admin.rpc("claim_agent_events", { p_limit: Number(body.batch ?? 25) });
   if (error) return json({ error: error.message }, 500);
@@ -264,27 +462,52 @@ serve(async (req) => {
     }
   }
 
-  for (const ev of others) {
-    try {
-      if (ev.kind === "bounce") await handleBounce(admin, ev);
-      else if (ev.kind === "deliverability_alert") await handleAlert(admin, ev);
-      else await finish(admin, [ev.id], "skipped", { reason: "Unknown event kind." });
-    } catch (e) {
-      await retryLater(admin, [ev], (e as Error).message.slice(0, 300));
+  const unstarted = new Map(events.map((ev) => [ev.id, ev]));
+  const started = (list: AgentEvent[]) => {
+    for (const ev of list) unstarted.delete(ev.id);
+  };
+
+  try {
+    for (const ev of others) {
+      if (!hasTimeForQuickWork(timeLeft())) continue;
+      started([ev]);
+      try {
+        if (ev.kind === "bounce") await handleBounce(admin, ev);
+        else if (ev.kind === "deliverability_alert") await handleAlert(admin, ev);
+        else await finish(admin, [ev.id], "skipped", { reason: "Unknown event kind." });
+      } catch (e) {
+        await retryLater(admin, [ev], (e as Error).message.slice(0, 300));
+      }
     }
-  }
 
-  // Reply runs take a while; run up to four users at a time.
-  const users = [...repliesByUser.entries()];
-  for (let i = 0; i < users.length; i += 4) {
-    await Promise.allSettled(
-      users.slice(i, i + 4).map(([userId, evs]) =>
-        handleReplies(admin, supabaseUrl, serviceKey, userId, evs).catch((e) =>
-          retryLater(admin, evs, (e as Error).message.slice(0, 300))
-        )
-      ),
-    );
-  }
+    const users = [...repliesByUser.entries()];
+    const left = timeLeft();
+    const timeoutMs = replyRunTimeoutMs(left);
+    const plan = partitionReplyUsers(users, left);
+    if (timeoutMs != null) {
+      for (const [, evs] of plan.start) started(evs);
+      if (plan.start.length) {
+        await Promise.allSettled(
+          plan.start.map(([userId, evs]) =>
+            handleReplies(admin, supabaseUrl, serviceKey, userId, evs, timeoutMs).catch((e) =>
+              retryLater(admin, evs, (e as Error).message.slice(0, 300))
+            )
+          ),
+        );
+      }
+    }
 
-  return json({ claimed: events.length, replyUsers: users.length, other: others.length });
+    const released = [...unstarted.values()];
+    await releaseUnstarted(admin, released);
+    for (const ev of released) unstarted.delete(ev.id);
+    return json({
+      claimed: events.length,
+      replyUsers: plan.start.length,
+      released: released.length,
+      other: others.length,
+    });
+  } finally {
+    const leftover = [...unstarted.values()];
+    if (leftover.length) await releaseUnstarted(admin, leftover);
+  }
 });

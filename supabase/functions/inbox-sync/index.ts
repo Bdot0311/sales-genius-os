@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { secretsEqual } from "../_shared/internal-auth.ts";
 import { claimReplyNotifications, notifyRepliesReceived } from "../_shared/notify-events.ts";
 import { ownMessageAfterReply } from "../_shared/reply-stop.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
@@ -256,8 +257,7 @@ serve(async (req) => {
      */
     const bearer = authHeader.replace(/^Bearer\s+/i, "").trim();
     const internalSecret = Deno.env.get("INTERNAL_TRIGGER_SECRET") ?? "";
-    const isInternal =
-      !!bearer && (bearer === serviceKey || (!!internalSecret && bearer === internalSecret));
+    const isInternal = secretsEqual(bearer, serviceKey) || secretsEqual(bearer, internalSecret);
 
     let user: { id: string } | null = null;
     if (isInternal) {

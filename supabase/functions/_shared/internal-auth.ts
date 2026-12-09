@@ -2,8 +2,22 @@
 // Accepts either:
 //   Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>  (admin/user callers)
 //   Authorization: Bearer <INTERNAL_TRIGGER_SECRET>    (DB triggers/cron via vault)
+import { createHash, timingSafeEqual } from "node:crypto";
 import { resolveAppUser } from "./app-user.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+
+/**
+ * Compare two secrets without leaking a matching prefix through `===`.
+ *
+ * Both sides are hashed first so the compare is fixed-length: a shorter
+ * guess cannot return early, and an empty value never matches, including
+ * empty-to-empty. A missing env var must not authorize anyone.
+ */
+export function secretsEqual(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+  return timingSafeEqual(digest(provided), digest(expected));
+}
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,7 +29,7 @@ export function requireServiceRole(req: Request): Response | null {
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const internalSecret = Deno.env.get("INTERNAL_TRIGGER_SECRET") ?? "";
-  const ok = !!token && ((serviceKey && token === serviceKey) || (internalSecret && token === internalSecret));
+  const ok = secretsEqual(token, serviceKey) || secretsEqual(token, internalSecret);
   if (!ok) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
