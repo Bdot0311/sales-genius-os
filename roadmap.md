@@ -1,3 +1,8 @@
+# GitHub update deployment — December 9, 2026
+
+- [x] Reviewed merged #489/#490 through 2ddffe72 since the previous deployment. No new journalled migrations: live 0129–0133 timestamps and SHA-256 hashes match the repository, latest 0133. Historical unmatched rows, missing snapshots and superseded unlisted 0078 remain unchanged; inspection offers no safe automatic repair.
+- [x] Redeployed agent-chat, analyze-reply and transitive claim-check dependent agent-run. All three live preflights return 200 and invalid-token POSTs return 401. All 119 focused regressions pass; individual Deno checks pass for all three entrypoints. The broad Deno report exceeded its memory limit, so it is not reported as passing. No real agent execution, reply analysis, drafts or customer emails triggered; authenticated business flows remain unexercised.
+
 # GitHub update deployment — December 8, 2026
 
 - [x] Checked merged #487 (5ac47d55, including #488): applied pending 0131/0132 through managed 0133, adding missing service-only cursor grants and four schema-contract fields. Verified all three live hashes, RLS/customer denial, duplicate index and daily/monthly capture exclusions. Redeployed inbox-sync; 52 focused tests and Deno check passed. Invalid-token POST returns 401; no mailbox sync or email initiated, so real Gmail capture remains unexercised.
