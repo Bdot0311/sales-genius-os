@@ -107,7 +107,13 @@ serve(async (req) => {
     const nextSubject = !emailBody.includes(snippet) && emailSubject.includes(snippet)
       ? emailSubject.replace(snippet, replacement)
       : emailSubject;
-    const invented = bodyViolations(nextBody, evidence, "", nextSubject, String(leadRow?.company_name ?? ""));
+    // Judge only what the rewrite adds. A sentence already in the draft (a
+    // reply that echoes what the prospect said, for one) is not the
+    // suggestion's claim, and refusing on it blocked every suggestion.
+    const company = String(leadRow?.company_name ?? "");
+    const before = new Set(bodyViolations(emailBody, evidence, "", emailSubject, company));
+    const invented = bodyViolations(nextBody, evidence, "", nextSubject, company)
+      .filter((v) => !before.has(v));
     if (invented.length) {
       return json({ error: "The suggestion added a claim the draft does not already support, so it was not applied.", error_code: "unsupported_prospect_claim" }, 200);
     }
