@@ -13,6 +13,7 @@ import {
 } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AgentSkillsTab } from "@/components/agent/AgentSkillsTab";
 import { supabase } from "@/integrations/supabase/client";
@@ -107,6 +108,7 @@ const Agent = () => {
   const [loading, setLoading] = useState(true);
   const [actionsLoading, setActionsLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
+  const [autonomy, setAutonomy] = useState<"approval" | "autonomous">("approval");
   const [gmailConnected, setGmailConnected] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   // Controlled, so the "not configured yet" panel can send the reader to the
@@ -251,6 +253,31 @@ const Agent = () => {
     setActiveAgentId(updated.id);
   }, []);
 
+  useEffect(() => {
+    if (!userId) return;
+    (async () => {
+      const { data } = await supabase.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+      setAutonomy(data?.agent_autonomy === "autonomous" ? "autonomous" : "approval");
+    })();
+  }, [userId]);
+
+  const handleAutonomyChange = async (value: "approval" | "autonomous") => {
+    if (!userId) return;
+    const previous = autonomy;
+    setAutonomy(value);
+    const { error } = await supabase.from("profiles").update({ agent_autonomy: value }).eq("id", userId);
+    if (error) {
+      setAutonomy(previous);
+      toast.error("Could not save the agent mode");
+      return;
+    }
+    toast.success(
+      value === "autonomous"
+        ? "Full autonomy on for all your agents. They send and enroll without asking."
+        : "All your agents will ask you to approve sends first.",
+    );
+  };
+
   const handleToggle = async () => {
     if (!userId) return;
     setToggling(true);
@@ -376,6 +403,30 @@ const Agent = () => {
           />
 
           <PanelBody className="space-y-3">
+            <div className="flex flex-col gap-2 border-b border-border/40 pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-[0.8125rem] font-medium text-foreground">Agent mode</p>
+                <p className="text-[0.75rem] text-muted-foreground">
+                  Applies to all {tierSpec.builds === 1 ? "your agent" : "your agent builds"} and every chat.
+                  {!tierSpec.autoSend ? " Full autonomy needs a paid plan." : ""}
+                </p>
+              </div>
+              <Select
+                value={tierSpec.autoSend ? autonomy : "approval"}
+                onValueChange={(v) => handleAutonomyChange(v as "approval" | "autonomous")}
+                disabled={loading || !userId}
+              >
+                <SelectTrigger className="h-8 w-full text-[0.75rem] sm:w-[190px]" aria-label="Agent mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="approval">Ask before acting</SelectItem>
+                  <SelectItem value="autonomous" disabled={!tierSpec.autoSend}>
+                    Full autonomy{!tierSpec.autoSend ? " (paid plans)" : ""}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <SectionLabel>What it may do on its own, on {PLAN_FEATURES[currentPlan].name}</SectionLabel>
             <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
               {tierSpec.can.map((c) => (

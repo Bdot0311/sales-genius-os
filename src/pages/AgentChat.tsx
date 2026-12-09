@@ -161,6 +161,15 @@ const AgentChat = () => {
     };
   }, []);
 
+  useEffect(() => {
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return;
+      const { data } = await supabase.from("profiles").select("agent_autonomy").eq("id", session.user.id).maybeSingle();
+      if (data?.agent_autonomy === "autonomous") setAutonomy("autonomous");
+    })();
+  }, []);
+
   const createThread = useCallback(async () => {
     const {
       data: { session },
@@ -205,7 +214,6 @@ const AgentChat = () => {
         navigate("/dashboard/agent/chat", { replace: true });
         return;
       }
-      setAutonomy((thread as Thread).autonomy);
       setAgentId((thread as Thread).agent_config_id ?? null);
       const { data: msgs } = await supabase
         .from("agent_chat_messages")
@@ -239,17 +247,6 @@ const AgentChat = () => {
       if (remaining[0]) navigate(`/dashboard/agent/chat/${remaining[0].id}`, { replace: true });
       else navigate("/dashboard/agent/chat", { replace: true });
     }
-  };
-
-  const handleAutonomyChange = async (value: "approval" | "autonomous") => {
-    setAutonomy(value);
-    if (!threadId) return;
-    await supabase.from("agent_chat_threads").update({ autonomy: value }).eq("id", threadId);
-    toast.success(
-      value === "autonomous"
-        ? "Full autonomy on — the agent will send and enroll without asking"
-        : "Approval mode on — the agent will ask you to approve sends right in the chat",
-    );
   };
 
   const handleAgentChange = async (value: string) => {
@@ -563,15 +560,6 @@ const AgentChat = () => {
                 </SelectContent>
               </Select>
             )}
-            <Select value={autonomy} onValueChange={(v) => handleAutonomyChange(v as any)}>
-              <SelectTrigger className="h-8 min-w-0 flex-1 border-border/50 text-[0.75rem] sm:w-[168px] sm:flex-none" aria-label="Autonomy">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="approval">Ask before acting</SelectItem>
-                <SelectItem value="autonomous">Full autonomy</SelectItem>
-              </SelectContent>
-            </Select>
             </div>
             </div>
           </div>
@@ -785,8 +773,8 @@ const AgentChat = () => {
             </div>
             <p className="mx-auto mt-2 max-w-3xl text-[0.625rem] text-muted-foreground">
               {autonomy === "autonomous"
-                ? "Full autonomy: sends, enrollments and full runs execute immediately."
-                : "Approval mode: the agent asks you to approve sends and runs right here in the chat."}
+                ? "Full autonomy: sends, enrollments and full runs execute immediately. Change this on the AI Agent page."
+                : "Approval mode: the agent asks you to approve sends and runs right here in the chat. Change this on the AI Agent page."}
             </p>
           </div>
         </div>

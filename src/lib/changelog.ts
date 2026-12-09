@@ -116,6 +116,15 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-09-agent-mode",
+    date: "2026-12-09",
+    title: "One agent mode for all your agents",
+    summary: "Choose Ask before acting or Full autonomy once, on the AI Agent page.",
+    items: [
+      { tag: "improved", title: "Agent mode moved to agent setup", description: "The approval setting now lives on the AI Agent page and applies to every agent build and chat. Full autonomy is available on paid plans.", href: "/dashboard/agent" },
+    ],
+  },
+  {
     id: "2026-12-03-consent-sign-in",
     date: "2026-12-03",
     title: "Lead-scoring preferences wait for sign-in",

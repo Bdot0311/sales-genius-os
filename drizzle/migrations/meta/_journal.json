@@ -967,6 +967,13 @@
       "when": 1796837655008,
       "tag": "0137_apply_followups_and_agent_events",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796838683573,
+      "tag": "0138_account_agent_autonomy",
+      "breakpoints": true
     }
   ]
 }

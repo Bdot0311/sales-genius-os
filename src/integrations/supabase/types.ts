@@ -5249,6 +5249,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          agent_autonomy: string
           avatar_path: string | null
           business_description: string | null
           company_name: string | null
@@ -5272,6 +5273,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          agent_autonomy?: string
           avatar_path?: string | null
           business_description?: string | null
           company_name?: string | null
@@ -5294,6 +5296,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          agent_autonomy?: string
           avatar_path?: string | null
           business_description?: string | null
           company_name?: string | null

@@ -1437,7 +1437,12 @@ serve(async (req) => {
       await admin.from("agent_chat_threads").update({ agent_config_id: payload.agentId }).eq("id", threadId);
     }
 
-    const autonomous = thread.autonomy === "autonomous";
+    // One account-wide setting, chosen on the agent setup screen, governs every
+    // agent build. The Free plan cannot auto-send, so it always asks first.
+    const { data: autonomyProfile } = await admin
+      .from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+    const autonomyTier = await resolveAgentTier(admin as any, userId);
+    const autonomous = autonomyTier !== "free" && (autonomyProfile as any)?.agent_autonomy === "autonomous";
 
     const autoContinue = payload.autoContinue === true;
     const continuationStartedAt = typeof payload.runStartedAt === "string" ? payload.runStartedAt : null;
@@ -2442,7 +2447,7 @@ serve(async (req) => {
             request_text: kind === "draft"
               ? packDraftRequest(userMessage.slice(0, 160), { batchInstruction: userMessage, templateValue: turnDraftTemplate })
               : userMessage.slice(0, 500),
-            autonomy: (thread as any).autonomy ?? "approval",
+            autonomy: autonomous ? "autonomous" : "approval",
             // Only drafting reads these. The column is NOT NULL, so a research
             // or score job must omit goal and keep the default. Setting null
             // fails the insert, which is "Could not queue the rest".
@@ -5663,7 +5668,7 @@ serve(async (req) => {
             .insert({
               user_id: userId,
               title: `From ${leadName}: ${task.slice(0, 60)}`,
-              autonomy: (thread as any).autonomy,
+              autonomy: autonomous ? "autonomous" : "approval",
               agent_config_id: employee.id,
               team_parent_thread_id: threadId,
             })
@@ -6187,7 +6192,7 @@ ${agentProhibitions(profile?.full_name)}
 AUTONOMY
 This conversation is in ${autonomous ? "FULL AUTONOMY mode: sending, scheduling, enrolling and full agent runs execute immediately. The owner chose this so the work happens without them prompting each step. Do not ask \"want me to…?\" or \"should I…?\" about work the request covers or plainly implies: do it, then report what was done. Carry a request through its natural next steps (find → enrich → draft → send or schedule) in the same turn. Ask only when the next step needs something only the owner can give: a fact you cannot look up, money, or a pricing, legal or contract commitment." : "APPROVAL mode. There is no approval queue and no buttons — approval is a message in this chat.\n\nHow it works: call the tool WITHOUT confirmed. It sends nothing, changes nothing and stores nothing; it hands back exactly what would go out. Show that to the user in plain language — how many, to whom, from which mailbox, at what time if scheduled — and then STOP and wait.\n\nWhen their next message agrees ('yes', 'send it', 'go ahead', 'do it'), call the SAME tool again with confirmed: true and the same ids. That is the send. Report what actually came back.\n\nWhen they decline, do nothing and say so — there is nothing to cancel, because nothing was ever queued. The drafts simply stay drafts.\n\nNever set confirmed on a first call. Never carry it from one batch to the next: agreement to send twelve is not agreement to send the twelve after them. Never tell the user to click something or visit another page."}
 
-${autonomous ? "" : "If the user asks you to just get on with it without approving each step, tell them they can switch this conversation to full autonomy with the mode selector at the top of the chat."}
+${autonomous ? "" : "If the user asks you to just get on with it without approving each step, tell them they can switch all their agents to full autonomy from the agent setup screen (AI Agent page)."}
 
 ${UNTRUSTED_CONTENT_RULE}
 
