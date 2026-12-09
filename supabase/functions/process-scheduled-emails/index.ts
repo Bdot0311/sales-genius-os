@@ -14,6 +14,7 @@ import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
 import { isUuid, replySupersedesQueuedMail } from "../_shared/reply-stop.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
+import { gmailThreadMetadataUrl, parseThreadReplyParent, threadingFromParent } from "../_shared/gmail-reply.ts";
 import { outboundGateFindings } from "../_shared/quality-gate.ts";
 import { scoreEmailReport } from "../_shared/email-quality.ts";
 import { gatePromptHash, rubricPromptHash, sha256Hex } from "../_shared/prompt-versions.ts";
@@ -633,9 +634,40 @@ serve(async (req) => {
         );
         trackedBody = appendUnsubscribeFooter(trackedBody, unsubUrl);
 
+        /*
+         * A follow-up queued against a thread goes into that thread: Gmail
+         * needs threadId, and the recipient's client needs In-Reply-To,
+         * References and the thread's subject. If the thread cannot be read
+         * from this mailbox the email goes out as it always did, as a new one.
+         */
+        let mimeSubject = String(email.subject ?? "");
+        let replyHeaderLines: string[] = [];
+        let sendThreadId: string | null = null;
+        const replyToThread = (email as { reply_to_gmail_thread_id?: string | null }).reply_to_gmail_thread_id;
+        if (typeof replyToThread === "string" && replyToThread) {
+          try {
+            const parentRes = await fetch(gmailThreadMetadataUrl(replyToThread), {
+              headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            const parent = parentRes.ok ? parseThreadReplyParent(await parentRes.json()) : null;
+            if (!parentRes.ok) await parentRes.text().catch(() => "");
+            if (parent) {
+              const threading = threadingFromParent(mimeSubject, parent);
+              mimeSubject = threading.subject;
+              replyHeaderLines = threading.headers;
+              sendThreadId = replyToThread;
+            } else {
+              console.warn(`[process-scheduled-emails] ${email.id}: thread not readable from this mailbox, sending as a new email`);
+            }
+          } catch (err) {
+            console.warn(`[process-scheduled-emails] ${email.id}: thread lookup failed, sending as a new email:`, err instanceof Error ? err.message : err);
+          }
+        }
+
         const emailContent = [
           `To: ${email.to_email}`,
-          `Subject: ${mimeEncodeSubject(email.subject)}`,
+          `Subject: ${mimeEncodeSubject(mimeSubject)}`,
+          ...replyHeaderLines,
           "MIME-Version: 1.0",
           "Content-Type: text/html; charset=utf-8",
           // Required of every bulk sender by Gmail and Yahoo since February
@@ -753,7 +785,7 @@ serve(async (req) => {
               Authorization: `Bearer ${accessToken}`,
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({ raw: encodedEmail }),
+            body: JSON.stringify(sendThreadId ? { raw: encodedEmail, threadId: sendThreadId } : { raw: encodedEmail }),
           }
         );
 
