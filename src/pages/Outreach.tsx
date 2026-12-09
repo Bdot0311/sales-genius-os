@@ -230,15 +230,25 @@ function pickBestTemplate(lead: any): { template: EmailTemplate; reason: string 
 }
 
 const stripHtmlToText = (html: string): string => {
+  // Gmail and most signature builders lay lines out with div, table rows and
+  // cells, not just <br> and <p>. Dropping those tags without a break ran the
+  // name, title, email and site together ("Brandon YakubovFounder and CEO").
   return html
+    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '')
-    .replace(/<\/p>/gi, '\n')
+    .replace(/<\/(p|div|tr|li|h[1-6]|table|ul|ol)>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' ')
     .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 };
@@ -456,6 +466,26 @@ const Outreach = () => {
 
   // P0.1 — Plain text first-touch toggle
   const [isFirstTouch, setIsFirstTouch] = useState(true);
+
+  // A lead who has replied is a conversation, not a first touch. Plain-text
+  // mode strips the signature to text (no logo, no layout), so a reply goes
+  // out in warm mode with the full signature. The toggle still works after.
+  useEffect(() => {
+    if (!selectedLead) return;
+    let cancelled = false;
+    void supabase
+      .from("sent_emails")
+      .select("id")
+      .eq("lead_id", selectedLead)
+      .not("replied_at", "is", null)
+      .limit(1)
+      .then(({ data }) => {
+        if (!cancelled && Array.isArray(data) && data.length > 0) setIsFirstTouch(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLead]);
 
   // P1.2 — Auto-queue follow-up
   const [autoQueueFollowUp, setAutoQueueFollowUp] = useState(false);
