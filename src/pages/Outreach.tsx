@@ -327,6 +327,21 @@ function applyPersonalizationFixLocally(email: string, lead?: any) {
     .replace(/\bteams like yours\b/gi, company ? `teams like ${company}` : teamReference);
 }
 
+/** Gmail thread a studio send enters when this lead has already replied in one. */
+async function repliedGmailThreadId(leadId: string): Promise<string | undefined> {
+  const { data: repliedThread } = await supabase
+    .from('sent_emails')
+    .select('gmail_thread_id')
+    .eq('lead_id', leadId)
+    .not('replied_at', 'is', null)
+    .not('gmail_thread_id', 'is', null)
+    .order('replied_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const id = repliedThread?.gmail_thread_id;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
 const Outreach = () => {
   const { toast } = useToast();
   const location = useLocation();
@@ -349,6 +364,9 @@ const Outreach = () => {
    * before; what is new is that there can be others behind it.
    */
   const [selectedLead, setSelectedLead] = useState("");
+  // Gmail thread Send Now enters when this lead has already replied.
+  // Empty while that lookup is in flight, and when there is no such thread.
+  const [replyThreadId, setReplyThreadId] = useState<string | undefined>();
   const activeLeadRef = useRef(selectedLead);
   activeLeadRef.current = selectedLead;
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
@@ -1675,6 +1693,22 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
     };
   }, [selectedLead]);
 
+  // The thread send-email looks up for this lead. Cleared first so a previous
+  // lead's reply cannot relax the rubric while this lookup is in flight.
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedLead) {
+      setReplyThreadId(undefined);
+      return;
+    }
+    setReplyThreadId(undefined);
+    void repliedGmailThreadId(selectedLead).then(
+      (id) => { if (!cancelled) setReplyThreadId(id); },
+      () => { if (!cancelled) setReplyThreadId(undefined); },
+    );
+    return () => { cancelled = true; };
+  }, [selectedLead]);
+
   // Run (or re-run) website research for the selected lead.
   const runLeadResearch = async (force = false) => {
     if (!selectedLead) return;
@@ -1906,16 +1940,7 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
       // When this lead has replied, the email is an answer in their thread,
       // not new cold outreach. Send it into that Gmail thread; the server
       // verifies the reply and picks the mailbox that holds the thread.
-      const { data: repliedThread } = await supabase
-        .from('sent_emails')
-        .select('gmail_thread_id')
-        .eq('lead_id', selectedLead)
-        .not('replied_at', 'is', null)
-        .not('gmail_thread_id', 'is', null)
-        .order('replied_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const replyThreadId = (repliedThread?.gmail_thread_id as string | undefined) || undefined;
+      const sendThreadId = await repliedGmailThreadId(selectedLead);
 
       const { data, error } = await supabase.functions.invoke('send-email', {
         body: {
@@ -1923,10 +1948,10 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
           subject: subjectLine,
           body: fullEmailBody,
           integrationId: 'google',
-          integrationRowId: replyThreadId ? undefined : senderAccountId,
+          integrationRowId: sendThreadId ? undefined : senderAccountId,
           leadId: selectedLead,
           templateId: currentTemplateId,
-          threadId: replyThreadId,
+          threadId: sendThreadId,
         }
       });
 
@@ -3405,6 +3430,7 @@ For logos, use HTML:
                         subject={subjectLine}
                         body={generatedEmail}
                         leadId={selectedLead}
+                        threadId={replyThreadId}
                         groundingNote={scoreEmailQuality(subjectLine, generatedEmail, isFirstTouch, undefined, (() => {
                           const l = leads.find((x) => x.id === selectedLead);
                           return evaluateStoredSnapshots({

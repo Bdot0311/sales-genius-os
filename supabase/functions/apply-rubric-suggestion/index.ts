@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { AI_FAST, aiFetch } from "../_shared/ai-provider.ts";
 import { evaluateStoredSnapshots } from "../_shared/evidence-contract.ts";
-import { addedRewriteViolations } from "../_shared/rubric-rewrite.ts";
+import { addedRewriteViolations, isVerifiedReplyThread } from "../_shared/rubric-rewrite.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -113,7 +113,34 @@ serve(async (req) => {
     // missed a new claim whenever both sides said the same thing: no stored
     // research, or a whole-draft note the original already had.
     const company = String(leadRow?.company_name ?? "");
+    // Same scope as send-email: a string thread id, and a sent_emails row
+    // for this user on that thread with replied_at set. Any earlier reply
+    // on the lead is still a cold email. A lookup that fails stays cold.
+    const threadId = typeof body.threadId === "string" ? body.threadId : "";
+    let replyLookup: { data: unknown; error: unknown } = { data: [], error: null };
+    if (threadId) {
+      try {
+        const { data, error } = await supabase
+          .from("sent_emails")
+          .select("user_id, gmail_thread_id, replied_at")
+          .eq("user_id", user.id)
+          .eq("gmail_thread_id", threadId)
+          .not("replied_at", "is", null)
+          .limit(1);
+        if (error) {
+          console.warn("[apply-rubric-suggestion] reply lookup failed:", error.message);
+          replyLookup = { data: null, error };
+        } else {
+          replyLookup = { data, error: null };
+        }
+      } catch (err) {
+        console.warn("[apply-rubric-suggestion] reply lookup failed:", err instanceof Error ? err.message : err);
+        replyLookup = { data: null, error: err };
+      }
+    }
+    const isReply = isVerifiedReplyThread(threadId, user.id, replyLookup);
     const invented = addedRewriteViolations({
+      isReply,
       beforeBody: emailBody,
       beforeSubject: emailSubject,
       afterBody: nextBody,
