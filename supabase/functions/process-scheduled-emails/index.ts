@@ -14,7 +14,7 @@ import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
 import { isUuid, replySupersedesQueuedMail } from "../_shared/reply-stop.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
-import { gmailThreadMetadataUrl, parseThreadReplyParent, threadingFromParent } from "../_shared/gmail-reply.ts";
+import { threadParentForSend, threadingFromParent } from "../_shared/gmail-reply.ts";
 import { outboundGateFindings } from "../_shared/quality-gate.ts";
 import { scoreEmailReport } from "../_shared/email-quality.ts";
 import { gatePromptHash, rubricPromptHash, sha256Hex } from "../_shared/prompt-versions.ts";
@@ -645,22 +645,20 @@ serve(async (req) => {
         let sendThreadId: string | null = null;
         const replyToThread = (email as { reply_to_gmail_thread_id?: string | null }).reply_to_gmail_thread_id;
         if (typeof replyToThread === "string" && replyToThread) {
-          try {
-            const parentRes = await fetch(gmailThreadMetadataUrl(replyToThread), {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            });
-            const parent = parentRes.ok ? parseThreadReplyParent(await parentRes.json()) : null;
-            if (!parentRes.ok) await parentRes.text().catch(() => "");
-            if (parent) {
-              const threading = threadingFromParent(mimeSubject, parent);
-              mimeSubject = threading.subject;
-              replyHeaderLines = threading.headers;
-              sendThreadId = replyToThread;
-            } else {
-              console.warn(`[process-scheduled-emails] ${email.id}: thread not readable from this mailbox, sending as a new email`);
-            }
-          } catch (err) {
-            console.warn(`[process-scheduled-emails] ${email.id}: thread lookup failed, sending as a new email:`, err instanceof Error ? err.message : err);
+          /*
+           * threadParentForSend times out the metadata read and returns null
+           * on that timeout, a network error, or a thread this mailbox cannot
+           * read. Null keeps the send that already existed: a new email, with
+           * this row's own subject and no reply headers.
+           */
+          const parent = await threadParentForSend(replyToThread, accessToken);
+          if (parent) {
+            const threading = threadingFromParent(mimeSubject, parent);
+            mimeSubject = threading.subject;
+            replyHeaderLines = threading.headers;
+            sendThreadId = replyToThread;
+          } else {
+            console.warn(`[process-scheduled-emails] ${email.id}: thread lookup failed, sending as a new email`);
           }
         }
 
