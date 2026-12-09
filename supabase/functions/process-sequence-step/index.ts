@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { personalizedOutreach } from "../_shared/personalized-outreach.ts";
 import { leadThreads } from "../_shared/draft-one.ts";
+import { sendingAccountHoldingThread } from "../_shared/thread-mailbox.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate.ts";
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
@@ -493,6 +494,13 @@ serve(async (req) => {
         .maybeSingle();
       replyThreadId = prior?.gmail_thread_id ? String(prior.gmail_thread_id) : null;
       replyAccountId = prior?.sending_account_id ? String(prior.sending_account_id) : null;
+      if (replyThreadId && !replyAccountId) {
+        try {
+          replyAccountId = await sendingAccountHoldingThread(supabase, enrollment.user_id, replyThreadId);
+        } catch (e) {
+          console.warn(`[process-sequence-step] ${enrollmentId}: mailbox probe failed (non-fatal)`, e instanceof Error ? e.message : e);
+        }
+      }
     }
 
     // Create sent_email record (actual sending would be done by send-email function)

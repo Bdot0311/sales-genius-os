@@ -82,8 +82,9 @@ REVOKE ALL ON FUNCTION public.enroll_auto_followup(uuid, uuid, timestamptz) FROM
 GRANT EXECUTE ON FUNCTION public.ensure_auto_followup_sequence(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.enroll_auto_followup(uuid, uuid, timestamptz) TO service_role;
 
--- Cold first touches sent from OutReign in the last 14 days get follow-ups
--- too. Mail captured or logged from Gmail (sent_by set) is left alone.
+-- Cold first touches from the last 14 days get follow-ups too: those sent
+-- from OutReign, and outreach the owner logged from Gmail (gmail_manual).
+-- Mail captured automatically from Gmail (gmail_auto_capture) is left alone.
 DO $backfill$
 DECLARE r record;
 BEGIN
@@ -91,7 +92,7 @@ BEGIN
     SELECT DISTINCT ON (s.user_id, s.lead_id) s.user_id, s.lead_id, s.sent_at
       FROM public.sent_emails s
       JOIN public.leads l ON l.id = s.lead_id AND l.user_id = s.user_id
-     WHERE s.sent_by IS NULL
+     WHERE (s.sent_by IS NULL OR s.sent_by = 'gmail_manual')
        AND s.sequence_id IS NULL
        AND s.status = 'sent'
        AND s.sent_at > now() - interval '14 days'
