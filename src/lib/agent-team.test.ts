@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { leadOptionsFor, teamsAllowed } from "./agent-team";
 import {
   HANDOFF_RUNNING_WINDOW_MS,
+  actionsOnRecord,
   MAX_TEAM_CHAIN_DEPTH,
   STALE_HANDOFF_RESULT,
   TEAM_TOOL_DEFS,
@@ -230,5 +231,30 @@ describe("waking the lead", () => {
     // 0123 is already on main. Editing its CREATE TABLE would not add the
     // column once that statement has run.
     expect(readFileSync("drizzle/migrations/0123_agent_teams.sql", "utf8")).not.toContain("wake_claimed_at");
+  });
+});
+
+describe("actions on record", () => {
+  it("says plainly when an employee changed nothing", () => {
+    expect(actionsOnRecord([{ name: "list_recent_replies", status: "ok" }])).toContain("none");
+  });
+
+  it("lists real work, and an approval preview as not done", () => {
+    const line = actionsOnRecord([
+      { name: "draft_outreach", status: "ok", label: "Drafted 2" },
+      { name: "send_outreach", status: "ok", label: "Waiting for your approval" },
+    ]);
+    expect(line).toContain("done: draft_outreach");
+    expect(line).toContain("not done: send_outreach");
+  });
+
+  it("sits above the report so clipping a long report cannot drop it", () => {
+    const msg = reportMessage("Scout", "Find coaches", "x".repeat(10000), false, actionsOnRecord([]));
+    expect(msg.indexOf("Actions on record")).toBeLessThan(200);
+  });
+
+  it("tells employees nobody reads their chat, and the lead to trust only the record", () => {
+    expect(employeeTeamPrompt("Lead", [])).toContain("Nobody reads this chat");
+    expect(leadTeamPrompt([{ id: "e1", agent_name: "Scout", role: "full_cycle" }], [], 0)).toContain("Actions on record");
   });
 });

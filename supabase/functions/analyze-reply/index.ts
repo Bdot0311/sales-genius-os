@@ -375,34 +375,70 @@ Priority rules:
      */
     let draftId: string | null = null;
     if (suggestedReply && ownedLeadId) {
-      const { data: draft, error: draftError } = await supabase
+      /*
+       * Find, then update or insert.
+       *
+       * This was an upsert on (user_id, lead_id). The unique index behind it,
+       * `email_drafts_user_lead_key`, is partial (WHERE lead_id IS NOT NULL),
+       * and Postgres will not match ON CONFLICT to a partial index unless the
+       * statement repeats its predicate, which the client cannot do. So every
+       * call failed with "no unique or exclusion constraint matching the ON
+       * CONFLICT specification", the branch below logged it, and not one
+       * answer to a reply was ever stored. Agents and users went looking for a
+       * drafted reply that had never been saved.
+       *
+       * The reply supersedes: an unsent first-touch draft to someone who has
+       * now written to you is no longer the thing to send, and their question
+       * is. trigger_context says where it came from so the previous draft's
+       * absence is explainable.
+       */
+      // Answer under the subject they replied to. The analysis summary was
+      // used here before, which put a sentence about the reply in the subject
+      // line of an email to the person who wrote it.
+      let originalSubject = '';
+      if (sentEmailId) {
+        const { data: sent } = await supabase
+          .from('sent_emails')
+          .select('subject')
+          .eq('id', sentEmailId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        originalSubject = String((sent as { subject?: string } | null)?.subject ?? '').trim();
+      }
+      const replySubject = originalSubject
+        ? (/^re:/i.test(originalSubject) ? originalSubject : `Re: ${originalSubject}`)
+        : `Re: ${(analysis.summary ?? 'your reply').toString().slice(0, 120)}`;
+      const draftRow = {
+        subject: replySubject.slice(0, 200),
+        body: suggestedReply,
+        trigger_context: `Drafted from their reply — ${triage}`,
+        updated_at: new Date().toISOString(),
+      };
+      const { data: existingDraft, error: findError } = await supabase
         .from('email_drafts')
-        /*
-         * Upsert, because `email_drafts_user_lead_key` allows one draft per
-         * user per lead. A plain insert raised a unique violation whenever an
-         * outreach draft already existed for this lead — which is the common
-         * case, since the lead was being emailed — and the branch below only
-         * logged it, so the answer was lost in silence.
-         *
-         * The reply supersedes: an unsent first-touch draft to someone who has
-         * now written to you is no longer the thing to send, and their
-         * question is. trigger_context says where it came from so the previous
-         * draft's absence is explainable.
-         */
-        .upsert({
-          user_id: user.id,
-          lead_id: ownedLeadId,
-          subject: `Re: ${(analysis.summary ?? 'your reply').toString().slice(0, 120)}`,
-          body: suggestedReply,
-          trigger_context: `Drafted from their reply — ${triage}`,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'user_id,lead_id' })
         .select('id')
+        .eq('user_id', user.id)
+        .eq('lead_id', ownedLeadId)
         .maybeSingle();
+      const { data: draft, error: draftError } = findError
+        ? { data: null, error: findError }
+        : existingDraft
+        ? await supabase
+          .from('email_drafts')
+          .update(draftRow)
+          .eq('id', (existingDraft as { id: string }).id)
+          .eq('user_id', user.id)
+          .select('id')
+          .maybeSingle()
+        : await supabase
+          .from('email_drafts')
+          .insert({ ...draftRow, user_id: user.id, lead_id: ownedLeadId })
+          .select('id')
+          .maybeSingle();
       if (draftError) {
         console.error('[analyze-reply] draft answer not stored:', draftError.message);
       } else {
-        draftId = draft?.id ?? null;
+        draftId = (draft as { id?: string } | null)?.id ?? null;
       }
     }
 

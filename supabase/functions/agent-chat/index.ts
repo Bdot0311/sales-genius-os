@@ -63,6 +63,7 @@ import {
   TEAM_TOOL_DEFS,
   TEAM_TOOL_NAMES,
   TEAM_WAKE_MESSAGE,
+  actionsOnRecord,
   employeeTeamPrompt,
   handoffBrief,
   leadTeamPrompt,
@@ -76,6 +77,7 @@ import {
   type TeamMember,
 } from "../_shared/agent-team.ts";
 import {
+  autonomousOfferWithoutAction,
   correctionFor,
   emptyTurnWarning,
   statedIntentWithoutAction,
@@ -1740,12 +1742,13 @@ serve(async (req) => {
       task: string,
       result: string,
       failed: boolean,
+      actions?: string,
     ) => {
       const { error } = await admin.from("agent_chat_messages").insert({
         thread_id: leadThreadId,
         user_id: userId,
         role: "assistant",
-        content: reportMessage(employeeName, task, result, failed),
+        content: reportMessage(employeeName, task, result, failed, actions),
         tool_events: [],
       });
       if (error) throw error;
@@ -1936,13 +1939,16 @@ serve(async (req) => {
       status: "done" | "failed";
       result: string;
       reportBody?: string;
+      actions?: string;
     }) => {
       try {
         const { data: updated, error } = await admin
           .from("agent_team_handoffs")
           .update({
             status: args.status,
-            result: args.result.slice(0, 8000),
+            // The record goes first so get_team_updates and the TEAM NOTES
+            // clip (800 characters) always carry it.
+            result: (args.actions ? `${args.actions}\n\n${args.result}` : args.result).slice(0, 8000),
             completed_at: new Date().toISOString(),
           })
           .eq("id", args.handoffId)
@@ -1959,6 +1965,7 @@ serve(async (req) => {
             args.task,
             args.reportBody ?? args.result,
             args.status === "failed",
+            args.actions,
           );
         } catch (postError) {
           console.error("[agent-chat] could not post the team report", postError);
@@ -2050,6 +2057,28 @@ serve(async (req) => {
       const h = ownHandoff;
       if (!h) return;
       ownHandoff = null;
+      // Every pass of this hand-off, not only the last: a run that continues
+      // across passes did its work in earlier ones. The final message is
+      // saved before this runs, so it is included.
+      let actions = "";
+      try {
+        const { data: passes } = await admin
+          .from("agent_chat_messages")
+          .select("tool_events")
+          .eq("thread_id", threadId)
+          .eq("user_id", userId)
+          .eq("role", "assistant");
+        const events = ((passes ?? []) as { tool_events?: unknown }[])
+          .flatMap((m) => (Array.isArray(m.tool_events) ? m.tool_events : [])) as {
+            name?: string; label?: string; status?: string;
+          }[];
+        actions = actionsOnRecord(events);
+      } catch (e) {
+        // Without the record the lead would read the report unchecked, so
+        // say that rather than posting nothing.
+        console.warn("[agent-chat] could not read the hand-off's tool events", e);
+        actions = "**Actions on record (from the system):** could not be read for this hand-off, so treat the report below as unchecked.";
+      }
       await settleHandoff({
         handoffId: h.id,
         leadThreadId: h.lead_thread_id,
@@ -2059,6 +2088,7 @@ serve(async (req) => {
         employeeName: (config as any)?.agent_name?.trim() || "Unnamed agent",
         status,
         result,
+        actions,
       });
     };
     failTeamHandoff = (note: string) => finishHandoff("failed", note);
@@ -6155,7 +6185,7 @@ ${agentProhibitions(profile?.full_name)}
 - Be concise and specific. Short paragraphs, tight bullet lists, real numbers and names. No emojis, no filler.
 
 AUTONOMY
-This conversation is in ${autonomous ? "FULL AUTONOMY mode: sending, scheduling, enrolling and full agent runs execute immediately." : "APPROVAL mode. There is no approval queue and no buttons — approval is a message in this chat.\n\nHow it works: call the tool WITHOUT confirmed. It sends nothing, changes nothing and stores nothing; it hands back exactly what would go out. Show that to the user in plain language — how many, to whom, from which mailbox, at what time if scheduled — and then STOP and wait.\n\nWhen their next message agrees ('yes', 'send it', 'go ahead', 'do it'), call the SAME tool again with confirmed: true and the same ids. That is the send. Report what actually came back.\n\nWhen they decline, do nothing and say so — there is nothing to cancel, because nothing was ever queued. The drafts simply stay drafts.\n\nNever set confirmed on a first call. Never carry it from one batch to the next: agreement to send twelve is not agreement to send the twelve after them. Never tell the user to click something or visit another page."}
+This conversation is in ${autonomous ? "FULL AUTONOMY mode: sending, scheduling, enrolling and full agent runs execute immediately. The owner chose this so the work happens without them prompting each step. Do not ask \"want me to…?\" or \"should I…?\" about work the request covers or plainly implies: do it, then report what was done. Carry a request through its natural next steps (find → enrich → draft → send or schedule) in the same turn. Ask only when the next step needs something only the owner can give: a fact you cannot look up, money, or a pricing, legal or contract commitment." : "APPROVAL mode. There is no approval queue and no buttons — approval is a message in this chat.\n\nHow it works: call the tool WITHOUT confirmed. It sends nothing, changes nothing and stores nothing; it hands back exactly what would go out. Show that to the user in plain language — how many, to whom, from which mailbox, at what time if scheduled — and then STOP and wait.\n\nWhen their next message agrees ('yes', 'send it', 'go ahead', 'do it'), call the SAME tool again with confirmed: true and the same ids. That is the send. Report what actually came back.\n\nWhen they decline, do nothing and say so — there is nothing to cancel, because nothing was ever queued. The drafts simply stay drafts.\n\nNever set confirmed on a first call. Never carry it from one batch to the next: agreement to send twelve is not agreement to send the twelve after them. Never tell the user to click something or visit another page."}
 
 ${autonomous ? "" : "If the user asks you to just get on with it without approving each step, tell them they can switch this conversation to full autonomy with the mode selector at the top of the chat."}
 
@@ -6567,13 +6597,19 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
         // already said it was doing.
         const claimedDone = emptyTurnWarning(finalText, toolEvents);
         const promisedWork = claimedDone ? "" : statedIntentWithoutAction(finalText, toolEvents);
+        // Full autonomy means the owner already said yes to the work. An offer
+        // to do it is the turn handing that work back. Employees on a hand-off
+        // are covered too: nobody reads their chat to answer the offer.
+        const handedBack = claimedDone || promisedWork
+          ? ""
+          : (autonomous || ownHandoff) ? autonomousOfferWithoutAction(finalText, toolEvents) : "";
         const pipelineNudge = pipelineContinuation({
           message: userMessage,
           events: toolEvents,
           listedCount: listedLeadIds.length,
           queuedCount: listedQueuedCount,
         });
-        if (!retriedEmptyTurn && (claimedDone || promisedWork || pipelineNudge) && step < MAX_TURN_STEPS - 1 && !outOfTime()) {
+        if (!retriedEmptyTurn && (claimedDone || promisedWork || handedBack || pipelineNudge) && step < MAX_TURN_STEPS - 1 && !outOfTime()) {
           retriedEmptyTurn = true;
           console.warn(
             promisedWork
@@ -6582,7 +6618,14 @@ ${icpContext || "No ICP profile is saved yet, so there is nothing to score resul
           );
           messages.push({
             role: "user",
-            content: promisedWork
+            content: handedBack
+              ? (ownHandoff
+                ? "[system check, not from the user] Nobody reads this chat, so your offer will never be answered. " +
+                  "Do the work your brief asked for now with your tools. Anything that needs the user's yes to send stays a saved draft; say which in your report. " +
+                  "If a tool you need is not in your list, say which one in one sentence."
+                : "[system check, not from the user] This conversation is in full autonomy: the owner has already said yes to this work, so do not ask whether to do it. " +
+                  "Do it now with your tools. Only stop to ask if the next step needs something only the owner can give (a fact you cannot look up, money, a legal or pricing commitment), and then ask for just that.")
+              : promisedWork
               ? "[system check, not from the user] You said you were starting that work, and then the turn ended without calling any tool, so nothing happened and the user is still waiting. " +
                 "Do it now: call the tool that does it. " +
                 "If you cannot — a record is missing, a limit is in the way, or you need the user to decide something — say exactly that in one or two sentences instead. " +
