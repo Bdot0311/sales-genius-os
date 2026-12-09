@@ -32,6 +32,12 @@ import { gatePromptHash, rubricPromptHash } from "../_shared/prompt-versions.ts"
 import { scoreEmailReport } from "../_shared/email-quality.ts";
 import { resolveLeadDomain } from "../_shared/lead-research.ts";
 import { MONTHLY_EMAIL_LIMITS } from "../_shared/plan-limits.ts";
+import {
+  gmailThreadMetadataUrl,
+  parseThreadReplyParent,
+  threadingFromParent,
+  type ReplyParent,
+} from "../_shared/gmail-reply.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -143,6 +149,12 @@ serve(async (req) => {
           .maybeSingle();
         threadRowId = acct?.integration_id ?? null;
       }
+    }
+    // Mail sent straight from Gmail and logged by hand has no sending account,
+    // so the lookup above finds nothing and the newest mailbox would be used,
+    // which 404s on a thread it does not hold. Ask each connected mailbox.
+    if (!integrationRowId && !threadRowId && typeof threadId === 'string' && threadId) {
+      threadRowId = await findMailboxHoldingThread(supabase, user.id, threadId);
     }
     const effectiveRowId = integrationRowId || threadRowId;
 
@@ -896,10 +908,29 @@ ${unsubscribeFooterHtml}
         : clickTrackedHtml;
       if (!openTrackingEnabled) console.log('[send-email] open tracking off for this account — no pixel');
 
+      // A reply lands in the existing thread when the Subject matches and
+      // In-Reply-To / References name the message being answered. threadId
+      // alone is not enough for Gmail or for the recipient's client. The
+      // lookup uses the mailbox token already chosen for this send. If it
+      // fails, the message goes out exactly as it did before.
+      let mimeSubject = String(subject ?? "");
+      let replyHeaderLines: string[] = [];
+      if (typeof threadId === "string" && threadId) {
+        try {
+          const parent = await lookupGmailReplyParent(accessToken, threadId);
+          const threading = threadingFromParent(mimeSubject, parent);
+          mimeSubject = threading.subject;
+          replyHeaderLines = threading.headers;
+        } catch (err) {
+          console.warn("[send-email] reply header lookup failed, sending without them:", err instanceof Error ? err.message : err);
+        }
+      }
+
       // Send via Gmail API - use MIME encoding for subject to handle special characters
       const emailContent = [
         `To: ${to}`,
-        `Subject: ${mimeEncodeSubject(subject)}`,
+        `Subject: ${mimeEncodeSubject(mimeSubject)}`,
+        ...replyHeaderLines,
         'MIME-Version: 1.0',
         'Content-Type: text/html; charset=utf-8',
         // Required of every bulk sender by Gmail and Yahoo since February
@@ -1165,3 +1196,90 @@ ${unsubscribeFooterHtml}
     );
   }
 });
+
+/** Last message's Message-ID, References, and Subject. Failure returns null. */
+async function lookupGmailReplyParent(token: string, threadId: string): Promise<ReplyParent | null> {
+  const res = await fetch(gmailThreadMetadataUrl(threadId), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    await res.text().catch(() => "");
+    return null;
+  }
+  return parseThreadReplyParent(await res.json());
+}
+
+/**
+ * Find which of the user's connected Google mailboxes holds a Gmail thread.
+ * Thread ids are per-mailbox. When found, the sent_emails rows for that thread
+ * that had no sending account are tied to it, so later replies and syncs use
+ * the right mailbox without asking again.
+ */
+async function findMailboxHoldingThread(supabase: any, userId: string, threadId: string): Promise<string | null> {
+  const { data: rows } = await supabase
+    .from('integrations')
+    .select('id, config')
+    .eq('user_id', userId)
+    .eq('integration_id', 'google')
+    .eq('is_active', true)
+    .order('updated_at', { ascending: false });
+  for (const row of rows ?? []) {
+    const config = (row.config ?? {}) as any;
+    let token: string | null = config.accessToken || config.provider_token || null;
+    if (config.expiresAt && Date.now() >= config.expiresAt && config.refreshToken) {
+      const clientId = Deno.env.get('GOOGLE_CLIENT_ID');
+      const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET');
+      if (!clientId || !clientSecret) continue;
+      try {
+        const res = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: clientId,
+            client_secret: clientSecret,
+            refresh_token: config.refreshToken,
+            grant_type: 'refresh_token',
+          }).toString(),
+        });
+        if (!res.ok) continue;
+        const tokens = await res.json();
+        token = tokens.access_token;
+        await supabase.from('integrations').update({
+          config: { ...config, accessToken: tokens.access_token, expiresAt: Date.now() + tokens.expires_in * 1000 },
+        }).eq('id', row.id).eq('user_id', userId);
+      } catch {
+        continue;
+      }
+    }
+    if (!token) continue;
+    try {
+      const res = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}?format=minimal`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) continue;
+    } catch {
+      continue;
+    }
+    try {
+      const { data: account } = await supabase
+        .from('sending_accounts')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('integration_id', row.id)
+        .maybeSingle();
+      if (account?.id) {
+        await supabase
+          .from('sent_emails')
+          .update({ sending_account_id: account.id })
+          .eq('user_id', userId)
+          .eq('gmail_thread_id', threadId)
+          .is('sending_account_id', null);
+      }
+    } catch (e) {
+      console.warn('[send-email] could not tie thread to its mailbox (non-fatal)', e);
+    }
+    return row.id;
+  }
+  return null;
+}

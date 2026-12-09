@@ -1905,15 +1905,30 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
         return;
       }
 
+      // When this lead has replied, the email is an answer in their thread,
+      // not new cold outreach. Send it into that Gmail thread; the server
+      // verifies the reply and picks the mailbox that holds the thread.
+      const { data: repliedThread } = await supabase
+        .from('sent_emails')
+        .select('gmail_thread_id')
+        .eq('lead_id', selectedLead)
+        .not('replied_at', 'is', null)
+        .not('gmail_thread_id', 'is', null)
+        .order('replied_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const replyThreadId = (repliedThread?.gmail_thread_id as string | undefined) || undefined;
+
       const { data, error } = await supabase.functions.invoke('send-email', {
         body: {
           to: lead.contact_email,
           subject: subjectLine,
           body: fullEmailBody,
           integrationId: 'google',
-          integrationRowId: senderAccountId,
+          integrationRowId: replyThreadId ? undefined : senderAccountId,
           leadId: selectedLead,
           templateId: currentTemplateId,
+          threadId: replyThreadId,
         }
       });
 
