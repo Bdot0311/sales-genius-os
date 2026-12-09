@@ -149,6 +149,10 @@ project_id = "ghgfjnepvxvxrncmskys"
     # Same cron credential. A 401 at the gateway means queued follow-ups are
     # never handed to the sender.
     verify_jwt = false
+  [functions.dispatch-agent-events]
+    # pg_cron (trigger_agent_events) signs with the internal job key. The
+    # handler still requires that key or the service role.
+    verify_jwt = false
   [functions.refresh-salesos-network]
     verify_jwt = false
   [functions.retry-stripe-webhooks]

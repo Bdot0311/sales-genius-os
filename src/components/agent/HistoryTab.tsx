@@ -61,6 +61,8 @@ const PRODUCED_TYPES = new Set([
   "classify",
   "unsubscribed",
   "closed_thread",
+  "lead_stopped",
+  "mailbox_paused",
 ]);
 
 const ACTION_META: Record<string, { icon: React.ReactNode; label: string }> = {
@@ -76,6 +78,10 @@ const ACTION_META: Record<string, { icon: React.ReactNode; label: string }> = {
   skipped: { icon: <MinusCircle className="w-3.5 h-3.5 text-yellow-400" />, label: "Skipped" },
   error: { icon: <AlertTriangle className="w-3.5 h-3.5 text-red-500" />, label: "Error" },
   sync: { icon: <RefreshCw className="w-3.5 h-3.5 text-purple-400" />, label: "Run summary" },
+  awaiting_reply: { icon: <Mail className="w-3.5 h-3.5 text-amber-400" />, label: "Reply waiting" },
+  outreach_scheduled: { icon: <Calendar className="w-3.5 h-3.5 text-indigo-400" />, label: "Outreach scheduled" },
+  lead_stopped: { icon: <MinusCircle className="w-3.5 h-3.5 text-red-400" />, label: "Follow-ups stopped (bounce)" },
+  mailbox_paused: { icon: <AlertTriangle className="w-3.5 h-3.5 text-red-500" />, label: "Mailbox paused" },
 };
 
 const REASON_LABELS: Record<string, string> = {

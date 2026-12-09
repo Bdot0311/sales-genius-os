@@ -204,7 +204,14 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const reqBody: { mode?: string; agentId?: string; trigger?: string; cancelRunId?: string } = await req.json().catch(() => ({}));
+  const reqBody: {
+    mode?: string;
+    agentId?: string;
+    trigger?: string;
+    cancelRunId?: string;
+    userId?: string;
+    phases?: string;
+  } = await req.json().catch(() => ({}));
 
   // Every invocation gets a run id so the UI can group the audit trail into
   // discrete runs, and record *why* a run produced nothing. open_outbound_run
@@ -240,21 +247,51 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
     const adminClient = createClient(supabaseUrl, serviceKey);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await adminClient.auth.getUser(authHeader.replace("Bearer ", ""));
+    /*
+     * Event runs. dispatch-agent-events calls this the moment a reply lands,
+     * authenticated with the internal trigger secret and naming the user and
+     * the agent. That caller can only ask for the reply phase of one named
+     * agent: no fan-out, no lead search, no new outreach. Everything else
+     * still needs the user's own token.
+     */
+    const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+    const internalSecret = Deno.env.get("INTERNAL_TRIGGER_SECRET") ?? "";
+    const isInternalCall = !!bearerToken &&
+      (bearerToken === serviceKey || (!!internalSecret && bearerToken === internalSecret));
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const eventRun = isInternalCall &&
+      reqBody.trigger === "event" &&
+      reqBody.phases === "replies" &&
+      typeof reqBody.userId === "string" && uuidRe.test(reqBody.userId) &&
+      typeof reqBody.agentId === "string" && uuidRe.test(reqBody.agentId);
+    if (isInternalCall && !eventRun) {
+      return new Response(JSON.stringify({ error: "Internal calls must name a user and an agent and ask for replies only" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    let authUser: { id: string } | null = null;
+    let authError: unknown = null;
+    if (eventRun) {
+      authUser = { id: String(reqBody.userId) };
+    } else {
+      const authed = await adminClient.auth.getUser(bearerToken);
+      authUser = authed.data.user ? { id: authed.data.user.id } : null;
+      authError = authed.error;
+    }
 
     // Demo mode: simulate instead of hitting providers or spending credits
-    if (user && await isDemoMode(adminClient, user.id)) {
+    if (authUser && await isDemoMode(adminClient, authUser.id)) {
       return demoResponse({ message: 'Agent run simulated in demo mode — no emails sent and no credits spent.', actions: [] }, corsHeaders);
     }
-    if (authError || !user) {
+    if (authError || !authUser) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    const user = authUser;
 
     auditUserId = user.id;
     if (typeof reqBody.cancelRunId === "string" && reqBody.cancelRunId.length > 0) {
@@ -426,12 +463,17 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
     );
     const customCan = (tools: string[]) =>
       agentRole === "custom" && tools.some((t) => customTools.includes(t));
-    const runLeadGen = agentRole === "full_cycle" || agentRole === "lead_gen" ||
+    let runLeadGen = agentRole === "full_cycle" || agentRole === "lead_gen" ||
       customCan(["find_leads", "search_companies", "enrich_leads"]);
-    const runOutreach = agentRole === "full_cycle" || agentRole === "outreach" ||
+    let runOutreach = agentRole === "full_cycle" || agentRole === "outreach" ||
       customCan(["draft_outreach", "send_drafts", "schedule_drafts", "send_outreach"]);
     const runReplies = agentRole === "full_cycle" || agentRole === "replies" ||
       customCan(["list_recent_replies"]);
+    // An event run only answers replies, whatever else this build may do.
+    if (eventRun) {
+      runLeadGen = false;
+      runOutreach = false;
+    }
 
     // Every action row is attributed to the agent build that produced it.
     auditAgentId = config.id;
@@ -1615,7 +1657,7 @@ ${playbookSystemRules()}`;
         },
         // The sweep stores replies before this run. forAgent asks for those
         // too, each claimed so a second run cannot answer the same one.
-        body: JSON.stringify({ forAgent: true }),
+        body: JSON.stringify(eventRun ? { forAgent: true, userId: user.id } : { forAgent: true }),
       });
 
       if (!syncRes.ok) {

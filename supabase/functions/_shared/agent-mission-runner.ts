@@ -24,6 +24,7 @@ import {
   missionReport,
   missionSendDecision,
   pauseDecision,
+  sendHoldDecision,
   researchSourceText,
   scheduleInsideWindow,
   spendExceeded,
@@ -170,12 +171,20 @@ export async function runMissionItem(deps: {
     admin.from("ai_usage_events").select("cost_usd").eq("user_id", userId).gte("created_at", dayStart),
   ]);
   const spent = ((usage?.data ?? []) as { cost_usd?: number }[]).reduce((sum, row) => sum + Number(row.cost_usd ?? 0), 0);
-  const guard = pauseDecision({
+  // Deliverability (open alerts, bounce rate) holds sends below; it no longer
+  // pauses the mission, so search and drafting carry on.
+  const sendHold = sendHoldDecision({
     sent: Number(sentCount?.count ?? 0),
     bounced: Number(bouncedCount?.count ?? 0),
+    openAlerts: Number(alertCount?.count ?? 0),
+    bounceRate: Number(mission.bounce_pause_rate ?? 0.05),
+  });
+  const guard = pauseDecision({
+    sent: Number(sentCount?.count ?? 0),
+    bounced: 0,
     replies: Number(replyCount?.count ?? 0),
     negativeReplies: Number(negativeCount?.count ?? 0),
-    openAlerts: Number(alertCount?.count ?? 0),
+    openAlerts: 0,
     bounceRate: Number(mission.bounce_pause_rate ?? 0.05),
     negativeRate: Number(mission.negative_reply_pause_rate ?? 0.15),
   });
@@ -204,7 +213,7 @@ export async function runMissionItem(deps: {
     usedByWorkspace: Number(usedByOthers ?? 0) + cursor.leads,
   });
   const sendCap = clampSendCap(plan, Number(mission.daily_send_cap ?? 10), clampLeadCap(plan, Number(mission.daily_lead_cap ?? 10)));
-  const mode = effectiveMode(String(mission.mode), plan);
+  const mode = sendHold.hold ? "approval" : effectiveMode(String(mission.mode), plan);
 
   if (cursor.phase === "search") {
     if (outOfTime()) return { action: "continue" };
@@ -399,6 +408,8 @@ export async function runMissionItem(deps: {
       });
       allow = verdict.allow;
       reason = verdict.reason;
+    } else if (sendHold.hold) {
+      reason = sendHold.reason ?? "New emails wait for approval right now.";
     } else if (mode === "approval" && String(mission.mode) === "autopilot") {
       reason = "This plan queues drafts for approval. Auto-send stays off.";
     }

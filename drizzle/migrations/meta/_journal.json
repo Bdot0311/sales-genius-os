@@ -953,6 +953,13 @@
       "when": 1796772925762,
       "tag": "0135_auto_followups_for_cold_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1796772926762,
+      "tag": "0136_always_on_agent_events",
+      "breakpoints": true
     }
   ]
 }
