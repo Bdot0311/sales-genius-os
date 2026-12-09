@@ -43,6 +43,7 @@ import { EmailRubricPanel } from "@/components/outreach/EmailRubricPanel";
 import { EmailAuditPanel } from "@/components/outreach/EmailAuditPanel";
 import { readGeneratedEmail, readGeneratedSubject, stripLeadingSubject } from "@/lib/read-generated-email";
 import { applyEmailQualityFix } from "@/lib/email-quality-fixes";
+import { edgeErrorMessage } from "@/lib/edge-error";
 import { bodyViolations, evaluateStoredSnapshots, repairToApprovedFacts } from "../../supabase/functions/_shared/evidence-contract";
 import { repairShouting, shoutingTokens } from "../../supabase/functions/_shared/email-deliverability";
 import { LeadResearchPanel, type LeadResearch } from "@/components/outreach/LeadResearchPanel";
@@ -1591,7 +1592,13 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
         }
       });
 
-      if (error) throw error;
+      if (error) throw new Error(await edgeErrorMessage(error, "The email writer could not be reached. The draft was not changed."));
+      // generate-email refuses with status 200 and { error } (research held,
+      // rubric unavailable, an unbacked claim). Reading only data.email turned
+      // every one of those into "The rewrite was empty", which hid the reason.
+      if (typeof data?.error === "string" && data.error.trim()) {
+        throw new Error(`${data.error.trim()} The draft was not changed.`);
+      }
 
       let fixed = data?.email || data?.body || '';
       // Strip any accidental subject line prefix

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edge-error";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -104,10 +105,12 @@ export const EmailRubricPanel = ({ subject, body, onApplyBody, onApplySubject, o
 
     setApplyingKey(key);
     try {
+      // A network failure used to escape this try with no catch, so the
+      // button stopped spinning and nothing at all was said.
       const { data, error } = await supabase.functions.invoke("apply-rubric-suggestion", {
         body: { subject, body, snippet: matched, suggestion: s.suggestion, dimension: s.dimension, leadId },
       });
-      if (error) { toast.error("couldn't apply that suggestion"); return; }
+      if (error) { toast.error(await edgeErrorMessage(error, "couldn't apply that suggestion")); return; }
       if (data?.error) { toast.error(data.error); return; }
       const replacement = typeof data?.replacement === "string" ? data.replacement : "";
       if (!replacement) { toast.error("couldn't apply that suggestion"); return; }
@@ -121,6 +124,8 @@ export const EmailRubricPanel = ({ subject, body, onApplyBody, onApplySubject, o
 
       setApplied((prev) => new Set(prev).add(key));
       toast.success("suggestion applied");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "couldn't apply that suggestion");
     } finally {
       setApplyingKey(null);
     }

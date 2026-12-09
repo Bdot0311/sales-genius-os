@@ -1,3 +1,4 @@
+import { BANNED_PHRASES } from "../../supabase/functions/_shared/email-rules";
 const SPAM_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bfree\b/gi, "included"],
   [/\bguarantee(?:d)?\b/gi, "aim"],
@@ -24,6 +25,58 @@ const BANNED_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bindustry-leading\b/gi, "established"],
   [/\bbest-in-class\b/gi, "reliable"],
 ];
+
+/**
+ * Plain swaps for banned phrases the list above does not cover.
+ *
+ * The scorer bans every phrase in BANNED_PHRASES, but this fixer only knew
+ * eleven of them, so "quick call" fell through to the email writer, which
+ * refused, and the user saw "The rewrite was empty". Every banned phrase is
+ * now handled here: swapped where a plain word keeps the sentence, removed
+ * otherwise.
+ */
+const BANNED_SWAPS: Record<string, string> = {
+  "quick call": "call",
+  "quick question": "question",
+  "touching base": "following up",
+  "touch base": "follow up",
+  "circling back": "following up",
+  "just following up": "following up",
+  "wanted to follow up": "following up",
+  "just checking in": "following up",
+  "wanted to check in": "following up",
+  "optimize": "improve",
+  "seamless": "smooth",
+  "supercharge": "speed up",
+  "unlock": "open up",
+  "empower": "help",
+  "game-changing": "useful",
+  "next-gen": "new",
+  "all-in-one": "single",
+};
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function removeBannedPhrases(body: string): string {
+  let out = body;
+  for (const phrase of BANNED_PHRASES) {
+    const re = new RegExp(`\\b${escapeRe(phrase)}\\b`, "gi");
+    if (!re.test(out)) continue;
+    const swap = BANNED_SWAPS[phrase.toLowerCase()];
+    out = out.replace(re, (match) => {
+      if (swap === undefined) return "";
+      // Keep a capital where the phrase opened a sentence.
+      return /^[A-Z]/.test(match) ? swap.charAt(0).toUpperCase() + swap.slice(1) : swap;
+    });
+  }
+  // Tidy what a removal leaves behind: doubled spaces, a space before
+  // punctuation, an empty sentence.
+  return out
+    .replace(/ +([,.!?])/g, "$1")
+    .replace(/([,.!?])[,.]+/g, "$1")
+    .replace(/^[ ,.]+/gm, "")
+    .replace(/ {2,}/g, " ");
+}
 
 const SIGN_OFF = /^(best|regards|thanks|thank you|sincerely|cheers|warmly|all the best)[\s,!.:-]*$/i;
 
@@ -137,6 +190,7 @@ export function applyEmailQualityFix(body: string, label: string): string {
       break;
     case "Banned Phrases":
       BANNED_REPLACEMENTS.forEach(([pattern, replacement]) => { fixed = fixed.replace(pattern, replacement); });
+      fixed = removeBannedPhrases(fixed);
       break;
     case "CTA":
       fixed = singleCta(fixed);

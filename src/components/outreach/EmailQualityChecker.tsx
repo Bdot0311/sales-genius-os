@@ -94,6 +94,19 @@ const worst = (findings: Finding[]): Severity | null =>
   : findings.some((f) => f.severity === "note") ? "note"
   : null;
 
+/**
+ * A Length row that only says the email is short.
+ *
+ * That is a note, not a fault: a reply or a one-line nudge is meant to be
+ * short, and the only honest way to lengthen an email is to add a fact the
+ * writer does not have. "Fix this" sent it to the email writer, which refused
+ * to invent one, and the user saw "The rewrite was empty". No button is better.
+ */
+const onlyUnderLength = (check: CheckResult): boolean =>
+  check.label === "Length" &&
+  (check.findings ?? []).length > 0 &&
+  (check.findings ?? []).every((f) => f.rule === "under_length");
+
 const StatusIcon = ({ status }: { status: "green" | "yellow" | "red" }) => {
   if (status === "green") return <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />;
   if (status === "yellow") return <AlertCircle className="w-4 h-4 text-yellow-500 flex-shrink-0" />;
@@ -223,7 +236,7 @@ export const EmailQualityChecker = ({ subject, body, isFirstTouch = true, onFix,
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium">{check.label}</span>
-                {onFix && check.status !== 'green' && !CANNOT_AUTOFIX.has(check.label) && (
+                {onFix && check.status !== 'green' && !CANNOT_AUTOFIX.has(check.label) && !onlyUnderLength(check) && (
                   <button
                     onClick={() => onFix(check.label)}
                     disabled={fixingCheck !== null && fixingCheck !== undefined}
