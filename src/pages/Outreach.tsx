@@ -36,6 +36,7 @@ import { BarChart3, ListOrdered, Layout, Users } from "lucide-react";
 import { LeadMultiSelect } from "@/components/outreach/LeadMultiSelect";
 import { MultiLeadFields, MultiLeadEmails } from "@/components/outreach/MultiLeadCompose";
 import { adoptUnassignedDraft, emptyComposeDraft, mergeSavedComposeDrafts, updateComposeDraft, type ComposeDrafts, type LeadComposeDraft } from "@/lib/outreach-compose-state";
+import { stripHtmlToText, useLeadFirstTouch } from "@/lib/outreach-plain-text";
 import { outreachLeadPages } from "@/lib/outreach-lead-pages";
 import { BulkSendDialog } from "@/components/outreach/BulkSendDialog";
 import { EmailQualityChecker, blockerSummary, redQualityRows, scoreEmailQuality } from "@/components/outreach/EmailQualityChecker";
@@ -228,20 +229,6 @@ function pickBestTemplate(lead: any): { template: EmailTemplate; reason: string 
 
   return { template: intro, reason: "no strong buying signal — cold intro" };
 }
-
-const stripHtmlToText = (html: string): string => {
-  return html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-};
 
 function getBestSendTime(lead: any): string {
   const loc = ((lead?.location || '') + ' ' + (lead?.company_location || '')).toLowerCase();
@@ -454,8 +441,19 @@ const Outreach = () => {
   // Follow-up reminders state
   const [dueFollowUps, setDueFollowUps] = useState<Array<{ id: string; subject: string; lead_id: string | null; due_date: string }>>([]);
 
-  // P0.1 — Plain text first-touch toggle
-  const [isFirstTouch, setIsFirstTouch] = useState(true);
+  // P0.1 — Plain text first-touch toggle. A replied lead starts warm so the
+  // HTML signature is kept. Every other lead, and a lookup that fails, starts
+  // as a first touch. Changing leads resets the choice; moving the switch
+  // sticks even if that lookup comes back later.
+  const [isFirstTouch, setIsFirstTouch] = useLeadFirstTouch(selectedLead, async (leadId) => {
+    const { data, error } = await supabase
+      .from("sent_emails")
+      .select("id")
+      .eq("lead_id", leadId)
+      .not("replied_at", "is", null)
+      .limit(1);
+    return { data, error };
+  });
 
   // P1.2 — Auto-queue follow-up
   const [autoQueueFollowUp, setAutoQueueFollowUp] = useState(false);
