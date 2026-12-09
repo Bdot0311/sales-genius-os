@@ -49,7 +49,7 @@ export const CLAIM_RULES: ClaimRule[] = [
   {
     id: "sent",
     pattern:
-      /\b(?:i(?:'ve| have)?\s+(?:just\s+)?sent|sent it|sent them|sent the (?:emails?|second|first|follow[- ]?ups?)|email (?:has been|was) sent|emails? (?:have|has) been sent|they(?:'ve| have) gone out|all sent)\b/i,
+      /\b(?:i(?:'ve| have)?\s+(?:just\s+)?sent|sent it|sent them|sent the (?:emails?|second|first|follow[- ]?ups?)|email (?:has been|was) sent|emails? (?:have|has) been sent|they(?:'ve| have) gone out|all sent|(?:was|were|been|already) (?:dispatched|delivered)|dispatched (?:it|them|the))\b/i,
     tools: ["send_drafts", "send_outreach", "schedule_drafts"],
     backs: isRealSend,
     correction: "nothing was actually sent in this step.",
@@ -66,7 +66,7 @@ export const CLAIM_RULES: ClaimRule[] = [
   {
     id: "drafted",
     pattern:
-      /\b(?:i(?:'ve| have)?\s+(?:written|drafted|prepared)|drafts? (?:are|is) (?:ready|below|saved)|wrote (?:the |a )?(?:email|draft))\b/i,
+      /\b(?:i(?:'ve| have)?\s+(?:written|drafted|prepared)|drafts? (?:are|is) (?:ready|below|saved)|wrote (?:the |a )?(?:email|draft)|drafted (?:a |the |\d+ |your )?(?:reply|replies|follow[- ]?ups?|responses?))\b/i,
     tools: ["draft_outreach", "draft_sequence"],
     correction: "no drafts were actually written in this step.",
   },
@@ -329,4 +329,28 @@ export function statedIntentWithoutAction(text: string, events: ToolEventLike[])
   if (AWAITING_USER.test(text) || endsAsking(text)) return "";
   if (!ACTING_NOW.test(text) && !ACTING_NOW_PROGRESSIVE.test(text)) return "";
   return "The turn said it was starting work and then called nothing.";
+}
+
+/**
+ * Full autonomy that still asks.
+ *
+ * The owner switched the conversation to full autonomy so the agent would get
+ * on with it, and the agent kept ending turns with "Want me to draft the
+ * follow-ups?" having done nothing. In approval mode that question is right.
+ * In autonomy it hands work back that the owner already delegated, and the
+ * owner has to keep prompting.
+ *
+ * statedIntentWithoutAction deliberately lets an offer pass, because in
+ * approval mode an offer is the agent correctly waiting. So this is the
+ * autonomy-only half: a turn that changed nothing and ends by offering to do
+ * the work. Callers continue such a turn once and tell the model to do it, or
+ * to name the one decision only the owner can make.
+ */
+const OFFER_TO_ACT =
+  /\b(?:want me to|should i|shall i|would you like me to|do you want me to|let me know if you(?:'d| would)? (?:like|want) me to|i can (?:also )?(?:draft|send|queue|schedule|follow up|start|run|enrich|find))\b/i;
+
+export function autonomousOfferWithoutAction(text: string, events: ToolEventLike[]): string {
+  if (!text || anyMutationSucceeded(events)) return "";
+  if (!OFFER_TO_ACT.test(text)) return "";
+  return "The turn is in full autonomy, changed nothing, and ended by offering to do the work.";
 }

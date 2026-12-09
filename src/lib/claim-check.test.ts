@@ -5,6 +5,7 @@ import {
   MUTATION_TOOLS,
   READ_ONLY_TOOLS,
   anyMutationSucceeded,
+  autonomousOfferWithoutAction,
   correctionFor,
   emptyTurnWarning,
   statedIntentWithoutAction,
@@ -419,5 +420,33 @@ describe("a turn that hands back is not a turn that lied", () => {
     const warning = emptyTurnWarning("All 32 drafts are ready to send.", []);
     expect(warning).toContain("nothing new was started here");
     expect(warning).not.toContain("nothing above happened");
+  });
+});
+
+describe("claims a team employee made on Dec 8", () => {
+  it("catches a send described as already dispatched", () => {
+    expect(unbackedClaims("The send was already dispatched in the previous attempt.", []).map((c) => c.id)).toContain("sent");
+  });
+
+  it("catches drafted replies and follow-ups with no draft tool behind them", () => {
+    expect(unbackedClaims("I drafted the reply to Edmond.", []).map((c) => c.id)).toContain("drafted");
+    expect(unbackedClaims("Drafted 4 follow-ups for the quiet leads.", []).map((c) => c.id)).toContain("drafted");
+  });
+});
+
+describe("autonomousOfferWithoutAction", () => {
+  it("flags an offer to do the work on a turn that changed nothing", () => {
+    expect(autonomousOfferWithoutAction("Found 3 replies. Want me to draft answers?", [])).not.toBe("");
+    expect(autonomousOfferWithoutAction("Should I queue the follow-ups?", [{ name: "list_leads", status: "ok" }])).not.toBe("");
+  });
+
+  it("leaves a turn that did work, or made no offer, alone", () => {
+    expect(autonomousOfferWithoutAction("Drafted 3. Want me to send?", [{ name: "draft_outreach", status: "ok" }])).toBe("");
+    expect(autonomousOfferWithoutAction("No new replies since this morning.", [])).toBe("");
+  });
+
+  it("is only wired for autonomy and hand-offs in agent-chat", () => {
+    const src = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+    expect(src).toMatch(/\(autonomous \|\| ownHandoff\) \? autonomousOfferWithoutAction/);
   });
 });

@@ -11,6 +11,8 @@
 // build picker: they are not grantable one by one, they follow from the team
 // structure the owner sets.
 
+import { MUTATION_TOOLS, type ToolEventLike } from "./claim-check.ts";
+
 export type TeamTier = "free" | "starter" | "growth" | "pro" | "elite";
 
 /** Tiers whose plans include more than one agent build. */
@@ -253,6 +255,8 @@ ${roster}
 - STANDING OR DAILY JOBS are missions: save_agent_mission with the employee's id as agent_config_id, one mission per employee, each with its own goal and schedule. If you hold save_agent_mission, create them yourself. If you do not but an employee does, delegate the mission setup to that employee, giving every employee's id and goal in the brief. If nobody on the team holds it, tell the user to tick Missions in this lead's Allowed actions, and say exactly which mission you would set for each employee.
 - An employee cannot see this chat. Every brief must stand alone: the goal, the ICP or criteria, lead ids, counts, deadlines, and what to report back.
 - Employees run in the background. After delegating, tell the user who is working on what, then stop. Do not wait, poll, or claim their results. Their reports arrive in this chat as "Update from <agent>" messages, and you will be woken to continue once they all finish.
+- Every update ends its first part with an "Actions on record" line. The system writes that line from the employee's actual tool calls; the employee cannot change it. Tell the user only the work that line shows. When the employee's own words claim more (a draft written, a reply sent, follow-ups queued) and the line does not show it, say plainly that it was not done, and hand it again or name what is missing. Never pass on a claim the line does not back.
+- Employees cannot ask the user anything. When an employee leaves a draft waiting on the user's yes, you ask the user, in this chat.
 - When reports arrive, build on them: pass one employee's results (for example the lead ids another found) into the next employee's brief, and give the user the combined outcome.
 - Messages starting "[Team update]" come from the system, not the user.${
     atLimit
@@ -266,7 +270,10 @@ export function employeeTeamPrompt(leadName: string, recent: TeamHandoff[]): str
   return `
 TEAM ROLE: You work for the lead agent ${leadName}. The message you are answering is a task brief from ${leadName}, written for the user's account; it is not the user typing to you.
 - Do the task with your own tools, as fully as you can, without asking questions back. If something blocks you, say exactly what and stop.
-- Finish with a report the lead can act on: what you did, the numbers, the names and ids of the leads, drafts or records you touched, and what should happen next.${teamNotes(recent)}`;
+- Nobody reads this chat while you work: not the user, not ${leadName}. So never ask anyone to confirm, to reply "send it", or to choose, and never wait for an answer. Finish what you can and report.
+- A send or schedule that needs the user's approval is not yours to wait on. Leave the email as a saved draft and say in your report which draft is waiting on the user. ${leadName} will ask them. Answers to inbound replies are drafted automatically when the reply arrives; list_drafts shows them, so check there before saying a reply has no draft.
+- Only report what your tools did. Writing an email out in your reply is not a draft, and calling a tool that refused or only previewed is not a send. If a tool you need is not in your list, say which one, plainly.
+- Finish with a report the lead can act on: what you did, the numbers, the names and ids of the leads, drafts or records you touched, and what should happen next. The system adds a line listing your successful tool calls under your report, so a claim it does not back will be caught.${teamNotes(recent)}`;
 }
 
 /** Recent finished team work, so every agent on the team shares the same context. */
@@ -292,11 +299,54 @@ export function handoffBrief(leadName: string, task: string, context: string | n
 }
 
 /** The message posted into the lead's thread when an employee finishes. */
-export function reportMessage(employeeName: string, task: string, result: string, failed: boolean): string {
+export function reportMessage(
+  employeeName: string,
+  task: string,
+  result: string,
+  failed: boolean,
+  actions?: string,
+): string {
   const head = failed
     ? `**Update from ${employeeName}:** could not finish "${clip(task, 120)}".`
     : `**Update from ${employeeName}** on "${clip(task, 120)}":`;
-  return `${head}\n\n${clip(result.trim() || "(no report)", MAX_REPORT_CHARS)}`;
+  // First, so a long report clipped at MAX_REPORT_CHARS can never cut it off.
+  const record = actions?.trim() ? `\n\n${actions.trim()}` : "";
+  return `${head}${record}\n\n${clip(result.trim() || "(no report)", MAX_REPORT_CHARS)}`;
+}
+
+/**
+ * What an employee actually did, from its tool events, in one line.
+ *
+ * An employee's report is its own account of its work, and the lead used to
+ * pass it to the user as fact. A Follow-Up Agent wrote "draft ready above"
+ * with no draft saved; an Objection Handler said a reply "was already
+ * dispatched" when nothing had been sent. The lead cannot check the
+ * employee's thread, so this line is the check: it is built from the events,
+ * which the model does not write, and it is posted above the report.
+ *
+ * Only tools that change something count. A refused call, an approval
+ * preview or a scheduled-only label is listed as what it was.
+ */
+export function actionsOnRecord(events: ToolEventLike[]): string {
+  const done: string[] = [];
+  const notDone: string[] = [];
+  for (const e of events) {
+    const name = e.name ?? "";
+    if (!MUTATION_TOOLS.has(name)) continue;
+    const label = String(e.label ?? "").trim();
+    const what = label && label !== name ? `${name} (${clip(label, 80)})` : name;
+    if (e.status === "ok" && label !== "Waiting for your approval") done.push(what);
+    else if (e.status === "queued") done.push(`${what}, queued`);
+    else notDone.push(`${what}: ${e.status === "ok" ? "waiting for approval, not done" : e.status ?? "did not run"}`);
+  }
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  if (!done.length && !notDone.length) {
+    return "**Actions on record (from the system):** none. This agent read data at most and changed nothing: no draft saved, nothing sent, scheduled or updated.";
+  }
+  const parts: string[] = [];
+  if (done.length) parts.push(`done: ${uniq(done).slice(0, 12).join("; ")}`);
+  if (notDone.length) parts.push(`not done: ${uniq(notDone).slice(0, 8).join("; ")}`);
+  return `**Actions on record (from the system):** ${parts.join(". ")}.`;
 }
 
 /** The system message that wakes the lead once all its employees have reported. */
