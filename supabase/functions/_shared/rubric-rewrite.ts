@@ -1,4 +1,4 @@
-import { bodyViolations, specificsGrounded, type EvidenceDecision } from "./evidence-contract.ts";
+import { bodyViolations, specificsGrounded, specificTokens, type EvidenceDecision } from "./evidence-contract.ts";
 import { unsupportedClaims } from "./evidence.ts";
 
 /**
@@ -27,19 +27,34 @@ export function addedRewriteViolations(input: {
   decision: EvidenceDecision;
   company?: string;
   senderName?: string;
+  /** The lead has replied: this is a conversation, not cold outreach. */
+  isReply?: boolean;
 }): string[] {
   const company = input.company ?? "";
   const senderName = input.senderName ?? "";
-  const present = new Set(draftLines(input.beforeBody));
+  // Judge sentences, not lines. A reply is often one paragraph, so a one-word
+  // change made the whole paragraph "new" and every untouched sentence in it
+  // was blamed on the suggestion.
+  const present = new Set(draftSentences(input.beforeBody));
   const beforeSubject = input.beforeSubject.trim();
   if (beforeSubject) present.add(beforeSubject);
 
-  const newLines = draftLines(input.afterBody).filter((line) => !present.has(line));
+  const newSentences = draftSentences(input.afterBody).filter((line) => !present.has(line));
   const afterSubject = input.afterSubject.trim();
   const subjectIsNew = afterSubject.length > 0 && !present.has(afterSubject);
-  const changed = new Set(newLines);
+  const changed = new Set(newSentences);
   if (subjectIsNew) changed.add(afterSubject);
   if (!changed.size) return [];
+
+  // In a reply thread the send itself skips the cold-email evidence check
+  // (send-email, isVerifiedReply). Echoing what the prospect said is fine;
+  // a link, a number, a name or an event the draft never had is still refused.
+  // Names and terms already in the draft are not new.
+  if (input.isReply) {
+    return [...changed].filter((line) =>
+      /https?:\/\//i.test(line) || newSpecifics(line, [company, senderName, input.beforeBody, beforeSubject]).length > 0
+    );
+  }
 
   const facts = input.decision.facts.filter((fact) => fact.role !== "sender_proof");
   if (!facts.length) {
@@ -47,13 +62,20 @@ export function addedRewriteViolations(input: {
   }
 
   const violations = bodyViolations(
-    input.afterBody,
+    newSentences.join("\n"),
     input.decision,
     senderName,
-    input.afterSubject,
+    subjectIsNew ? afterSubject : "",
     company,
   );
   return violations.filter((violation) => changed.has(violation));
+}
+
+function draftSentences(body: string): string[] {
+  return draftLines(body)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+(?=\S)/))
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function draftLines(body: string): string[] {
@@ -71,4 +93,23 @@ function ungroundedWithoutResearch(line: string, company: string, senderName: st
   if (/https?:\/\//i.test(line)) return true;
   if (!specificsGrounded(line, [], [company, senderName])) return true;
   return unsupportedClaims(line, "").length > 0;
+}
+
+/**
+ * Specific tokens (numbers, names, acronyms, quotes, events) in a line that
+ * the draft and its known names do not already hold. A plural of a term
+ * already there ("SDRs" beside "SDR") is not new.
+ */
+function newSpecifics(line: string, known: string[]): string[] {
+  const haystack = known.filter(Boolean).join("\n").toLowerCase();
+  const has = (token: string) => {
+    if (token.includes(" ")) return haystack.includes(token);
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(haystack);
+  };
+  return specificTokens(line).filter((token) => {
+    if (has(token)) return false;
+    const singular = token.replace(/(?:es|s)$/, "");
+    return !(singular.length >= 2 && singular !== token && has(singular));
+  });
 }

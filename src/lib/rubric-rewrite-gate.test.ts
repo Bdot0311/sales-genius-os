@@ -124,3 +124,51 @@ describe("apply-rubric-suggestion uses the line check", () => {
     expect(source).not.toContain("!before.has");
   });
 });
+
+describe("a reply written as one paragraph", () => {
+  const BEFORE =
+    "Hi Edmond,\n\nGreat to hear phone is working well for you. Since you're scaling the SDR team, would it make sense to hop on a call to explore how we might support your growth targets?\n\nBrandon";
+  const AFTER_ASK =
+    "Hi Edmond,\n\nGreat to hear phone is working well for you. Since you're scaling the SDR team, is ramp time for new SDRs the main bottleneck right now?\n\nBrandon";
+
+  it("judges only the sentence the suggestion rewrote, not the rest of the paragraph", () => {
+    const found = addedRewriteViolations({
+      beforeBody: BEFORE,
+      beforeSubject: "Re: Atlia's founding SDR",
+      afterBody: AFTER_ASK,
+      afterSubject: "Re: Atlia's founding SDR",
+      decision: decision([FACT]),
+      company: "Atlia",
+      senderName: "Brandon",
+    });
+    expect(found).not.toContain("Great to hear phone is working well for you.");
+  });
+
+  it("in a reply thread, still refuses a number the draft never had", () => {
+    const found = addedRewriteViolations({
+      beforeBody: BEFORE,
+      beforeSubject: "",
+      afterBody: BEFORE.replace("Great to hear phone is working well for you.", "Teams like yours book 40% more calls by phone."),
+      afterSubject: "",
+      decision: decision([]),
+      company: "Atlia",
+      senderName: "Brandon",
+      isReply: true,
+    });
+    expect(found.length).toBe(1);
+  });
+
+  it("in a reply thread, accepts a plain rewording", () => {
+    const found = addedRewriteViolations({
+      beforeBody: BEFORE,
+      beforeSubject: "",
+      afterBody: AFTER_ASK,
+      afterSubject: "",
+      decision: decision([]),
+      company: "Atlia",
+      senderName: "Brandon",
+      isReply: true,
+    });
+    expect(found).toEqual([]);
+  });
+});

@@ -113,7 +113,18 @@ serve(async (req) => {
     // missed a new claim whenever both sides said the same thing: no stored
     // research, or a whole-draft note the original already had.
     const company = String(leadRow?.company_name ?? "");
+    const { data: replied } = leadId
+      ? await supabase
+        .from("sent_emails")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("lead_id", leadId)
+        .not("replied_at", "is", null)
+        .limit(1)
+      : { data: [] };
+    const isReply = Array.isArray(replied) && replied.length > 0;
     const invented = addedRewriteViolations({
+      isReply,
       beforeBody: emailBody,
       beforeSubject: emailSubject,
       afterBody: nextBody,
