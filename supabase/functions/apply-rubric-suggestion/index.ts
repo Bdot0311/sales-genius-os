@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { AI_FAST, aiFetch } from "../_shared/ai-provider.ts";
-import { bodyViolations, evaluateStoredSnapshots } from "../_shared/evidence-contract.ts";
+import { evaluateStoredSnapshots } from "../_shared/evidence-contract.ts";
+import { addedRewriteViolations } from "../_shared/rubric-rewrite.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -107,13 +108,19 @@ serve(async (req) => {
     const nextSubject = !emailBody.includes(snippet) && emailSubject.includes(snippet)
       ? emailSubject.replace(snippet, replacement)
       : emailSubject;
-    // Judge only what the rewrite adds. A sentence already in the draft (a
-    // reply that echoes what the prospect said, for one) is not the
-    // suggestion's claim, and refusing on it blocked every suggestion.
+    // Judge the lines the rewrite adds or changes. A sentence already in the
+    // draft is not the suggestion's claim. Comparing the check's messages
+    // missed a new claim whenever both sides said the same thing: no stored
+    // research, or a whole-draft note the original already had.
     const company = String(leadRow?.company_name ?? "");
-    const before = new Set(bodyViolations(emailBody, evidence, "", emailSubject, company));
-    const invented = bodyViolations(nextBody, evidence, "", nextSubject, company)
-      .filter((v) => !before.has(v));
+    const invented = addedRewriteViolations({
+      beforeBody: emailBody,
+      beforeSubject: emailSubject,
+      afterBody: nextBody,
+      afterSubject: nextSubject,
+      decision: evidence,
+      company,
+    });
     if (invented.length) {
       return json({ error: "The suggestion added a claim the draft does not already support, so it was not applied.", error_code: "unsupported_prospect_claim" }, 200);
     }

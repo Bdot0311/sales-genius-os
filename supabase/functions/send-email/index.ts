@@ -32,6 +32,12 @@ import { gatePromptHash, rubricPromptHash } from "../_shared/prompt-versions.ts"
 import { scoreEmailReport } from "../_shared/email-quality.ts";
 import { resolveLeadDomain } from "../_shared/lead-research.ts";
 import { MONTHLY_EMAIL_LIMITS } from "../_shared/plan-limits.ts";
+import {
+  gmailThreadMetadataUrl,
+  parseThreadReplyParent,
+  threadingFromParent,
+  type ReplyParent,
+} from "../_shared/gmail-reply.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -902,10 +908,29 @@ ${unsubscribeFooterHtml}
         : clickTrackedHtml;
       if (!openTrackingEnabled) console.log('[send-email] open tracking off for this account — no pixel');
 
+      // A reply lands in the existing thread when the Subject matches and
+      // In-Reply-To / References name the message being answered. threadId
+      // alone is not enough for Gmail or for the recipient's client. The
+      // lookup uses the mailbox token already chosen for this send. If it
+      // fails, the message goes out exactly as it did before.
+      let mimeSubject = String(subject ?? "");
+      let replyHeaderLines: string[] = [];
+      if (typeof threadId === "string" && threadId) {
+        try {
+          const parent = await lookupGmailReplyParent(accessToken, threadId);
+          const threading = threadingFromParent(mimeSubject, parent);
+          mimeSubject = threading.subject;
+          replyHeaderLines = threading.headers;
+        } catch (err) {
+          console.warn("[send-email] reply header lookup failed, sending without them:", err instanceof Error ? err.message : err);
+        }
+      }
+
       // Send via Gmail API - use MIME encoding for subject to handle special characters
       const emailContent = [
         `To: ${to}`,
-        `Subject: ${mimeEncodeSubject(subject)}`,
+        `Subject: ${mimeEncodeSubject(mimeSubject)}`,
+        ...replyHeaderLines,
         'MIME-Version: 1.0',
         'Content-Type: text/html; charset=utf-8',
         // Required of every bulk sender by Gmail and Yahoo since February
@@ -1171,6 +1196,18 @@ ${unsubscribeFooterHtml}
     );
   }
 });
+
+/** Last message's Message-ID, References, and Subject. Failure returns null. */
+async function lookupGmailReplyParent(token: string, threadId: string): Promise<ReplyParent | null> {
+  const res = await fetch(gmailThreadMetadataUrl(threadId), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    await res.text().catch(() => "");
+    return null;
+  }
+  return parseThreadReplyParent(await res.json());
+}
 
 /**
  * Find which of the user's connected Google mailboxes holds a Gmail thread.
