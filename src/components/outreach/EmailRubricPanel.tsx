@@ -22,6 +22,8 @@ interface EmailRubricPanelProps {
   onApplyDraft?: (nextSubject: string, nextBody: string) => void;
   groundingNote?: string | null;
   leadId?: string;
+  /** Gmail thread this draft replies into. Omit for a new email. */
+  threadId?: string;
 }
 
 interface Dim { score: number; justification: string }
@@ -71,7 +73,7 @@ function locateSpan(text: string, snippet: string): { start: number; end: number
   return null;
 }
 
-export const EmailRubricPanel = ({ subject, body, onApplyBody, onApplySubject, onApplyDraft, groundingNote, leadId }: EmailRubricPanelProps) => {
+export const EmailRubricPanel = ({ subject, body, onApplyBody, onApplySubject, onApplyDraft, groundingNote, leadId, threadId }: EmailRubricPanelProps) => {
   const mech = useMemo(() => computeMechanicalChecks(subject, body), [subject, body]);
 
   const [dims, setDims] = useState<Record<string, Dim> | null>(null);
@@ -107,8 +109,17 @@ export const EmailRubricPanel = ({ subject, body, onApplyBody, onApplySubject, o
     try {
       // A network failure used to escape this try with no catch, so the
       // button stopped spinning and nothing at all was said.
+      const replyThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
       const { data, error } = await supabase.functions.invoke("apply-rubric-suggestion", {
-        body: { subject, body, snippet: matched, suggestion: s.suggestion, dimension: s.dimension, leadId },
+        body: {
+          subject,
+          body,
+          snippet: matched,
+          suggestion: s.suggestion,
+          dimension: s.dimension,
+          leadId,
+          ...(replyThreadId ? { threadId: replyThreadId } : {}),
+        },
       });
       if (error) { toast.error(await edgeErrorMessage(error, "couldn't apply that suggestion")); return; }
       if (data?.error) { toast.error(data.error); return; }

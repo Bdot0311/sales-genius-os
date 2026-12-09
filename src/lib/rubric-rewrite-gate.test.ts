@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { bodyViolations, type EvidenceDecision } from "../../supabase/functions/_shared/evidence-contract";
-import { addedRewriteViolations } from "../../supabase/functions/_shared/rubric-rewrite";
+import { addedRewriteViolations, isVerifiedReplyThread } from "../../supabase/functions/_shared/rubric-rewrite";
 
 /**
  * A rubric suggestion used to be refused whenever the draft already had a
@@ -122,6 +122,91 @@ describe("apply-rubric-suggestion uses the line check", () => {
   it("refuses from the lines the rewrite adds, not from a set of whole-draft messages", () => {
     expect(source).toContain("addedRewriteViolations({");
     expect(source).not.toContain("!before.has");
+  });
+
+  it("treats a reply as the gmail thread being sent into, and fails closed otherwise", () => {
+    const start = source.indexOf('const threadId = typeof body.threadId === "string"');
+    const lookup = source.slice(start, source.indexOf("addedRewriteViolations({", start));
+    expect(start).toBeGreaterThan(-1);
+    expect(lookup).toContain('.select("user_id, gmail_thread_id, replied_at")');
+    expect(lookup).toContain('.eq("user_id", user.id)');
+    expect(lookup).toContain('.eq("gmail_thread_id", threadId)');
+    expect(lookup).toContain('.not("replied_at", "is", null)');
+    expect(lookup).not.toContain("lead_id");
+    expect(lookup).toContain("isVerifiedReplyThread(");
+    expect(lookup).not.toContain("body.isReply");
+    expect(lookup).toContain("reply lookup failed");
+  });
+});
+
+const UNSUPPORTED = "I noticed your onboarding is slow.";
+const REPLIED_ROW = {
+  user_id: "user-1",
+  gmail_thread_id: "thread-a",
+  replied_at: "2026-12-01T00:00:00.000Z",
+};
+
+function judgeClaim(isReply: boolean) {
+  return addedRewriteViolations({
+    beforeBody: "Thanks for the note.\n\nWorth a look?",
+    beforeSubject: "your note",
+    afterBody: `${UNSUPPORTED}\n\nWorth a look?`,
+    afterSubject: "your note",
+    decision: decision([]),
+    company: COMPANY,
+    isReply,
+  });
+}
+
+describe("a reply is only the thread being sent into", () => {
+  it("refuses an unsupported claim when the lead replied in another thread, or no thread was given", () => {
+    const elsewhere = { data: [REPLIED_ROW], error: null };
+    expect(isVerifiedReplyThread(undefined, "user-1", elsewhere)).toBe(false);
+    expect(isVerifiedReplyThread("", "user-1", elsewhere)).toBe(false);
+    expect(isVerifiedReplyThread("thread-b", "user-1", elsewhere)).toBe(false);
+    expect(isVerifiedReplyThread("thread-b", "user-1", { data: [], error: null })).toBe(false);
+    expect(isVerifiedReplyThread("thread-a", "user-2", elsewhere)).toBe(false);
+    expect(isVerifiedReplyThread("thread-a", "user-1", {
+      data: [{ ...REPLIED_ROW, replied_at: null }],
+      error: null,
+    })).toBe(false);
+    expect(judgeClaim(false)).toContain(UNSUPPORTED);
+  });
+
+  it("uses the reply rules when that same thread has the reply", () => {
+    const matched = { data: [REPLIED_ROW], error: null };
+    expect(isVerifiedReplyThread("thread-a", "user-1", matched)).toBe(true);
+    expect(judgeClaim(true)).toEqual([]);
+  });
+
+  it("keeps the cold rules when the reply lookup fails", () => {
+    const failed = { data: [REPLIED_ROW], error: { message: "timeout" } };
+    expect(isVerifiedReplyThread("thread-a", "user-1", failed)).toBe(false);
+    expect(isVerifiedReplyThread("thread-a", "user-1", null)).toBe(false);
+    expect(judgeClaim(isVerifiedReplyThread("thread-a", "user-1", failed))).toContain(UNSUPPORTED);
+  });
+});
+
+describe("the composer passes the thread send-email will use", () => {
+  const panel = readFileSync("src/components/outreach/EmailRubricPanel.tsx", "utf8");
+  const studio = readFileSync("src/pages/Outreach.tsx", "utf8");
+
+  it("sends a thread id only when the draft is a reply into that thread", () => {
+    expect(panel).toContain('const replyThreadId = typeof threadId === "string" && threadId ? threadId : undefined');
+    expect(panel).toContain("...(replyThreadId ? { threadId: replyThreadId } : {})");
+    expect(panel).not.toContain("isReply");
+  });
+
+  it("gives the studio panel the thread the send uses", () => {
+    const helper = studio.slice(studio.indexOf("async function repliedGmailThreadId"), studio.indexOf("const Outreach"));
+    expect(helper).toContain(".eq('lead_id', leadId)");
+    expect(helper).toContain(".not('replied_at', 'is', null)");
+    expect(helper).toContain(".not('gmail_thread_id', 'is', null)");
+    const send = studio.slice(studio.indexOf("const sendEmail"), studio.indexOf("const scheduleEmail"));
+    expect(send).toContain("await repliedGmailThreadId(selectedLead)");
+    expect(send).toContain("threadId: sendThreadId");
+    const mount = studio.slice(studio.indexOf("<EmailRubricPanel"), studio.indexOf("<EmailAuditPanel"));
+    expect(mount).toContain("threadId={replyThreadId}");
   });
 });
 

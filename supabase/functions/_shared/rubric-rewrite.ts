@@ -27,7 +27,11 @@ export function addedRewriteViolations(input: {
   decision: EvidenceDecision;
   company?: string;
   senderName?: string;
-  /** The lead has replied: this is a conversation, not cold outreach. */
+  /**
+   * A reply inside the Gmail thread this draft will be sent into, verified
+   * the same way send-email does. A reply on the lead in another thread is
+   * still cold outreach.
+   */
   isReply?: boolean;
 }): string[] {
   const company = input.company ?? "";
@@ -111,5 +115,29 @@ function newSpecifics(line: string, known: string[]): string[] {
     if (has(token)) return false;
     const singular = token.replace(/(?:es|s)$/, "");
     return !(singular.length >= 2 && singular !== token && has(singular));
+  });
+}
+
+/**
+ * Whether this draft is a reply in the Gmail thread it will be sent into.
+ *
+ * send-email skips the cold-email checks only when `threadId` is a string
+ * and `sent_emails` has a row for this user, that thread, and a `replied_at`.
+ * A reply stored against the lead on some other thread is not this draft.
+ * A lookup that failed is not a reply. The client does not get to say so.
+ */
+export function isVerifiedReplyThread(
+  threadId: unknown,
+  userId: unknown,
+  lookup: { data: unknown; error: unknown } | null,
+): boolean {
+  if (!lookup || lookup.error) return false;
+  if (typeof threadId !== "string" || !threadId) return false;
+  if (typeof userId !== "string" || !userId) return false;
+  if (!Array.isArray(lookup.data)) return false;
+  return lookup.data.some((row) => {
+    if (!row || typeof row !== "object") return false;
+    const record = row as { user_id?: unknown; gmail_thread_id?: unknown; replied_at?: unknown };
+    return record.user_id === userId && record.gmail_thread_id === threadId && record.replied_at != null;
   });
 }
