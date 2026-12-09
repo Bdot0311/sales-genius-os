@@ -561,6 +561,55 @@ export type Database = {
           },
         ]
       }
+      agent_events: {
+        Row: {
+          agent_config_id: string | null
+          attempts: number
+          claimed_at: string | null
+          created_at: string
+          id: string
+          kind: string
+          not_before: string
+          payload: NonNullable<Json>
+          processed_at: string | null
+          ref_id: string
+          result: Json | null
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_config_id?: string | null
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          id?: string
+          kind: string
+          not_before?: string
+          payload?: NonNullable<Json>
+          processed_at?: string | null
+          ref_id: string
+          result?: Json | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          agent_config_id?: string | null
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          not_before?: string
+          payload?: NonNullable<Json>
+          processed_at?: string | null
+          ref_id?: string
+          result?: Json | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       agent_job_items: {
         Row: {
           attempts: number
@@ -3292,6 +3341,7 @@ export type Database = {
         Row: {
           ab_test_enabled: boolean | null
           ab_test_split: number | null
+          auto_followup: boolean
           brief_id: string | null
           build_id: string | null
           created_at: string
@@ -3310,6 +3360,7 @@ export type Database = {
         Insert: {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
+          auto_followup?: boolean
           brief_id?: string | null
           build_id?: string | null
           created_at?: string
@@ -3327,6 +3378,7 @@ export type Database = {
         Update: {
           ab_test_enabled?: boolean | null
           ab_test_split?: number | null
+          auto_followup?: boolean
           brief_id?: string | null
           build_id?: string | null
           created_at?: string
@@ -6254,6 +6306,7 @@ export type Database = {
           personalization_type: string | null
           quality_checker_score: number | null
           replied_at: string | null
+          reply_to_gmail_thread_id: string | null
           scheduled_at: string | null
           send_attempted_at: string | null
           send_claimed_at: string | null
@@ -6303,6 +6356,7 @@ export type Database = {
           personalization_type?: string | null
           quality_checker_score?: number | null
           replied_at?: string | null
+          reply_to_gmail_thread_id?: string | null
           scheduled_at?: string | null
           send_attempted_at?: string | null
           send_claimed_at?: string | null
@@ -6351,6 +6405,7 @@ export type Database = {
           personalization_type?: string | null
           quality_checker_score?: number | null
           replied_at?: string | null
+          reply_to_gmail_thread_id?: string | null
           scheduled_at?: string | null
           send_attempted_at?: string | null
           send_claimed_at?: string | null
@@ -9219,6 +9274,30 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      claim_agent_events: {
+        Args: { p_limit?: number }
+        Returns: {
+          agent_config_id: string | null
+          attempts: number
+          claimed_at: string | null
+          created_at: string
+          id: string
+          kind: string
+          not_before: string
+          payload: NonNullable<Json>
+          processed_at: string | null
+          ref_id: string
+          result: Json | null
+          status: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "agent_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_agent_job_items: {
         Args: { p_limit?: number }
         Returns: {
@@ -9344,6 +9423,7 @@ export type Database = {
           personalization_type: string | null
           quality_checker_score: number | null
           replied_at: string | null
+          reply_to_gmail_thread_id: string | null
           scheduled_at: string | null
           send_attempted_at: string | null
           send_claimed_at: string | null
@@ -9539,6 +9619,14 @@ export type Database = {
       enqueue_webhook_event: {
         Args: { _event: string; _payload: Json; _user_id: string }
         Returns: number
+      }
+      enroll_auto_followup: {
+        Args: { p_lead_id: string; p_sent_at?: string; p_user_id: string }
+        Returns: string
+      }
+      ensure_auto_followup_sequence: {
+        Args: { p_user_id: string }
+        Returns: string
       }
       get_api_key_value: { Args: { _id: string }; Returns: string }
       get_daily_email_count: { Args: { p_user_id: string }; Returns: number }
@@ -10030,6 +10118,10 @@ export type Database = {
       }
       trg_activation_ensure_row: {
         Args: { _signed_up: string; _uid: string }
+        Returns: undefined
+      }
+      trigger_agent_events: {
+        Args: Record<PropertyKey, never>
         Returns: undefined
       }
       trigger_agent_jobs: {
