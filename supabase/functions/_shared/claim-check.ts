@@ -39,10 +39,28 @@ export interface ClaimRule {
   correction: string;
 }
 
-/** A queued approval or a scheduled send is not a delivery. */
+/**
+ * Labels for a send tool that stopped before anything went out.
+ *
+ * Chat writes "Waiting for your go-ahead" for an approval preview and
+ * "Held for review — …" when the quality gate holds a draft, both with
+ * status "queued". isRealSend already ignores those, because it requires
+ * status "ok". The label check is the ok case: an ok event with either of
+ * those labels, or with the retired "Waiting for your approval", is not a
+ * delivery. A label that starts with "Scheduled" is a schedule, not a send,
+ * and is excluded beside this.
+ */
+export function isUnsentSendLabel(label: string | undefined | null): boolean {
+  const text = String(label ?? "").trim();
+  return text === "Waiting for your go-ahead"
+    || text === "Waiting for your approval"
+    || text.startsWith("Held for review");
+}
+
+/** A preview, a quality hold, or a scheduled send is not a delivery. */
 const isRealSend = (e: ToolEventLike) =>
   e.status === "ok" &&
-  e.label !== "Waiting for your approval" &&
+  !isUnsentSendLabel(e.label) &&
   !String(e.label ?? "").startsWith("Scheduled");
 
 export const CLAIM_RULES: ClaimRule[] = [

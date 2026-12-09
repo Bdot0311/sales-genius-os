@@ -37,6 +37,19 @@ describe("claims with nothing behind them", () => {
     expect(unbackedClaims("They have gone out.", [queued]).map((c) => c.id)).toEqual(["sent"]);
   });
 
+  it("does not treat the live preview or quality-hold labels as a delivery", () => {
+    // isRealSend only looks at the label when status is ok. Chat pushes these
+    // as queued, which was already not a send. An ok event with the same
+    // label used to count, because the exclusion named a label nothing emits.
+    const goAhead = { name: "send_drafts", label: "Waiting for your go-ahead", status: "ok" };
+    const held = { name: "send_outreach", label: "Held for review — low quality score", status: "ok" };
+    const queuedPreview = { name: "send_drafts", label: "Waiting for your go-ahead", status: "queued" };
+    expect(unbackedClaims("I've sent them.", [goAhead]).map((c) => c.id)).toEqual(["sent"]);
+    expect(unbackedClaims("The email was sent.", [held]).map((c) => c.id)).toEqual(["sent"]);
+    expect(unbackedClaims("They have gone out.", [queuedPreview]).map((c) => c.id)).toEqual(["sent"]);
+    expect(unbackedClaims("I've sent them.", [{ name: "send_drafts", label: "Sent email", status: "ok" }])).toEqual([]);
+  });
+
   it("knows a scheduled send is not a send either", () => {
     const scheduled: ToolEventLike = {
       name: "schedule_drafts", label: "Scheduled email", status: "ok",
