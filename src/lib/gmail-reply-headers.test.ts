@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  GMAIL_THREAD_LOOKUP_TIMEOUT_MS,
+  fetchThreadReplyParent,
   gmailThreadMetadataUrl,
   parseThreadReplyParent,
   replySubject,
+  threadParentForSend,
   threadingFromParent,
 } from "../../supabase/functions/_shared/gmail-reply";
 
@@ -106,6 +109,70 @@ describe("reply headers that make a Gmail thread stick", () => {
     expect(threading.subject).toBe("Re: Hello Bcc: injected@example.com");
     expect(threading.headers.every((line) => !/[\r\n]/.test(line))).toBe(true);
     expect(threading.headers[0]).toBe("In-Reply-To: <parent@mail.gmail.com>");
+  });
+});
+
+describe("a thread lookup that does not return falls back to a new email", () => {
+  const scheduled = readFileSync("supabase/functions/process-scheduled-emails/index.ts", "utf8");
+
+  function hangingFetch(): typeof fetch {
+    return ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error("thread lookup was started with no timeout"));
+          return;
+        }
+        const abort = () => reject(signal.reason ?? new Error("aborted"));
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      })) as typeof fetch;
+  }
+
+  it("bounds the metadata read to 10–15 seconds", () => {
+    expect(GMAIL_THREAD_LOOKUP_TIMEOUT_MS).toBeGreaterThanOrEqual(10_000);
+    expect(GMAIL_THREAD_LOOKUP_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
+    const lookup = readFileSync("supabase/functions/_shared/gmail-reply.ts", "utf8");
+    expect(lookup).toContain("signal: AbortSignal.timeout(timeoutMs)");
+    expect(lookup).toContain("timeoutMs = GMAIL_THREAD_LOOKUP_TIMEOUT_MS");
+  });
+
+  it("returns no parent when the lookup times out, so the send stays a new email", async () => {
+    const outcome = await Promise.race([
+      threadParentForSend("thread-1", "token", hangingFetch(), 30).then((parent) => ({ parent, hung: false as const })),
+      new Promise<{ parent: null; hung: true }>((resolve) => setTimeout(() => resolve({ parent: null, hung: true }), 500)),
+    ]);
+    expect(outcome.hung).toBe(false);
+    expect(outcome.parent).toBeNull();
+    expect(threadingFromParent("quick question", outcome.parent)).toEqual({
+      subject: "quick question",
+      headers: [],
+    });
+  });
+
+  it("returns no parent when the thread cannot be read", async () => {
+    const fetchImpl = (async () => new Response("missing", { status: 404 })) as typeof fetch;
+    expect(await threadParentForSend("thread-1", "token", fetchImpl, 1_000)).toBeNull();
+    await expect(fetchThreadReplyParent("thread-1", "token", hangingFetch(), 30)).rejects.toBeTruthy();
+  });
+
+  it("still reads the parent when Gmail answers", async () => {
+    const body = thread([{ id: PARENT, references: ROOT, subject: "outbound stack at acme" }]);
+    const fetchImpl = (async () => new Response(JSON.stringify(body), { status: 200 })) as typeof fetch;
+    const parent = await threadParentForSend("thread-1", "token", fetchImpl, 1_000);
+    expect(parent?.messageId).toBe(PARENT);
+    expect(threadingFromParent("quick question", parent).headers[0]).toBe(`In-Reply-To: ${PARENT}`);
+  });
+
+  it("the scheduled sender treats a missing parent as a new email", () => {
+    const block = scheduled.slice(scheduled.indexOf("const replyToThread"), scheduled.indexOf("const emailContent"));
+    expect(block).toContain("threadParentForSend(replyToThread, accessToken)");
+    const matched = block.slice(block.indexOf("if (parent)"));
+    const missed = matched.slice(matched.indexOf("} else {"));
+    expect(matched).toContain("sendThreadId = replyToThread");
+    expect(missed).toContain("sending as a new email");
+    expect(missed).not.toContain("sendThreadId");
+    expect(missed).not.toContain("replyHeaderLines = threading.headers");
   });
 });
 

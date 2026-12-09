@@ -125,3 +125,50 @@ function bareSubject(subject: string): string {
 function oneLine(value: string): string {
   return String(value ?? "").replace(/[\r\n]+/g, " ").replace(/[ \t]+/g, " ").trim();
 }
+
+/**
+ * A thread metadata read that never returns must not hold the send.
+ * Ten to fifteen seconds is long enough for Gmail and short enough that a
+ * stuck socket falls through to a new email, which is what this path did
+ * before threading existed.
+ */
+export const GMAIL_THREAD_LOOKUP_TIMEOUT_MS = 12_000;
+
+/**
+ * Last message's Message-ID, References, and Subject.
+ * A non-2xx response is an unreadable thread and returns null.
+ * A timeout or a network error throws, so the caller can send a new email.
+ */
+export async function fetchThreadReplyParent(
+  threadId: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = GMAIL_THREAD_LOOKUP_TIMEOUT_MS,
+): Promise<ReplyParent | null> {
+  const res = await fetchImpl(gmailThreadMetadataUrl(threadId), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    await res.text().catch(() => "");
+    return null;
+  }
+  return parseThreadReplyParent(await res.json());
+}
+
+/**
+ * Parent headers for an in-thread send, or null so the caller sends a new email.
+ * Timeout, network failure, and an unreadable thread all take the null path.
+ */
+export async function threadParentForSend(
+  threadId: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = GMAIL_THREAD_LOOKUP_TIMEOUT_MS,
+): Promise<ReplyParent | null> {
+  try {
+    return await fetchThreadReplyParent(threadId, accessToken, fetchImpl, timeoutMs);
+  } catch {
+    return null;
+  }
+}

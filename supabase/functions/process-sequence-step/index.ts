@@ -6,6 +6,7 @@ import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate.ts";
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
 import { isUuid, replySupersedesQueuedMail } from "../_shared/reply-stop.ts";
+import { offerForSequenceStep, systemFollowupDecision } from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 
 const corsHeaders = {
@@ -122,16 +123,33 @@ serve(async (req) => {
      * send, AI SDR touches) stop on a bounce and wait out an open critical
      * deliverability alert, the same rule that pauses agent missions. A
      * sequence the user built keeps its own rules.
+     *
+     * A failed read is not "no rows". data is null when the query errors, and
+     * treating that as clear sends the follow-up. Both reads fail closed the
+     * same way the reply read below does: push next_action_at and skip.
      */
     if (enrollment.sequence?.is_agent_followup) {
-      const { data: bounced } = await supabase
-        .from('sent_emails')
-        .select('id')
-        .eq('user_id', enrollment.user_id)
-        .eq('lead_id', enrollment.lead_id)
-        .eq('status', 'bounced')
-        .limit(1);
-      if (bounced && bounced.length > 0) {
+      const [{ data: bounced, error: bounceErr }, { data: openAlerts, error: alertErr }] = await Promise.all([
+        supabase
+          .from('sent_emails')
+          .select('id')
+          .eq('user_id', enrollment.user_id)
+          .eq('lead_id', enrollment.lead_id)
+          .eq('status', 'bounced')
+          .limit(1),
+        supabase
+          .from('deliverability_alerts')
+          .select('id')
+          .eq('user_id', enrollment.user_id)
+          .eq('status', 'active')
+          .eq('severity', 'critical')
+          .limit(1),
+      ]);
+      const guard = systemFollowupDecision({
+        bounces: { data: bounced, error: bounceErr },
+        alerts: { data: openAlerts, error: alertErr },
+      });
+      if (guard.action === 'stop') {
         await supabase
           .from('sequence_enrollments')
           .update({ status: 'bounced', completed_at: new Date().toISOString(), paused_reason: 'An earlier email to this lead bounced.' })
@@ -141,21 +159,16 @@ serve(async (req) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      const { data: openAlerts } = await supabase
-        .from('deliverability_alerts')
-        .select('id')
-        .eq('user_id', enrollment.user_id)
-        .eq('status', 'active')
-        .eq('severity', 'critical')
-        .limit(1);
-      if (openAlerts && openAlerts.length > 0) {
-        const retryAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+      if (guard.action === 'skip') {
+        const retryAt = new Date(Date.now() + guard.retryMs).toISOString();
         await supabase
           .from('sequence_enrollments')
           .update({ next_action_at: retryAt })
           .eq('id', enrollmentId)
           .eq('user_id', enrollment.user_id);
-        return new Response(JSON.stringify({ success: true, action: 'skipped', reason: 'deliverability_alert_open', retryAt }), {
+        const failed = bounceErr ?? alertErr;
+        if (failed) console.error(`[process-sequence-step] ${guard.reason} for ${enrollment.id}:`, failed.message);
+        return new Response(JSON.stringify({ success: true, action: 'skipped', reason: guard.reason, retryAt }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
@@ -366,6 +379,35 @@ serve(async (req) => {
     const totalSteps = Number(stepCount ?? 0) || nextStepNumber;
     const payoffBank = (bank ?? []) as { content: string; source_url: string | null }[];
     /*
+     * System sequences keep an operational note in description, not the offer.
+     * An empty profile must not be filled with that note, and it must not be
+     * sent on to generate-email: a blank description is drafted anyway, and
+     * the draft can state a product benefit nobody supplied.
+     */
+    const offer = offerForSequenceStep({
+      profileDescription: profile?.business_description,
+      sequenceDescription: enrollment.sequence?.description,
+      autoFollowup: (enrollment.sequence as { auto_followup?: boolean } | null)?.auto_followup === true,
+      agentFollowup: enrollment.sequence?.is_agent_followup === true,
+    });
+    if (offer.hold) {
+      const retryAt = new Date(Date.now() + offer.retryMs).toISOString();
+      await supabase
+        .from('sequence_enrollments')
+        .update({ next_action_at: retryAt })
+        .eq('id', enrollment.id)
+        .eq('user_id', enrollment.user_id);
+      console.warn(`[process-sequence-step] ${enrollment.id} held: no business description, so the follow-up was not written`);
+      return new Response(JSON.stringify({
+        success: true,
+        action: 'skipped',
+        reason: offer.reason,
+        retryAt,
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    /*
      * Scoped to the enrolment's owner as well as the id: a brief belongs to
      * an account, and a sequence pointing at someone else's must not import
      * their rules.
@@ -390,7 +432,7 @@ serve(async (req) => {
         goal: nextStepNumber > 1 ? "4ps_followup" : "introduction",
         senderName: profile?.full_name ?? "",
         senderCompany: profile?.company_name ?? "",
-        businessDescription: profile?.business_description || enrollment.sequence.description || "",
+        businessDescription: offer.businessDescription,
         thread: threads.get(lead.id),
         /*
          * The step number is which touch this is, not which A/B variant.
