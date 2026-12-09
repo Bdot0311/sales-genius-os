@@ -52,13 +52,25 @@ export function pickDeliverabilityAgent(builds: AgentBuild[]): AgentBuild | null
 }
 
 /**
- * A hard bounce means the address is bad, and a block means the receiving
- * server refused us. Either way more follow-ups to that person only add
- * bounces. A soft bounce (full mailbox, a server hiccup) is left alone.
+ * Stop follow-ups only when the address is actually gone, or the server
+ * refused us.
+ *
+ * sync-bounces labels a temporary 4xx "mailbox unavailable" as hard, and
+ * defaults an unrecognised notice to hard. "hard" alone is therefore not
+ * proof. The same rule that function uses before it will condemn an address
+ * applies here: a hard bounce stops the lead only when the SMTP code is 5xx.
+ * A missing code is not 5xx. A block is a refusal (policy, reputation), and
+ * more mail to that person only adds to it, so a block stops the lead with
+ * or without a code.
  */
-export function bounceStopsLead(bounceType: string | null | undefined): boolean {
+export function bounceStopsLead(
+  bounceType: string | null | undefined,
+  smtpCode?: string | null,
+): boolean {
   const t = String(bounceType ?? "").toLowerCase();
-  return t === "hard" || t === "block" || t === "permanent";
+  if (t === "block") return true;
+  if (t !== "hard" && t !== "permanent") return false;
+  return /^5/.test(String(smtpCode ?? "").trim());
 }
 
 /**
@@ -78,6 +90,123 @@ export function alertPausesMailbox(alert: {
   return !!alert.sending_account_id &&
     String(alert.severity ?? "") === "critical" &&
     BROKEN_MAILBOX.has(String(alert.alert_type ?? ""));
+}
+
+/**
+ * A critical auth failure or blacklist is raised per domain, with no mailbox
+ * id. The mailbox is still what would keep sending. Pause this user's active
+ * mailboxes on that domain. A warning (one of SPF/DKIM/DMARC) does not.
+ */
+export function alertPausesDomain(alert: {
+  alert_type?: string | null;
+  severity?: string | null;
+  sending_account_id?: string | null;
+  domain?: string | null;
+}): boolean {
+  return !alert.sending_account_id &&
+    !!String(alert.domain ?? "").trim() &&
+    String(alert.severity ?? "") === "critical" &&
+    BROKEN_MAILBOX.has(String(alert.alert_type ?? ""));
+}
+
+/** Domain of an email address, lowercased, or "" when there isn't one. */
+export function emailDomain(email: string | null | undefined): string {
+  const normalized = String(email ?? "").trim().toLowerCase().replace(/\.$/, "");
+  const at = normalized.lastIndexOf("@");
+  if (at <= 0 || at === normalized.length - 1) return "";
+  return normalized.slice(at + 1);
+}
+
+/** True when the mailbox address is exactly on this sending domain. */
+export function onDomain(email: string | null | undefined, domain: string | null | undefined): boolean {
+  const wanted = String(domain ?? "").trim().toLowerCase().replace(/\.$/, "");
+  const got = emailDomain(email);
+  return wanted.length > 0 && got === wanted;
+}
+
+/**
+ * ilike pattern that matches this address and no other.
+ *
+ * PostgREST turns `*` into `%`. PostgreSQL LIKE treats `\`, `%` and `_` as
+ * special, and `_` is legal in an email, so an unescaped pattern can stop
+ * the wrong lead. The caller still has to confirm the row with sameEmail:
+ * the pattern is what the query asks for, the comparison is what it accepts.
+ */
+export function exactEmailIlikePattern(email: string): string {
+  return email.replace(/[\\%_*]/g, (ch) => `\\${ch}`);
+}
+
+export function sameEmail(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = String(a ?? "").trim().toLowerCase();
+  const right = String(b ?? "").trim().toLowerCase();
+  return left.length > 0 && left === right;
+}
+
+/** Shown on the mailbox and matched by the alert scan so it does not re-raise. */
+export const AGENT_PAUSE_REASON_PREFIX = "Paused by your agent:";
+
+export function agentPauseReason(alertType: string): string {
+  const label = String(alertType ?? "").replace(/_/g, " ").trim() || "deliverability";
+  return `${AGENT_PAUSE_REASON_PREFIX} ${label} alert.`;
+}
+
+/**
+ * A pause the scan should not report as a mailbox going quiet.
+ * The user did it, or the agent did it a minute ago for an alert they
+ * already heard about.
+ */
+export function isIntentionalMailboxPause(reason: string | null | undefined): boolean {
+  const text = String(reason ?? "");
+  return /paused manually/i.test(text) ||
+    text.toLowerCase().includes(AGENT_PAUSE_REASON_PREFIX.toLowerCase());
+}
+
+/**
+ * Reply-phase runs are the slow part of a dispatch. The cron allows 120s
+ * and then kills the function; anything still `processing` sits there until
+ * the 10-minute reclaim, which already counts the claim as an attempt.
+ * Start at most one wave, and only when a full run still fits before the
+ * deadline, so the rest can be put back without having been tried.
+ */
+export const REPLY_USERS_PER_INVOCATION = 4;
+export const DISPATCH_BUDGET_MS = 90_000;
+export const AGENT_RUN_TIMEOUT_MS = 60_000;
+export const RELEASE_BUFFER_MS = 5_000;
+
+/** Milliseconds to allow agent-run, or null when starting one would run past the deadline. */
+export function replyRunTimeoutMs(timeLeftMs: number): number | null {
+  if (timeLeftMs < AGENT_RUN_TIMEOUT_MS + RELEASE_BUFFER_MS) return null;
+  return AGENT_RUN_TIMEOUT_MS;
+}
+
+export function hasTimeForQuickWork(timeLeftMs: number): boolean {
+  return timeLeftMs >= RELEASE_BUFFER_MS;
+}
+
+export function partitionReplyUsers<T>(users: T[], timeLeftMs: number): { start: T[]; release: T[] } {
+  if (replyRunTimeoutMs(timeLeftMs) == null) return { start: [], release: users };
+  return {
+    start: users.slice(0, REPLY_USERS_PER_INVOCATION),
+    release: users.slice(REPLY_USERS_PER_INVOCATION),
+  };
+}
+
+/**
+ * claim_agent_events increments attempts as it claims. Putting an event back
+ * because this invocation never started it must undo that, or three busy
+ * minutes fail it without a single try.
+ */
+export function attemptsAfterRelease(claimedAttempts: number): number {
+  if (!Number.isFinite(claimedAttempts)) return 0;
+  return Math.max(0, Math.trunc(claimedAttempts) - 1);
+}
+
+/** Mailbox ids a previous attempt paused and then died before it could log. */
+export function pausedMailboxIds(result: unknown): string[] {
+  if (!result || typeof result !== "object") return [];
+  const ids = (result as { paused_mailbox_ids?: unknown }).paused_mailbox_ids;
+  if (!Array.isArray(ids)) return [];
+  return ids.filter((id): id is string => typeof id === "string" && id.length > 0);
 }
 
 /** When a failed or busy event should be tried again, or null to give up. */

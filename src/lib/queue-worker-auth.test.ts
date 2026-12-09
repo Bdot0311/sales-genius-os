@@ -51,7 +51,7 @@ describe("the batch worker can actually reach the generator", () => {
   });
 
   it("the guard it trusts is the shared one, not a new comparison", () => {
-    expect(code(GUARD)).toContain("token === serviceKey");
+    expect(code(GUARD)).toContain("secretsEqual(token, serviceKey)");
     expect(GEN).not.toContain("SUPABASE_SERVICE_ROLE_KEY') === token");
   });
 });

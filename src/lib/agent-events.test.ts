@@ -1,17 +1,33 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_RUN_TIMEOUT_MS,
+  REPLY_USERS_PER_INVOCATION,
+  alertPausesDomain,
   alertPausesMailbox,
+  agentPauseReason,
+  attemptsAfterRelease,
   bounceStopsLead,
+  exactEmailIlikePattern,
+  hasTimeForQuickWork,
+  isIntentionalMailboxPause,
+  onDomain,
+  partitionReplyUsers,
+  pausedMailboxIds,
   pickDeliverabilityAgent,
   pickReplyAgent,
+  replyRunTimeoutMs,
   retryAt,
+  sameEmail,
 } from "../../supabase/functions/_shared/agent-events";
+import { capToolsToTier, TIER_BLOCKED_TOOLS, type AgentTierId } from "../../supabase/functions/_shared/agent-tier-scope";
 import { sendHoldDecision } from "../../supabase/functions/_shared/agent-mission-logic";
 
 const MIGRATION = readFileSync("drizzle/migrations/0136_always_on_agent_events.sql", "utf8");
 const AGENT_RUN = readFileSync("supabase/functions/agent-run/index.ts", "utf8");
 const RUNNER = readFileSync("supabase/functions/_shared/agent-mission-runner.ts", "utf8");
+const DISPATCH = readFileSync("supabase/functions/dispatch-agent-events/index.ts", "utf8");
+const SCAN = readFileSync("supabase/functions/deliverability-alerts-scan/index.ts", "utf8");
 
 describe("always-on agent events", () => {
   it("hands replies to the reply agent, not just the first build", () => {
@@ -35,11 +51,21 @@ describe("always-on agent events", () => {
     expect(pickDeliverabilityAgent([{ id: "lead", agent_name: "Brandon", is_primary: true }])?.id).toBe("lead");
   });
 
-  it("stops a lead only on a hard bounce or block", () => {
-    expect(bounceStopsLead("hard")).toBe(true);
-    expect(bounceStopsLead("block")).toBe(true);
-    expect(bounceStopsLead("soft")).toBe(false);
-    expect(bounceStopsLead(null)).toBe(false);
+  it("stops a lead only on a hard 5xx or a block", () => {
+    // sync-bounces classifies a temporary 450 "mailbox unavailable" as hard
+    // and defaults an unknown notice to hard. Only a 5xx proves the address.
+    expect(bounceStopsLead("hard", "550")).toBe(true);
+    expect(bounceStopsLead("hard", "5.1.1")).toBe(true);
+    expect(bounceStopsLead("hard", "450")).toBe(false);
+    expect(bounceStopsLead("hard", "4.2.2")).toBe(false);
+    expect(bounceStopsLead("hard", null)).toBe(false);
+    expect(bounceStopsLead("hard")).toBe(false);
+    expect(bounceStopsLead("block", null)).toBe(true);
+    expect(bounceStopsLead("block", "450")).toBe(true);
+    expect(bounceStopsLead("soft", "550")).toBe(false);
+    expect(bounceStopsLead("permanent", "552")).toBe(true);
+    expect(bounceStopsLead("permanent", null)).toBe(false);
+    expect(bounceStopsLead(null, "550")).toBe(false);
   });
 
   it("pauses a mailbox only for a critical outage, not a bounce rate", () => {
@@ -48,6 +74,24 @@ describe("always-on agent events", () => {
     expect(alertPausesMailbox({ alert_type: "bounce_rate", severity: "critical", sending_account_id: "m" })).toBe(false);
     expect(alertPausesMailbox({ alert_type: "blacklist", severity: "warning", sending_account_id: "m" })).toBe(false);
     expect(alertPausesMailbox({ alert_type: "blacklist", severity: "critical", sending_account_id: null })).toBe(false);
+  });
+
+  it("pauses every active mailbox on a domain when the alert names no mailbox", () => {
+    expect(alertPausesDomain({ alert_type: "blacklist", severity: "critical", domain: "example.com" })).toBe(true);
+    expect(alertPausesDomain({ alert_type: "auth_failure", severity: "critical", domain: "example.com" })).toBe(true);
+    expect(alertPausesDomain({ alert_type: "auth_failure", severity: "warning", domain: "example.com" })).toBe(false);
+    expect(alertPausesDomain({ alert_type: "bounce_rate", severity: "critical", domain: "example.com" })).toBe(false);
+    expect(alertPausesDomain({ alert_type: "blacklist", severity: "critical", domain: "  " })).toBe(false);
+    expect(alertPausesDomain({
+      alert_type: "blacklist",
+      severity: "critical",
+      sending_account_id: "m",
+      domain: "example.com",
+    })).toBe(false);
+    expect(onDomain("Ada@Example.com", "example.com")).toBe(true);
+    expect(onDomain("ada@notexample.com", "example.com")).toBe(false);
+    expect(onDomain("ada@example.com.evil", "example.com")).toBe(false);
+    expect(onDomain("ada@sub.example.com", "example.com")).toBe(false);
   });
 
   it("retries twice, then gives up", () => {
@@ -72,11 +116,116 @@ describe("always-on agent events", () => {
     expect(MIGRATION).toMatch(/UNIQUE \(kind, ref_id\)/);
     expect(MIGRATION).toMatch(/FOR UPDATE SKIP LOCKED/);
     expect(MIGRATION).toMatch(/'awaiting_reply', 'outreach_scheduled'/);
+    expect(MIGRATION).toContain("'smtp_code', NEW.smtp_code");
+    expect(MIGRATION).toContain(`LIMIT ${REPLY_USERS_PER_INVOCATION}`);
   });
 
   it("lets an internal caller run only one agent's reply phase", () => {
     expect(AGENT_RUN).toMatch(/reqBody\.phases === "replies"/);
     expect(AGENT_RUN).toMatch(/if \(isInternalCall && !eventRun\)/);
     expect(AGENT_RUN).toMatch(/runLeadGen = false;\s*runOutreach = false;/);
+  });
+
+  it("an event run cannot override the agent's approval mode", () => {
+    const at = AGENT_RUN.indexOf("const approvalMode = eventRun");
+    expect(at).toBeGreaterThan(-1);
+    const block = AGENT_RUN.slice(at, AGENT_RUN.indexOf("let pendingApprovals", at));
+    const eventBranch = block.split(":")[0];
+    expect(eventBranch).not.toContain("reqBody.mode");
+    expect(block).toContain("(agentConfig as any).approval_mode !== false");
+  });
+
+  it("does not pick a reply agent the plan would then refuse to let answer", () => {
+    // agent-run trims custom tools with capToolsToTier. list_recent_replies is
+    // not in any tier's block list, and the cap does not strip it, so a custom
+    // build chosen because it can read replies still has that tool when the
+    // run decides whether to enter the reply phase. If a tier starts removing
+    // the tool, this fails and the picker has to skip that build instead of
+    // marking the event done with nothing answered.
+    for (const tier of Object.keys(TIER_BLOCKED_TOOLS) as AgentTierId[]) {
+      expect(TIER_BLOCKED_TOOLS[tier], tier).not.toContain("list_recent_replies");
+      expect(capToolsToTier(["list_recent_replies"], tier)).toContain("list_recent_replies");
+    }
+    expect(pickReplyAgent([{
+      id: "reply",
+      agent_name: "Reply Manager",
+      role: "custom",
+      allowed_tools: ["list_recent_replies"],
+    }])?.id).toBe("reply");
+  });
+});
+
+describe("dispatch stays inside one cron tick", () => {
+  it("starts at most one wave, and only when a full run still fits", () => {
+    const users = ["a", "b", "c", "d", "e"];
+    expect(partitionReplyUsers(users, AGENT_RUN_TIMEOUT_MS + 5_000)).toEqual({
+      start: ["a", "b", "c", "d"],
+      release: ["e"],
+    });
+    expect(partitionReplyUsers(users, AGENT_RUN_TIMEOUT_MS + 5_000 - 1)).toEqual({
+      start: [],
+      release: users,
+    });
+    expect(replyRunTimeoutMs(AGENT_RUN_TIMEOUT_MS + 5_000)).toBe(AGENT_RUN_TIMEOUT_MS);
+    expect(replyRunTimeoutMs(AGENT_RUN_TIMEOUT_MS)).toBeNull();
+    expect(hasTimeForQuickWork(5_000)).toBe(true);
+    expect(hasTimeForQuickWork(4_999)).toBe(false);
+  });
+
+  it("gives an unstarted claim its attempt back", () => {
+    expect(attemptsAfterRelease(1)).toBe(0);
+    expect(attemptsAfterRelease(2)).toBe(1);
+    expect(attemptsAfterRelease(0)).toBe(0);
+    expect(pausedMailboxIds({ paused_mailbox_ids: ["m1", 2, ""] })).toEqual(["m1"]);
+    expect(pausedMailboxIds(null)).toEqual([]);
+  });
+
+  it("bounds the handler: timeout, one wave, release without a second attempt", () => {
+    expect(DISPATCH).toContain("AbortSignal.timeout(timeoutMs)");
+    expect(DISPATCH).toContain("partitionReplyUsers");
+    expect(DISPATCH).toContain("attemptsAfterRelease");
+    expect(DISPATCH).toContain("releaseUnstarted");
+    expect(DISPATCH).not.toMatch(/i \+= 4/);
+  });
+});
+
+describe("a failed write is not reported as done", () => {
+  it("throws on database errors and logs a pause only when a row changed", () => {
+    expect(DISPATCH).toContain("dbOrThrow");
+    expect(DISPATCH).toContain('.select("id")');
+    expect(DISPATCH).toContain("if (!pausedIds.length)");
+    expect(DISPATCH).toContain('.contains("metadata", { event_id: eventId })');
+  });
+
+  it("matches the bounced address exactly, in a stable order", () => {
+    expect(exactEmailIlikePattern("a_b%c*d@x.com")).toBe("a\\_b\\%c\\*d@x.com");
+    expect(sameEmail("A_B@x.com", "a_b@x.com")).toBe(true);
+    expect(sameEmail("axb@x.com", "a_b@x.com")).toBe(false);
+    expect(sameEmail("a%b@x.com", "ab@x.com")).toBe(false);
+    expect(DISPATCH).toContain("exactEmailIlikePattern(toEmail)");
+    expect(DISPATCH).toContain("sameEmail");
+    expect(DISPATCH).toContain('.order("id", { ascending: true })');
+    expect(DISPATCH).not.toMatch(/\.ilike\("contact_email", toEmail\)/);
+  });
+
+  it("carries smtp_code and stops only when bounceStopsLead says so", () => {
+    expect(MIGRATION).toContain("'smtp_code', NEW.smtp_code");
+    expect(DISPATCH).toContain("bounceStopsLead(bounceType, smtpCode)");
+  });
+});
+
+describe("one notification for an alert, and the scan does not undo the pause", () => {
+  it("the scan notifies on insert; the dispatcher does not notify again", () => {
+    expect(SCAN).toContain("notifyDeliverabilityAlert");
+    expect(DISPATCH).not.toContain("notifyDeliverabilityAlert");
+  });
+
+  it("the scan skips a mailbox the agent paused", () => {
+    expect(agentPauseReason("auth_failure")).toBe("Paused by your agent: auth failure alert.");
+    expect(isIntentionalMailboxPause(agentPauseReason("blacklist"))).toBe(true);
+    expect(isIntentionalMailboxPause("Paused manually")).toBe(true);
+    expect(isIntentionalMailboxPause("Token refresh failed")).toBe(false);
+    expect(SCAN).toContain("isIntentionalMailboxPause");
+    expect(DISPATCH).toContain("agentPauseReason");
   });
 });

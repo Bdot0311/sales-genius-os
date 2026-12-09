@@ -5,6 +5,7 @@
 // with the service role.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { isIntentionalMailboxPause } from "../_shared/agent-events.ts";
 import { notifyDeliverabilityAlert } from "../_shared/notify-events.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.7.1";
 import { dedupeKey } from "../_shared/managed-email.ts";
@@ -238,8 +239,11 @@ serve(async (req) => {
 
     for (const a of accounts ?? []) {
       if (a.status === "active") continue;
-      // A mailbox the user paused by hand is not news.
-      if (/paused manually/i.test(String(a.paused_reason ?? ""))) continue;
+      // A mailbox the user paused by hand is not news, and neither is one the
+      // agent just paused for an alert. The pause reason is "Paused by your
+      // agent: …", which is not "paused manually"; treating it as a fresh
+      // outage raised mailbox_unavailable on the next scan and notified again.
+      if (isIntentionalMailboxPause(a.paused_reason)) continue;
 
       await ensureAlert({
         user_id: String(a.user_id),

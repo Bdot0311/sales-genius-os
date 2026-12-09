@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { isIntentionalMailboxPause } from "../../supabase/functions/_shared/agent-events";
 import {
   planRedistribution,
   quarantineReason,
@@ -160,7 +161,10 @@ describe("the alert scan covers what silently goes wrong", () => {
   });
 
   it("does not nag about a mailbox the user paused themselves", () => {
-    expect(SRC).toMatch(/paused manually/i);
+    expect(SRC).toContain("isIntentionalMailboxPause");
+    expect(isIntentionalMailboxPause("Paused manually while DNS propagates")).toBe(true);
+    expect(isIntentionalMailboxPause("Paused by your agent: blacklist alert.")).toBe(true);
+    expect(isIntentionalMailboxPause("OAuth token expired")).toBe(false);
   });
 
   it("dedupes per mailbox, not just per domain", () => {
