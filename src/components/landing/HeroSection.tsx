@@ -41,7 +41,7 @@ export const HeroSection = () => {
         >
           <span className="block text-foreground">
             The output of a sales team.
-          </span>
+          </span>{" "}
           <span
             className="landing-hero-highlight block font-display italic font-extrabold animate-shiny"
           >
