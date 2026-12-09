@@ -11,7 +11,7 @@
 // build picker: they are not grantable one by one, they follow from the team
 // structure the owner sets.
 
-import { MUTATION_TOOLS, type ToolEventLike } from "./claim-check.ts";
+import { isUnsentSendLabel, MUTATION_TOOLS, type ToolEventLike } from "./claim-check.ts";
 
 export type TeamTier = "free" | "starter" | "growth" | "pro" | "elite";
 
@@ -315,6 +315,19 @@ export function reportMessage(
 }
 
 /**
+ * Why a tool event is not finished work, or null when the label is not a hold.
+ *
+ * The same labels isUnsentSendLabel uses. A preview waits on the user's
+ * go-ahead; a quality hold waits on a person looking at the draft. Neither
+ * sent anything. The wording is what the lead is allowed to pass on.
+ */
+function withheldAction(label: string): string | null {
+  if (!isUnsentSendLabel(label)) return null;
+  if (label.startsWith("Held for review")) return "held for review, nothing sent";
+  return "waiting for the user's go-ahead, nothing sent";
+}
+
+/**
  * What an employee actually did, from its tool events, in one line.
  *
  * An employee's report is its own account of its work, and the lead used to
@@ -324,8 +337,12 @@ export function reportMessage(
  * employee's thread, so this line is the check: it is built from the events,
  * which the model does not write, and it is posted above the report.
  *
- * Only tools that change something count. A refused call, an approval
- * preview or a scheduled-only label is listed as what it was.
+ * Only tools that change something count. A refused call is not done.
+ * Status "queued" is not itself a queue: approval previews and quality holds
+ * are pushed as "queued" and write nothing, so they are not done. A queued
+ * event with any other label stays done — the background draft batch and the
+ * end-of-turn sweep are real queues, and the other queued labels are warnings
+ * on work that did run, not previews of a send.
  */
 export function actionsOnRecord(events: ToolEventLike[]): string {
   const done: string[] = [];
@@ -335,9 +352,11 @@ export function actionsOnRecord(events: ToolEventLike[]): string {
     if (!MUTATION_TOOLS.has(name)) continue;
     const label = String(e.label ?? "").trim();
     const what = label && label !== name ? `${name} (${clip(label, 80)})` : name;
-    if (e.status === "ok" && label !== "Waiting for your approval") done.push(what);
+    const withheld = withheldAction(label);
+    if (withheld) notDone.push(`${what}: ${withheld}`);
+    else if (e.status === "ok") done.push(what);
     else if (e.status === "queued") done.push(`${what}, queued`);
-    else notDone.push(`${what}: ${e.status === "ok" ? "waiting for approval, not done" : e.status ?? "did not run"}`);
+    else notDone.push(`${what}: ${e.status ?? "did not run"}`);
   }
   const uniq = (xs: string[]) => [...new Set(xs)];
   if (!done.length && !notDone.length) {

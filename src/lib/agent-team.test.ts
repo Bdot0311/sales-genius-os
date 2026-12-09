@@ -22,6 +22,7 @@ import {
   tierAllowsTeams,
 } from "../../supabase/functions/_shared/agent-team.ts";
 import { TIER_BLOCKED_TOOLS } from "./agent-tier-tools";
+import { backgroundDraftCopy, sweepCopy } from "../../supabase/functions/_shared/agent-step-present.ts";
 import { readFileSync } from "node:fs";
 
 const a = (id: string, reports_to: string | null = null) => ({ id, agent_name: id.toUpperCase(), reports_to });
@@ -234,6 +235,11 @@ describe("waking the lead", () => {
   });
 });
 
+/** The done half of the line, before ". not done:". "not done" contains "done". */
+function doneSection(line: string): string {
+  return line.split(". not done:")[0];
+}
+
 describe("actions on record", () => {
   it("says plainly when an employee changed nothing", () => {
     expect(actionsOnRecord([{ name: "list_recent_replies", status: "ok" }])).toContain("none");
@@ -244,8 +250,77 @@ describe("actions on record", () => {
       { name: "draft_outreach", status: "ok", label: "Drafted 2" },
       { name: "send_outreach", status: "ok", label: "Waiting for your approval" },
     ]);
-    expect(line).toContain("done: draft_outreach");
-    expect(line).toContain("not done: send_outreach");
+    expect(line).toContain("done: draft_outreach (Drafted 2)");
+    expect(line).toContain(
+      "not done: send_outreach (Waiting for your approval): waiting for the user's go-ahead, nothing sent",
+    );
+    expect(doneSection(line)).not.toContain("send_outreach");
+  });
+
+  it("reports approval previews and quality holds as not done, and real queues as done", () => {
+    const background = backgroundDraftCopy(4);
+    const sweep = sweepCopy({ queued: 3, pool: 10, beyondLimit: 0, cap: 500 });
+    const line = actionsOnRecord([
+      { name: "send_drafts", status: "queued", label: "Waiting for your go-ahead" },
+      { name: "send_outreach", status: "queued", label: "Held for review — low quality score" },
+      { name: "enroll_lead_in_sequence", status: "queued", label: "Waiting for your go-ahead" },
+      { name: "run_full_agent", status: "queued", label: "Waiting for your go-ahead" },
+      { name: "draft_outreach", status: "ok", label: "Drafted emails" },
+      { name: "send_outreach", status: "ok", label: "Sent email" },
+      { name: "draft_outreach", status: "queued", label: background.label },
+      { name: "draft_outreach", status: "queued", label: sweep.label },
+      { name: "send_drafts", status: "error", label: "Send failed" },
+      { name: "delete_drafts", status: "refused", label: "Delete refused" },
+      { name: "schedule_drafts", status: "ok", label: "Scheduled email" },
+    ]);
+
+    expect(line).toContain("done: draft_outreach (Drafted emails); send_outreach (Sent email)");
+    expect(line).toContain(`draft_outreach (${background.label}), queued`);
+    expect(line).toContain(`draft_outreach (${sweep.label}), queued`);
+    expect(line).toContain("schedule_drafts (Scheduled email)");
+    expect(line).toContain(
+      "not done: send_drafts (Waiting for your go-ahead): waiting for the user's go-ahead, nothing sent",
+    );
+    expect(line).toContain(
+      "send_outreach (Held for review — low quality score): held for review, nothing sent",
+    );
+    expect(line).toContain(
+      "enroll_lead_in_sequence (Waiting for your go-ahead): waiting for the user's go-ahead, nothing sent",
+    );
+    expect(line).toContain(
+      "run_full_agent (Waiting for your go-ahead): waiting for the user's go-ahead, nothing sent",
+    );
+    expect(line).toContain("send_drafts (Send failed): error");
+    expect(line).toContain("delete_drafts (Delete refused): refused");
+    const done = doneSection(line);
+    expect(done).not.toContain("Waiting for your go-ahead");
+    expect(done).not.toContain("Held for review");
+    expect(done).not.toContain("Send failed");
+    expect(done).not.toContain("Delete refused");
+  });
+
+  it("does not call a preview-only turn done, or a turn that changed nothing", () => {
+    const preview = actionsOnRecord([
+      { name: "send_outreach", status: "queued", label: "Waiting for your go-ahead" },
+      { name: "send_outreach", status: "queued", label: "Held for review — low quality score" },
+    ]);
+    expect(preview).toContain("not done:");
+    expect(preview).not.toMatch(/\*\*Actions on record \(from the system\):\*\* done:/);
+    expect(preview).not.toContain("none");
+    expect(preview).not.toContain(", queued");
+  });
+
+  it("uses the preview labels the chat handler actually pushes", () => {
+    const src = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+    const hold = src.indexOf(
+      'label: forceApproval ? "Held for review — low quality score" : "Waiting for your go-ahead"',
+    );
+    expect(hold).toBeGreaterThan(-1);
+    expect(src.slice(hold, hold + 180)).toContain('status: "queued"');
+    // Enrol and run_full_agent. The send gate above uses the ternary, not this string.
+    expect(src.match(/label: "Waiting for your go-ahead"/g)?.length).toBe(2);
+    expect(backgroundDraftCopy(1).label).toBe("Writing them in the background");
+    expect(sweepCopy({ queued: 1, pool: 1, beyondLimit: 0, cap: 500 }).label).toBe("Added the rest to the queue");
   });
 
   it("sits above the report so clipping a long report cannot drop it", () => {

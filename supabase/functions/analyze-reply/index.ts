@@ -7,6 +7,7 @@ import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { aiFetch } from "../_shared/ai-provider.ts";
+import { saveReplyDraft } from "../_shared/reply-draft-save.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -391,6 +392,11 @@ Priority rules:
        * now written to you is no longer the thing to send, and their question
        * is. trigger_context says where it came from so the previous draft's
        * absence is explainable.
+       *
+       * Two calls for the same lead can both pass the find and insert. The
+       * second hits email_drafts_user_lead_key (23505). saveReplyDraft reads
+       * the row the other call stored and updates it, still scoped to this
+       * user. Dropping that error is how the drafted answer was lost.
        */
       // Answer under the subject they replied to. The analysis summary was
       // used here before, which put a sentence about the reply in the subject
@@ -414,27 +420,35 @@ Priority rules:
         trigger_context: `Drafted from their reply — ${triage}`,
         updated_at: new Date().toISOString(),
       };
-      const { data: existingDraft, error: findError } = await supabase
-        .from('email_drafts')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('lead_id', ownedLeadId)
-        .maybeSingle();
-      const { data: draft, error: draftError } = findError
-        ? { data: null, error: findError }
-        : existingDraft
-        ? await supabase
-          .from('email_drafts')
-          .update(draftRow)
-          .eq('id', (existingDraft as { id: string }).id)
-          .eq('user_id', user.id)
-          .select('id')
-          .maybeSingle()
-        : await supabase
-          .from('email_drafts')
-          .insert({ ...draftRow, user_id: user.id, lead_id: ownedLeadId })
-          .select('id')
-          .maybeSingle();
+      const { data: draft, error: draftError } = await saveReplyDraft({
+        findLeadDraft: async () => {
+          const { data, error } = await supabase
+            .from('email_drafts')
+            .select('id')
+            .eq('user_id', user.id)
+            .eq('lead_id', ownedLeadId)
+            .maybeSingle();
+          return { data: data?.id ? { id: String(data.id) } : null, error };
+        },
+        updateLeadDraft: async (id) => {
+          const { data, error } = await supabase
+            .from('email_drafts')
+            .update(draftRow)
+            .eq('id', id)
+            .eq('user_id', user.id)
+            .select('id')
+            .maybeSingle();
+          return { data: data?.id ? { id: String(data.id) } : null, error };
+        },
+        insertLeadDraft: async () => {
+          const { data, error } = await supabase
+            .from('email_drafts')
+            .insert({ ...draftRow, user_id: user.id, lead_id: ownedLeadId })
+            .select('id')
+            .maybeSingle();
+          return { data: data?.id ? { id: String(data.id) } : null, error };
+        },
+      });
       if (draftError) {
         console.error('[analyze-reply] draft answer not stored:', draftError.message);
       } else {
