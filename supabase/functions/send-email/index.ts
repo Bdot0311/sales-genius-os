@@ -1158,6 +1158,27 @@ ${unsubscribeFooterHtml}
       }
 
 
+      /*
+       * A first touch sent by a person (Studio, bulk send, API/MCP) gets
+       * automatic follow-ups on day 3 and day 7 in this thread unless the
+       * sender switched them off for this email. Replies (threadId) and agent
+       * sends, which schedule their own, are left out. Failing to enroll never
+       * fails a send that already went out.
+       */
+      let autoFollowUpsScheduled = false;
+      if (leadId && sentBy === 'manual' && !(typeof threadId === 'string' && threadId) && payload.autoFollowUp !== false) {
+        const { data: enrollmentId, error: enrollError } = await supabase.rpc('enroll_auto_followup', {
+          p_user_id: user.id,
+          p_lead_id: leadId,
+          p_sent_at: new Date().toISOString(),
+        });
+        if (enrollError) {
+          console.warn('[send-email] auto follow-ups not scheduled (non-fatal):', enrollError.message);
+        } else {
+          autoFollowUpsScheduled = typeof enrollmentId === 'string' && enrollmentId.length > 0;
+        }
+      }
+
       // Update lead's last_contacted_at if leadId is provided
       if (leadId) {
         const { error: updateError } = await supabase
@@ -1177,6 +1198,7 @@ ${unsubscribeFooterHtml}
           provider: 'gmail',
           messageId: delivery.messageId,
           threadId: delivery.threadId,
+          autoFollowUpsScheduled,
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );

@@ -474,7 +474,7 @@ const Outreach = () => {
   });
 
   // P1.2 — Auto-queue follow-up
-  const [autoQueueFollowUp, setAutoQueueFollowUp] = useState(false);
+  const [autoQueueFollowUp, setAutoQueueFollowUp] = useState(true);
 
   // P3.1 — Mobile preview
   const [previewMode, setPreviewMode] = useState<"desktop" | "mobile">("desktop");
@@ -1952,6 +1952,9 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
           leadId: selectedLead,
           templateId: currentTemplateId,
           threadId: sendThreadId,
+          // Day 3 and day 7 follow-ups in this thread, stopping on a reply or
+          // bounce. Sent by the server on its own; no draft to approve.
+          autoFollowUp: autoQueueFollowUp,
         }
       });
 
@@ -2014,48 +2017,11 @@ Return ONLY the corrected email body. No subject line. No explanation. No "Here 
       
       // Auto-queue follow-up or show suggestion
       setLastSentEmailInfo(sentLeadInfo);
-      if (autoQueueFollowUp) {
-        // Silently generate and save follow-up as draft
-        try {
-          const { data: fuData } = await supabase.functions.invoke("generate-followup-suggestion", {
-            body: {
-              leadId: sentLeadInfo.leadId,
-              leadName: sentLeadInfo.leadName,
-              companyName: sentLeadInfo.companyName,
-              originalSubject: sentLeadInfo.subject,
-              jobTitle: sentLeadInfo.jobTitle,
-              industry: sentLeadInfo.industry,
-              // Without these the follow-up signed off with the LEAD's first
-              // name, and had no way to avoid restating what touch 1 said.
-              senderName: getSenderName(),
-              originalBody: sentLeadInfo.body,
-            },
-          });
-          // The function answers { suggestion: {...} }. This read one level too
-          // high, so suggestedBody was always undefined and every auto-queued
-          // draft was filed with an empty body — invisible, because the insert
-          // succeeded and the toast still claimed success.
-          const followUp = fuData?.suggestion;
-          if (followUp?.suggestedBody) {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-              await supabase.from('email_drafts').insert({
-                user_id: user.id,
-                lead_id: sentLeadInfo.leadId,
-                subject: `[FU] ${followUp.suggestedSubject || 're: ' + sentLeadInfo.subject}`,
-                body: followUp.suggestedBody,
-                tone: emailTone,
-                updated_at: new Date().toISOString(),
-              });
-              toast({ title: "Follow-up auto-queued to drafts for Day 3" });
-              loadCounts();
-            }
-          } else if (fuData?.error) {
-            // Say so rather than silently filing nothing.
-            toast({ title: "Could not draft a follow-up", description: fuData.error });
-          }
-        } catch (_) {
-          // Non-fatal — don't block the send success flow
+      if (autoQueueFollowUp || sendThreadId) {
+        // The server enrolled this lead in automatic follow-ups when it sent.
+        // A lead already in a running sequence keeps that sequence instead.
+        if (!sendThreadId && (data as { autoFollowUpsScheduled?: boolean } | null)?.autoFollowUpsScheduled) {
+          toast({ title: "Follow-ups scheduled", description: "OutReign follows up in this thread on day 3 and day 7, and stops if they reply." });
         }
       } else {
         setShowFollowUpSuggestion(true);
@@ -3188,7 +3154,7 @@ For logos, use HTML:
                         onCheckedChange={setAutoQueueFollowUp}
                       />
                       <label htmlFor="auto-followup-toggle" className="text-xs text-muted-foreground cursor-pointer select-none">
-                        {autoQueueFollowUp ? "Auto-queue follow-up (saves to drafts on send)" : "Auto-queue follow-up"}
+                        {autoQueueFollowUp ? "Auto follow-ups on day 3 and 7 (stop on reply)" : "Auto follow-ups off for this email"}
                       </label>
                     </div>
                     {!businessDescription && selectedLead && (

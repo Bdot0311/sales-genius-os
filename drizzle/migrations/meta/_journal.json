@@ -946,6 +946,13 @@
       "when": 1796772924762,
       "tag": "0134_allow_service_only_sent_mail_capture_cursors_in_health",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1796772925762,
+      "tag": "0135_auto_followups_for_cold_threads",
+      "breakpoints": true
     }
   ]
 }

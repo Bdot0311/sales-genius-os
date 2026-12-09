@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { personalizedOutreach } from "../_shared/personalized-outreach.ts";
 import { leadThreads } from "../_shared/draft-one.ts";
+import { sendingAccountHoldingThread } from "../_shared/thread-mailbox.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate.ts";
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
@@ -114,6 +115,50 @@ serve(async (req) => {
       }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    /*
+     * Follow-ups the product writes on its own (auto follow-ups after a Studio
+     * send, AI SDR touches) stop on a bounce and wait out an open critical
+     * deliverability alert, the same rule that pauses agent missions. A
+     * sequence the user built keeps its own rules.
+     */
+    if (enrollment.sequence?.is_agent_followup) {
+      const { data: bounced } = await supabase
+        .from('sent_emails')
+        .select('id')
+        .eq('user_id', enrollment.user_id)
+        .eq('lead_id', enrollment.lead_id)
+        .eq('status', 'bounced')
+        .limit(1);
+      if (bounced && bounced.length > 0) {
+        await supabase
+          .from('sequence_enrollments')
+          .update({ status: 'bounced', completed_at: new Date().toISOString(), paused_reason: 'An earlier email to this lead bounced.' })
+          .eq('id', enrollmentId)
+          .eq('user_id', enrollment.user_id);
+        return new Response(JSON.stringify({ success: true, action: 'stopped', reason: 'bounced' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: openAlerts } = await supabase
+        .from('deliverability_alerts')
+        .select('id')
+        .eq('user_id', enrollment.user_id)
+        .eq('status', 'active')
+        .eq('severity', 'critical')
+        .limit(1);
+      if (openAlerts && openAlerts.length > 0) {
+        const retryAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+        await supabase
+          .from('sequence_enrollments')
+          .update({ next_action_at: retryAt })
+          .eq('id', enrollmentId)
+          .eq('user_id', enrollment.user_id);
+        return new Response(JSON.stringify({ success: true, action: 'skipped', reason: 'deliverability_alert_open', retryAt }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     // Check if lead has replied (should exit automation)
@@ -428,6 +473,36 @@ serve(async (req) => {
       });
     }
 
+    /*
+     * A follow-up answers the thread the lead already has, from the mailbox
+     * that holds it. Without this every queued follow-up went out as a new
+     * email with its own subject, from whichever mailbox came up first.
+     */
+    let replyThreadId: string | null = null;
+    let replyAccountId: string | null = null;
+    if (nextStepNumber > 1 || enrollment.sequence?.is_agent_followup) {
+      const { data: prior } = await supabase
+        .from('sent_emails')
+        .select('gmail_thread_id, sending_account_id')
+        .eq('user_id', enrollment.user_id)
+        .eq('lead_id', enrollment.lead_id)
+        .not('gmail_thread_id', 'is', null)
+        .not('sent_at', 'is', null)
+        .in('status', ['sent', 'delivered', 'opened', 'clicked'])
+        .order('sent_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      replyThreadId = prior?.gmail_thread_id ? String(prior.gmail_thread_id) : null;
+      replyAccountId = prior?.sending_account_id ? String(prior.sending_account_id) : null;
+      if (replyThreadId && !replyAccountId) {
+        try {
+          replyAccountId = await sendingAccountHoldingThread(supabase, enrollment.user_id, replyThreadId);
+        } catch (e) {
+          console.warn(`[process-sequence-step] ${enrollmentId}: mailbox probe failed (non-fatal)`, e instanceof Error ? e.message : e);
+        }
+      }
+    }
+
     // Create sent_email record (actual sending would be done by send-email function)
     const { data: sentEmail, error: emailError } = await supabase
       .from('sent_emails')
@@ -440,6 +515,8 @@ serve(async (req) => {
         sequence_id: enrollment.sequence_id,
         sequence_step: nextStepNumber,
         enrollment_id: enrollmentId,
+        reply_to_gmail_thread_id: replyThreadId,
+        sending_account_id: replyAccountId,
         // 'scheduled' + scheduled_at lets the process-scheduled-emails cron
         // pick this row up. 'pending' would leave it stranded forever.
         status: 'scheduled',
