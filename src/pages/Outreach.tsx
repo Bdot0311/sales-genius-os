@@ -36,6 +36,7 @@ import { BarChart3, ListOrdered, Layout, Users } from "lucide-react";
 import { LeadMultiSelect } from "@/components/outreach/LeadMultiSelect";
 import { MultiLeadFields, MultiLeadEmails } from "@/components/outreach/MultiLeadCompose";
 import { adoptUnassignedDraft, emptyComposeDraft, mergeSavedComposeDrafts, updateComposeDraft, type ComposeDrafts, type LeadComposeDraft } from "@/lib/outreach-compose-state";
+import { stripHtmlToText, useLeadFirstTouch } from "@/lib/outreach-plain-text";
 import { outreachLeadPages } from "@/lib/outreach-lead-pages";
 import { BulkSendDialog } from "@/components/outreach/BulkSendDialog";
 import { EmailQualityChecker, blockerSummary, redQualityRows, scoreEmailQuality } from "@/components/outreach/EmailQualityChecker";
@@ -228,30 +229,6 @@ function pickBestTemplate(lead: any): { template: EmailTemplate; reason: string 
 
   return { template: intro, reason: "no strong buying signal — cold intro" };
 }
-
-const stripHtmlToText = (html: string): string => {
-  // Gmail and most signature builders lay lines out with div, table rows and
-  // cells, not just <br> and <p>. Dropping those tags without a break ran the
-  // name, title, email and site together ("Brandon YakubovFounder and CEO").
-  return html
-    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|tr|li|h[1-6]|table|ul|ol)>/gi, '\n')
-    .replace(/<\/t[dh]>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-};
 
 function getBestSendTime(lead: any): string {
   const loc = ((lead?.location || '') + ' ' + (lead?.company_location || '')).toLowerCase();
@@ -464,28 +441,19 @@ const Outreach = () => {
   // Follow-up reminders state
   const [dueFollowUps, setDueFollowUps] = useState<Array<{ id: string; subject: string; lead_id: string | null; due_date: string }>>([]);
 
-  // P0.1 — Plain text first-touch toggle
-  const [isFirstTouch, setIsFirstTouch] = useState(true);
-
-  // A lead who has replied is a conversation, not a first touch. Plain-text
-  // mode strips the signature to text (no logo, no layout), so a reply goes
-  // out in warm mode with the full signature. The toggle still works after.
-  useEffect(() => {
-    if (!selectedLead) return;
-    let cancelled = false;
-    void supabase
+  // P0.1 — Plain text first-touch toggle. A replied lead starts warm so the
+  // HTML signature is kept. Every other lead, and a lookup that fails, starts
+  // as a first touch. Changing leads resets the choice; moving the switch
+  // sticks even if that lookup comes back later.
+  const [isFirstTouch, setIsFirstTouch] = useLeadFirstTouch(selectedLead, async (leadId) => {
+    const { data, error } = await supabase
       .from("sent_emails")
       .select("id")
-      .eq("lead_id", selectedLead)
+      .eq("lead_id", leadId)
       .not("replied_at", "is", null)
-      .limit(1)
-      .then(({ data }) => {
-        if (!cancelled && Array.isArray(data) && data.length > 0) setIsFirstTouch(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedLead]);
+      .limit(1);
+    return { data, error };
+  });
 
   // P1.2 — Auto-queue follow-up
   const [autoQueueFollowUp, setAutoQueueFollowUp] = useState(false);
