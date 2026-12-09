@@ -144,7 +144,7 @@ describe("a research-then-draft request does not loop on list_leads", () => {
     const src = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
     const stall = src.indexOf("You said you were starting that work");
     const pipeline = src.indexOf("pipelineContinuation({");
-    const use = src.indexOf("content: promisedWork");
+    const use = src.indexOf(": promisedWork\n");
     expect(pipeline).toBeGreaterThan(-1);
     expect(use).toBeGreaterThan(-1);
     expect(use).toBeLessThan(stall);

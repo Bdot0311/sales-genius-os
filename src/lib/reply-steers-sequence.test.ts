@@ -381,9 +381,10 @@ describe("every path that reads a reply tells the sequence", () => {
 
 describe("a question comes back with an answer drafted", () => {
   it("the draft is stored, not sent", () => {
-    const at = ANALYZE.indexOf("from('email_drafts')");
+    const at = ANALYZE.indexOf("const draftRow");
     expect(at, "a question should leave a draft behind").toBeGreaterThan(-1);
-    const block = ANALYZE.slice(at, at + 500);
+    const block = ANALYZE.slice(at, ANALYZE.indexOf("draft_id: draftId", at));
+    expect(block).toContain("from('email_drafts')");
     expect(block).toContain("body: suggestedReply");
     expect(block).toContain("lead_id: ownedLeadId");
     // Nothing here sends it or decides it is good enough to send.
@@ -402,13 +403,16 @@ describe("a question comes back with an answer drafted", () => {
      * plain insert raised a unique violation whenever an outreach draft
      * already existed — the common case, since the lead was being emailed —
      * and the branch below only logged it. The answer was lost in silence.
+     * The key is partial (WHERE lead_id IS NOT NULL), so an upsert on
+     * (user_id, lead_id) never matched it either: the lead's existing draft
+     * is looked up and updated, and only a lead with none gets an insert.
      */
     const at = ANALYZE.indexOf("from('email_drafts')");
     expect(at).toBeGreaterThan(-1);
-    const block = ANALYZE.slice(at, at + 700);
-    expect(block).toContain(".upsert(");
-    expect(block).toMatch(/onConflict: 'user_id,lead_id'/);
-    expect(block).not.toMatch(/\.insert\(\{/);
+    const block = ANALYZE.slice(at, at + 900);
+    expect(block).toContain(".eq('lead_id', ownedLeadId)");
+    expect(block).toContain(".update(draftRow)");
+    expect(block).not.toMatch(/onConflict: 'user_id,lead_id'/);
   });
 
   it("the model is given a date to count from", () => {
