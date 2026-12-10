@@ -75,18 +75,29 @@ describe("the chat header earns its height on mobile", () => {
     expect(strapline).toMatch(/className="[^"]*\bhidden\b[^"]*\bsm:block\b/);
   });
 
-  it("puts the two selects on one row instead of stacking them full width", () => {
+  it("keeps the remaining select on one row instead of stacking it full width", () => {
+    // Autonomy moved to the AI Agent page, so this header no longer has a
+    // second select. The agent-build select is what is left, and only when
+    // the account has more than one build. It still shares a row on a phone
+    // (flex-1, min-w-0 so it can shrink) and takes a fixed width once there
+    // is room, rather than the old full-width stack.
+    expect(PAGE).not.toContain('aria-label="Autonomy"');
+    expect(PAGE).not.toContain("sm:w-[168px]");
     expect(PAGE).not.toContain('className="w-full min-w-0 sm:w-[190px]"');
     expect(PAGE).not.toContain('className="w-full min-w-0 sm:w-[168px]"');
-    // Each shares the row on a phone (flex-1, and min-w-0 so it can shrink),
-    // and takes a fixed width once there is space.
-    for (const width of ["190px", "168px"]) {
-      const trigger = PAGE.match(new RegExp(`<SelectTrigger className="([^"]*${width.replace("[", "\\[")}[^"]*)"`))?.[1];
-      expect(trigger, width).toBeTruthy();
-      expect(trigger, width).toMatch(/\bflex-1\b/);
-      expect(trigger, width).toMatch(/\bmin-w-0\b/);
-      expect(trigger, width).toMatch(/\bsm:flex-none\b/);
-    }
+
+    const at = PAGE.indexOf('aria-label="Agent build"');
+    expect(at).toBeGreaterThan(-1);
+    const trigger = PAGE.slice(PAGE.lastIndexOf("<SelectTrigger", at), at);
+    expect(trigger).toMatch(/\bflex-1\b/);
+    expect(trigger).toMatch(/\bmin-w-0\b/);
+    expect(trigger).toMatch(/\bsm:flex-none\b/);
+    expect(trigger).toMatch(/\bsm:w-\[190px\]/);
+    expect(trigger).not.toMatch(/\bw-full\b/);
+
+    const row = PAGE.slice(PAGE.lastIndexOf("<div", at), at);
+    expect(row).toMatch(/className="flex items-center gap-2/);
+    expect(row).not.toMatch(/flex-col/);
   });
 
   it("still gives the messages the remaining space", () => {

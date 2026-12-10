@@ -321,11 +321,23 @@ describe("handing a batch over", () => {
     expect(tool).toContain("job_id: queuedJobId");
   });
 
-  it("carries the autonomy in force when the user asked", () => {
-    // The work runs later; the answer to "was this allowed to send" must be the
-    // one from when they asked, not from whatever the toggle says at 11pm.
+  it("carries the account autonomy in force when the user asked", () => {
+    // The work runs later. The job stores the account-wide decision from this
+    // turn — autonomous only when the plan is not free and the profile says
+    // so — not the thread column, and not a fresh read at 11pm.
+    const decision = code(AGENT).slice(
+      code(AGENT).indexOf("const { data: autonomyProfile"),
+      code(AGENT).indexOf("const autoContinue"),
+    );
+    expect(decision).toContain("accountAutonomy(");
+    expect(decision).toContain("profileReadFailed: Boolean(autonomyError)");
+    expect(decision).toContain("agent_autonomy");
+    expect(decision).not.toContain("thread.autonomy");
+
     const helper = code(AGENT).slice(code(AGENT).indexOf("const queueWork = async ("));
-    expect(helper).toMatch(/autonomy: \(thread as any\)\.autonomy/);
+    expect(helper).toMatch(/autonomy: autonomous \? "autonomous" : "approval"/);
+    expect(helper).not.toMatch(/\(thread as any\)\.autonomy/);
+    expect(helper).not.toContain("agent_autonomy");
     expect(MIGRATION).toContain("autonomy           text NOT NULL DEFAULT 'approval'");
   });
 });

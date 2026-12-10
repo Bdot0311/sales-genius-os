@@ -22,6 +22,7 @@ import { Bot, MessageSquare, Lock } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useSubscription } from "@/hooks/use-subscription";
 import { getAgentTier, getNextPlan, PLAN_FEATURES, type PlanType } from "@/lib/plan-features";
+import { accountAutonomy } from "../../supabase/functions/_shared/account-autonomy.ts";
 import { OverviewTab } from "@/components/agent/OverviewTab";
 import { InboxTab } from "@/components/agent/InboxTab";
 import { HistoryTab } from "@/components/agent/HistoryTab";
@@ -256,13 +257,21 @@ const Agent = () => {
   useEffect(() => {
     if (!userId) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+      const { data, error } = await supabase.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+      if (error) return;
       setAutonomy(data?.agent_autonomy === "autonomous" ? "autonomous" : "approval");
     })();
   }, [userId]);
 
   const handleAutonomyChange = async (value: "approval" | "autonomous") => {
     if (!userId) return;
+    // The server ignores full autonomy on the free plan. Saving it, or telling
+    // the user it is on, would disagree with every chat that then asks first.
+    const allowed = accountAutonomy({ tier: tierSpec.id, profileAutonomy: value });
+    if (value === "autonomous" && allowed !== "autonomous") {
+      toast.error("Full autonomy needs a paid plan. Your agents will keep asking before they send.");
+      return;
+    }
     const previous = autonomy;
     setAutonomy(value);
     const { error } = await supabase.from("profiles").update({ agent_autonomy: value }).eq("id", userId);
@@ -412,7 +421,7 @@ const Agent = () => {
                 </p>
               </div>
               <Select
-                value={tierSpec.autoSend ? autonomy : "approval"}
+                value={accountAutonomy({ tier: tierSpec.id, profileAutonomy: autonomy })}
                 onValueChange={(v) => handleAutonomyChange(v as "approval" | "autonomous")}
                 disabled={loading || !userId}
               >

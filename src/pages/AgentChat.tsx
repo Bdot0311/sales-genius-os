@@ -37,6 +37,9 @@ import { roleLabel } from "@/components/agent/AgentRoles";
 import { AgentWorkingIndicator } from "@/components/agent/AgentWorkingIndicator";
 import { AgentStepList } from "@/components/agent/AgentStepList";
 import { useAgentRunSteps } from "@/hooks/use-agent-run-steps";
+import { useSubscription } from "@/hooks/use-subscription";
+import { getAgentTier, type PlanType } from "@/lib/plan-features";
+import { accountAutonomy } from "../../supabase/functions/_shared/account-autonomy.ts";
 
 
 interface Thread {
@@ -115,6 +118,14 @@ const AgentChat = () => {
   const [stopping, setStopping] = useState(false);
   const [loading, setLoading] = useState(true);
   const [autonomy, setAutonomy] = useState<"approval" | "autonomous">("approval");
+  const { subscription, loading: planLoading } = useSubscription();
+  // The profile can still say autonomous after a downgrade. The server asks
+  // first on the free plan, and this line has to say the same thing.
+  const shownAutonomy = accountAutonomy({
+    tier: getAgentTier((subscription?.plan ?? "free") as PlanType).id,
+    profileAutonomy: autonomy,
+    tierReadFailed: planLoading,
+  });
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [approvalStatus, setApprovalStatus] = useState<Record<string, string>>({});
@@ -165,8 +176,8 @@ const AgentChat = () => {
     (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) return;
-      const { data } = await supabase.from("profiles").select("agent_autonomy").eq("id", session.user.id).maybeSingle();
-      if (data?.agent_autonomy === "autonomous") setAutonomy("autonomous");
+      const { data, error } = await supabase.from("profiles").select("agent_autonomy").eq("id", session.user.id).maybeSingle();
+      if (!error && data?.agent_autonomy === "autonomous") setAutonomy("autonomous");
     })();
   }, []);
 
@@ -772,7 +783,7 @@ const AgentChat = () => {
               )}
             </div>
             <p className="mx-auto mt-2 max-w-3xl text-[0.625rem] text-muted-foreground">
-              {autonomy === "autonomous"
+              {shownAutonomy === "autonomous"
                 ? "Full autonomy: sends, enrollments and full runs execute immediately. Change this on the AI Agent page."
                 : "Approval mode: the agent asks you to approve sends and runs right here in the chat. Change this on the AI Agent page."}
             </p>

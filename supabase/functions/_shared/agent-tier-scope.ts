@@ -65,17 +65,22 @@ export function blockedToolsFor(tools: string[], tier: AgentTierId): string[] {
   return tools.filter((t) => blocked.has(t) && ALL_AGENT_TOOLS.includes(t));
 }
 
-/** Reads the account's plan and returns its agent tier. */
+/**
+ * Reads the account's plan and returns its agent tier.
+ * A failed read is the free tier: tool caps stay restricted, and account
+ * autonomy then stays on approval instead of treating the error as paid.
+ */
 export async function resolveAgentTier(
   admin: { from: (t: string) => any },
   userId: string,
 ): Promise<AgentTierId> {
   try {
-    const { data } = await admin
+    const { data, error } = await admin
       .from("subscriptions")
       .select("plan")
       .eq("user_id", userId)
       .maybeSingle();
+    if (error) return "free";
     return agentTierForPlan(data?.plan);
   } catch {
     return "free";
