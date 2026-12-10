@@ -1118,8 +1118,22 @@ const TOOLS = [
             type: "boolean",
             description: "Default true: only save creators who list an email in their channel description. Set false only if the user wants channels without one.",
           },
-          min_subscribers: { type: "number", description: "Optional follower floor, e.g. 5000." },
-          country: { type: "string", description: "Optional two-letter country code, e.g. US." },
+          min_subscribers: { type: "number", description: "Optional follower floor, e.g. 10000." },
+          max_subscribers: { type: "number", description: "Optional follower ceiling, e.g. 200000. Channels above it are never saved." },
+          countries: {
+            type: "array",
+            items: { type: "string" },
+            description: "Only channels whose own country setting is one of these two-letter codes, e.g. [\"US\",\"CA\",\"GB\"]. Channels with no country set are not saved. Use this whenever the ICP names countries.",
+          },
+          country: { type: "string", description: "Optional single two-letter country code. Only biases YouTube's ranking; use countries to require a country." },
+          require_course_or_coaching: {
+            type: "boolean",
+            description: "Only save channels whose own description links a course, coaching, membership or booking page (Kajabi, Teachable, Skool, Stan, Calendly and the like) or names such an offer next to the creator's own site. Use when the ICP says they sell a course or coaching.",
+          },
+          require_strong_long_form: {
+            type: "boolean",
+            description: "Only save channels whose recent long videos clearly outperform their Shorts (at least 5 long videos, and long median views at least twice the Shorts' median, or almost no Shorts). Use when the ICP asks for strong long-form or weak short-form.",
+          },
           page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen. If the previous result has skipped_rest_of_page, that tail was not saved and the token starts at the next page." },
         },
         required: ["query"],
@@ -6005,6 +6019,16 @@ serve(async (req) => {
           const minSubs = Number.isFinite(Number(args.min_subscribers)) && Number(args.min_subscribers) > 0
             ? Math.floor(Number(args.min_subscribers))
             : undefined;
+          const maxSubs = Number.isFinite(Number(args.max_subscribers)) && Number(args.max_subscribers) > 0
+            ? Math.floor(Number(args.max_subscribers))
+            : undefined;
+          const countries = Array.isArray(args.countries)
+            ? (args.countries as unknown[]).map((c) => String(c).trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)).slice(0, 20)
+            : [];
+          const requireOffer = args.require_course_or_coaching === true;
+          const requireLongForm = args.require_strong_long_form === true;
+          const strict = Boolean(maxSubs || countries.length || requireOffer || requireLongForm);
+          const dropped = { range: 0, country: 0, email: 0, offer: 0, format: 0 };
 
           // Same function the Leads page uses, with the user's token, so the
           // workspace grant and the YouTube key are checked in one place.
@@ -6016,7 +6040,8 @@ serve(async (req) => {
           let quota = 0;
           let failure: string | null = null;
           let skippedRestOfPage = false;
-          for (let round = 0; round < 4 && kept.length < want; round++) {
+          // A strict ask drops most channels before saving, so it reads more pages.
+          for (let round = 0; round < (strict ? 6 : 4) && kept.length < want; round++) {
             const requestedToken = pageToken;
             const r = await invokeFn("youtube-creators", {
               action: "search",
@@ -6024,10 +6049,17 @@ serve(async (req) => {
               max: 50,
               ...(country ? { country } : {}),
               ...(minSubs ? { min_subscribers: minSubs } : {}),
+              ...(maxSubs ? { max_subscribers: maxSubs } : {}),
+              ...(countries.length ? { countries } : {}),
+              ...(requireEmail ? { require_email: true } : {}),
+              ...(requireOffer ? { require_offer: true } : {}),
+              ...(requireLongForm ? { require_long_form: true } : {}),
               ...(pageToken ? { page_token: pageToken } : {}),
             });
             if (r?.error) { failure = String(r.error); break; }
             quota += Number(r?.quota_units) || 0;
+            const d = (r?.dropped ?? {}) as Record<string, number>;
+            for (const k of Object.keys(dropped) as (keyof typeof dropped)[]) dropped[k] += Number(d[k]) || 0;
             const batch: YouTubeCreator[] = Array.isArray(r?.creators) ? r.creators : [];
             const nextToken = typeof r?.next_page_token === "string" ? r.next_page_token : null;
             let cutShort = false;
@@ -6078,7 +6110,7 @@ serve(async (req) => {
             name,
             label: `Saved ${saved.length} YouTube creator${saved.length === 1 ? "" : "s"}`,
             status: failure && saved.length === 0 ? "error" : "ok",
-            detail: failure ?? `"${query}", ${seen} channels read${requireEmail ? `, ${noEmail} without an email skipped` : ""}`,
+            detail: failure ?? `"${query}", ${seen} channels read${requireEmail ? `, ${noEmail} without an email skipped` : ""}${strict ? `, ${dropped.range + dropped.country + dropped.offer + dropped.format} off-ICP skipped before saving` : ""}`,
           });
 
           if (failure && saved.length === 0) {
@@ -6096,6 +6128,7 @@ serve(async (req) => {
             channels_read: seen,
             ...(requireEmail ? { skipped_without_email: noEmail } : {}),
             skipped_already_saved: already,
+            ...(strict ? { skipped_before_saving: dropped } : {}),
             next_page_token: pageToken,
             ...(skippedRestOfPage ? { skipped_rest_of_page: true } : {}),
             quota_units: quota,
@@ -6106,6 +6139,8 @@ serve(async (req) => {
               email: c.emails?.[0] ?? null,
               subscribers: c.subscribers,
               country: c.country,
+              ...(c.offer ? { offer_evidence: c.offer.evidence } : {}),
+              ...(c.format ? { long_vs_short: c.format.summary } : {}),
               description: String(c.description ?? "").slice(0, 280),
             })),
             note:
@@ -6188,7 +6223,7 @@ ${agentProhibitions(profile?.full_name)}
 - Use send_outreach only for a brand new email you just wrote in the conversation and have not saved as a draft.
 - To identify or verify target COMPANIES (accounts), use search_companies — it returns company name, domain, location and size and saves nothing. Use it when the user asks about companies rather than people, or to resolve a company name/domain before prospecting; then pass that company into find_leads to source contacts there.
 - To source NEW people, use find_leads. If the user describes who they want (any role, industry, company type, or a one-off ask that is not the ICP), pass that description as \`query\` and the search runs broad on it, using the saved ICP only to score/qualify the results. If they just say "find more leads" or "source from my ICP" with no specific target, omit \`query\` to source people matching the saved ICP. It excludes anyone already in the account and advances the result page, so calling it again returns different people. Do not refuse or narrow an off-ICP request; run it as a query and let the ICP score it. Only say you cannot search if there is neither a query nor a saved ICP.
-- YOUTUBE: when the user asks for YouTube creators, YouTubers or channels, or says to search YouTube, use find_youtube_creators and never find_leads. It saves only creators who list an email unless require_email is false. Count only creators it saved; never report a lead as found when it has no email and the user said they must have one. Read each returned description; a channel that plainly does not match what the user asked for does not count toward the total, and you delete it with delete_leads if you have that tool, or name it so the user can.
+- YOUTUBE: when the user asks for YouTube creators, YouTubers or channels, or says to search YouTube, use find_youtube_creators and never find_leads. It saves only creators who list an email unless require_email is false. Put every hard requirement from the user or their ICP into the call so misses are never saved: min_subscribers and max_subscribers for a follower range, countries for places (UK is GB), require_course_or_coaching when they must sell a course or coaching, require_strong_long_form when long-form must beat Shorts. Never save broadly and delete afterwards. When a search saves nothing, try different search words and next_page_token; say plainly how many channels were read and why they were skipped. Count only creators it saved; never report a lead as found when it has no email and the user said they must have one. Read each returned description; a channel that plainly does not match what the user asked for does not count toward the total, and you delete it with delete_leads if you have that tool, or name it so the user can.
 - Never invent leads, metrics, emails or results. Only report what the tools returned.
 - NUMBERS THE USER CANNOT BACK ARE FORBIDDEN. Never put a percentage, multiplier ("3x"), dollar amount, customer/team count, time saving, or "doubled/tripled" claim into an email, a subject line, or a message unless the exact figure came from the user's own business context, a saved proof point, or a tool result. No hedged versions ("up to 80%", "most teams see"). If you have no verified figure, write the point with no quantity at all. If a draft comes back rejected for an invented figure, say so plainly and ask the user for a real proof point instead of regenerating the same claim.
 - Never sign an email with a stand-in identity ("Sender Name", "Your Name", "Your Company"). Use the sender's real name and company, and if you do not have them, say so instead of guessing.

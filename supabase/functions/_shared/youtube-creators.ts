@@ -21,6 +21,9 @@ export const PAGE_TARGET = 25;
 /** The most search.list calls one load makes while filling a page. */
 export const MAX_SEARCH_CALLS = 3;
 
+/** With strict fit checks most channels are dropped, so a load may read this many. */
+export const MAX_STRICT_SEARCH_CALLS = 5;
+
 /** Quota one search.list call (100) plus its channels.list call (1) costs. */
 export const UNITS_PER_SEARCH_CALL = 101;
 
@@ -29,8 +32,14 @@ export const UNITS_PER_SEARCH_CALL = 101;
  * fewer than `target` channels are kept, YouTube has another page, and the
  * call budget is not spent.
  */
-export function shouldFetchMore(kept: number, target: number, calls: number, nextPageToken: string | null): boolean {
-  return kept < target && nextPageToken !== null && calls < MAX_SEARCH_CALLS;
+export function shouldFetchMore(
+  kept: number,
+  target: number,
+  calls: number,
+  nextPageToken: string | null,
+  maxCalls: number = MAX_SEARCH_CALLS,
+): boolean {
+  return kept < target && nextPageToken !== null && calls < maxCalls;
 }
 
 /**
@@ -72,6 +81,10 @@ export interface Creator {
   emails: string[];
   /** Links written in the channel's own public description. */
   links: string[];
+  /** Set when the search was asked to check for a course or coaching offer. */
+  offer?: OfferEvidence;
+  /** Set when the search was asked to compare long-form with Shorts. */
+  format?: FormatSplit;
 }
 
 type Json = Record<string, unknown>;
@@ -193,6 +206,8 @@ export function creatorLeadNote(c: Creator): string {
   if (c.subscribers !== null) parts.push(`${c.subscribers.toLocaleString("en-US")} subscribers`);
   if (c.videos !== null) parts.push(`${c.videos.toLocaleString("en-US")} videos`);
   if (c.country) parts.push(`country ${c.country}`);
+  if (c.offer?.sells && c.offer.evidence) parts.push(`sells a course or coaching: ${c.offer.evidence}`);
+  if (c.format) parts.push(c.format.summary);
   if (c.emails.length) parts.push("email taken from the channel description, not verified");
   return parts.join(" · ");
 }
@@ -212,4 +227,153 @@ export function formatCount(n: number | null): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}K`;
   return String(n);
+}
+
+// ---------------------------------------------------------------------------
+// Strict fit checks, run before anything is saved.
+//
+// The agent used to save every channel that listed an email and judge fit
+// afterwards, so a strict ask ("10k-200k, US/Canada/UK, sells a course, strong
+// long-form") filled a workspace with hundreds of misses it then deleted.
+// These checks let the search drop a channel before it becomes a lead.
+// ---------------------------------------------------------------------------
+
+/** Keep channels at or below a follower ceiling. A hidden count never passes a ceiling. */
+export function atMost(creators: Creator[], maxSubscribers: number | null | undefined): Creator[] {
+  if (!maxSubscribers || maxSubscribers <= 0) return creators;
+  return creators.filter((c) => c.subscribers !== null && c.subscribers <= maxSubscribers);
+}
+
+/**
+ * Keep channels whose own country setting is one of `countries`.
+ *
+ * YouTube's regionCode only biases which results come back; it never limits
+ * them to that country, which is why Will's US/Canada/UK searches kept
+ * returning channels set to India. A channel with no country set does not
+ * pass, because nothing shows where it is.
+ */
+export function inCountries(creators: Creator[], countries: string[] | null | undefined): Creator[] {
+  const wanted = (countries ?? []).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
+  if (!wanted.length) return creators;
+  // YouTube writes the United Kingdom as GB.
+  const set = new Set(wanted.map((c) => (c === "UK" ? "GB" : c)));
+  return creators.filter((c) => c.country !== null && set.has(c.country.toUpperCase()));
+}
+
+/** Countries whose channels mostly publish in English, for relevanceLanguage. */
+const ENGLISH_COUNTRIES = new Set(["US", "CA", "GB", "UK", "AU", "NZ", "IE"]);
+export function relevanceLanguageFor(countries: string[] | null | undefined): string | null {
+  const list = (countries ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean);
+  return list.length > 0 && list.every((c) => ENGLISH_COUNTRIES.has(c)) ? "en" : null;
+}
+
+/**
+ * Sites that sell courses, coaching, memberships or paid calls. A link to one
+ * of these in a creator's own description is direct evidence they sell one.
+ */
+const OFFER_HOSTS = [
+  "kajabi.com", "mykajabi.com", "teachable.com", "thinkific.com", "podia.com", "skool.com",
+  "stan.store", "learnworlds.com", "kartra.com", "samcart.com", "thrivecart.com",
+  "circle.so", "mightynetworks.com", "systeme.io", "clickfunnels.com", "myclickfunnels.com",
+  "gohighlevel.com", "leadconnectorhq.com", "calendly.com", "cal.com", "tidycal.com",
+  "maven.com", "udemy.com", "whop.com",
+];
+
+/** Words in the description that name a paid course or coaching offer. */
+const OFFER_WORDS =
+  /\b(online course|my course|courses?\b|coaching|coach(?:ed|es)? (?:program|you)|1[:-]1|one[- ]on[- ]one|mentorship|masterclass|academy|bootcamp|cohort|accelerator|program(?:me)? (?:to|for|that)|work with me|apply (?:now|here|to work)|book a (?:call|session)|enrol+|enroll)\b/i;
+
+export interface OfferEvidence {
+  /** True only with a link to a selling site, or offer words beside a link to the creator's own site. */
+  sells: boolean;
+  /** What showed it, quoted short, for the agent and the lead note. */
+  evidence: string | null;
+}
+
+/**
+ * Whether the channel's own description shows a course or coaching offer.
+ *
+ * Strict on purpose: "coach" in a title is not an offer. It passes on a link
+ * to a known selling site, or on offer words ("coaching program", "1:1",
+ * "my course", "work with me") together with a link the creator gives.
+ */
+export function offerEvidence(c: Pick<Creator, "description" | "links">): OfferEvidence {
+  const links = c.links ?? [];
+  const host = links.find((l) => OFFER_HOSTS.some((h) => l.toLowerCase().includes(h)));
+  if (host) return { sells: true, evidence: host };
+  const m = (c.description ?? "").match(OFFER_WORDS);
+  const ownLink = links.find((l) => !/youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|facebook\.com|linkedin\.com|spotify\.com|amazon\./i.test(l));
+  if (m && ownLink) return { sells: true, evidence: `"${m[0]}" with ${ownLink}` };
+  return { sells: false, evidence: m ? `"${m[0]}" but no link to an offer` : null };
+}
+
+/** Seconds from an ISO 8601 duration such as PT1H2M3S. */
+export function isoDurationSeconds(iso: string | null | undefined): number | null {
+  const m = (iso ?? "").match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!m) return null;
+  const [, d, h, mi, s] = m.map((x) => Number(x ?? 0));
+  return d * 86400 + h * 3600 + mi * 60 + s;
+}
+
+/** A Short is at most three minutes long. Longer than that counts as long-form. */
+export const SHORT_MAX_SECONDS = 180;
+/** At least this many long videos among recent uploads before long-form can be called strong. */
+export const MIN_LONG_VIDEOS = 5;
+
+export interface FormatSplit {
+  long_videos: number;
+  short_videos: number;
+  long_median_views: number | null;
+  short_median_views: number | null;
+  /** Long-form clearly outperforms short-form, or there is little or no short-form at all. */
+  long_form_strong: boolean;
+  summary: string;
+}
+
+const median = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+};
+
+/**
+ * Compare a channel's recent long videos with its recent Shorts by median views.
+ *
+ * Strong long-form against weak short-form means: at least MIN_LONG_VIDEOS long
+ * videos, and either fewer than 3 Shorts, or long videos' median views at least
+ * twice the Shorts' median.
+ */
+export function formatSplit(videos: unknown): FormatSplit {
+  const items = Array.isArray(obj(videos).items) ? (obj(videos).items as unknown[]) : [];
+  const long: number[] = [];
+  const short: number[] = [];
+  for (const item of items) {
+    const secs = isoDurationSeconds(str(obj(obj(item).contentDetails).duration));
+    const views = num(obj(obj(item).statistics).viewCount);
+    if (secs === null || views === null || secs === 0) continue;
+    (secs <= SHORT_MAX_SECONDS ? short : long).push(views);
+  }
+  const lm = median(long);
+  const sm = median(short);
+  const strong = long.length >= MIN_LONG_VIDEOS &&
+    (short.length < 3 || (lm !== null && sm !== null && lm >= 2 * Math.max(sm, 1)));
+  const summary = `${long.length} long (median ${formatCount(lm)} views) vs ${short.length} Shorts (median ${formatCount(sm)} views) in recent uploads`;
+  return { long_videos: long.length, short_videos: short.length, long_median_views: lm, short_median_views: sm, long_form_strong: strong, summary };
+}
+
+/** A channel's uploads playlist id: UC... becomes UU.... */
+export function uploadsPlaylistId(channelId: string): string | null {
+  return /^UC[A-Za-z0-9_-]{22}$/.test(channelId) ? `UU${channelId.slice(2)}` : null;
+}
+
+/** Video ids from a playlistItems.list response. */
+export function videoIdsFromPlaylist(playlist: unknown): string[] {
+  const items = Array.isArray(obj(playlist).items) ? (obj(playlist).items as unknown[]) : [];
+  const ids: string[] = [];
+  for (const item of items) {
+    const id = str(obj(obj(item).contentDetails).videoId) ?? str(obj(obj(obj(item).snippet).resourceId).videoId);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }

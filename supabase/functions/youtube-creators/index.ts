@@ -29,6 +29,15 @@ import {
   UNITS_PER_SEARCH_CALL,
   YOUTUBE_KEY_SECRET,
   atLeast,
+  atMost,
+  inCountries,
+  relevanceLanguageFor,
+  offerEvidence,
+  formatSplit,
+  uploadsPlaylistId,
+  videoIdsFromPlaylist,
+  MAX_SEARCH_CALLS,
+  MAX_STRICT_SEARCH_CALLS,
   shouldFetchMore,
   type Creator,
   channelIdsFromSearch,
@@ -51,6 +60,13 @@ const Body = z.object({
   max: z.number().int().min(1).max(MAX_CREATORS).optional(),
   country: z.string().regex(/^[A-Za-z]{2}$/).optional(),
   min_subscribers: z.number().int().min(0).max(1_000_000_000).optional(),
+  max_subscribers: z.number().int().min(0).max(1_000_000_000).optional(),
+  // Channels whose own country setting is one of these; "UK" is read as GB.
+  countries: z.array(z.string().regex(/^[A-Za-z]{2}$/)).max(20).optional(),
+  // Strict checks, run before a channel is returned.
+  require_email: z.boolean().optional(),
+  require_offer: z.boolean().optional(),
+  require_long_form: z.boolean().optional(),
   page_token: z.string().max(200).optional(),
   email: z.string().email().max(320).optional(),
   enabled: z.boolean().optional(),
@@ -138,6 +154,15 @@ serve(async (req) => {
     // one, most channels fall under it, so further pages are read until
     // PAGE_TARGET are kept or MAX_SEARCH_CALLS are spent.
     const target = Math.min(b.max ?? PAGE_TARGET, MAX_CREATORS);
+    // Strict asks keep most channels out, so they may read more pages.
+    const strict = Boolean(b.max_subscribers || b.countries?.length || b.require_offer || b.require_long_form);
+    const maxCalls = strict ? MAX_STRICT_SEARCH_CALLS : MAX_SEARCH_CALLS;
+    const lang = relevanceLanguageFor(b.countries);
+    // Each long-form check costs 2 quota units; cap them per load.
+    let formatChecks = 0;
+    const MAX_FORMAT_CHECKS = 25;
+    let extraUnits = 0;
+    const dropped = { range: 0, country: 0, email: 0, offer: 0, format: 0 };
     const creators: Creator[] = [];
     let pageToken: string | null = b.page_token ?? null;
     let nextPageToken: string | null = null;
@@ -149,7 +174,9 @@ serve(async (req) => {
       searchUrl.searchParams.set("type", "channel");
       searchUrl.searchParams.set("q", query);
       searchUrl.searchParams.set("maxResults", String(MAX_CREATORS));
-      if (b.country) searchUrl.searchParams.set("regionCode", b.country.toUpperCase());
+      const region = b.country ?? (b.countries?.length === 1 ? b.countries[0] : undefined);
+      if (region) searchUrl.searchParams.set("regionCode", region.toUpperCase() === "UK" ? "GB" : region.toUpperCase());
+      if (lang) searchUrl.searchParams.set("relevanceLanguage", lang);
       if (pageToken) searchUrl.searchParams.set("pageToken", pageToken);
       searchUrl.searchParams.set("key", key);
 
@@ -182,12 +209,51 @@ serve(async (req) => {
         if (creators.length > 0) { nextPageToken = thisPage; break; }
         return json({ error: youtubeErrorMessage(channelsRes.status, channelsBody) }, 502);
       }
-      for (const c of atLeast(creatorsFromChannels(channelsBody, ids), b.min_subscribers)) {
+      const all = creatorsFromChannels(channelsBody, ids);
+      const inRange = atMost(atLeast(all, b.min_subscribers), b.max_subscribers);
+      dropped.range += all.length - inRange.length;
+      const inPlace = inCountries(inRange, b.countries);
+      dropped.country += inRange.length - inPlace.length;
+      for (const c of inPlace) {
+        if (creators.length >= target) break;
+        if (b.require_email && c.emails.length === 0) { dropped.email++; continue; }
+        if (b.require_offer || b.require_long_form) c.offer = offerEvidence(c);
+        if (b.require_offer && !c.offer?.sells) { dropped.offer++; continue; }
+        if (b.require_long_form) {
+          if (formatChecks >= MAX_FORMAT_CHECKS) break;
+          const playlist = uploadsPlaylistId(c.channel_id);
+          if (!playlist) { dropped.format++; continue; }
+          formatChecks++;
+          const plUrl = new URL(`${API}/playlistItems`);
+          plUrl.searchParams.set("part", "contentDetails");
+          plUrl.searchParams.set("playlistId", playlist);
+          plUrl.searchParams.set("maxResults", "50");
+          plUrl.searchParams.set("key", key);
+          const plRes = await fetch(plUrl);
+          extraUnits++;
+          const vids = plRes.ok ? videoIdsFromPlaylist(await plRes.json().catch(() => ({}))) : [];
+          if (!vids.length) { dropped.format++; continue; }
+          const vUrl = new URL(`${API}/videos`);
+          vUrl.searchParams.set("part", "contentDetails,statistics");
+          vUrl.searchParams.set("id", vids.join(","));
+          vUrl.searchParams.set("key", key);
+          const vRes = await fetch(vUrl);
+          extraUnits++;
+          if (!vRes.ok) { dropped.format++; continue; }
+          c.format = formatSplit(await vRes.json().catch(() => ({})));
+          if (!c.format.long_form_strong) { dropped.format++; continue; }
+        }
         if (!creators.some((k) => k.channel_id === c.channel_id)) creators.push(c);
       }
-    } while (shouldFetchMore(creators.length, target, calls, nextPageToken));
+      if (b.require_long_form && formatChecks >= MAX_FORMAT_CHECKS) break;
+    } while (shouldFetchMore(creators.length, target, calls, nextPageToken, maxCalls));
 
-    return json({ creators, next_page_token: nextPageToken, quota_units: calls * UNITS_PER_SEARCH_CALL });
+    return json({
+      creators,
+      next_page_token: nextPageToken,
+      quota_units: calls * UNITS_PER_SEARCH_CALL + extraUnits,
+      ...(strict || b.require_email ? { dropped } : {}),
+    });
   } catch (err) {
     console.error("youtube-creators error:", err);
     return json({ error: err instanceof Error ? err.message : "Unexpected error" }, 500);
