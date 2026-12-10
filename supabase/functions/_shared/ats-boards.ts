@@ -26,6 +26,13 @@ export interface AtsJob {
   /** ISO date the posting went up or was last touched. */
   date: string;
   url: string | null;
+  /**
+   * When the posting first went up, only when the board says so. `date` can
+   * be a last-edited time and falls back to now when the board gives none,
+   * which is fine for ordering but not for "posted in the last two weeks",
+   * so the signal finder reads this instead.
+   */
+  published?: string | null;
 }
 
 export interface AtsProvider {
@@ -41,6 +48,12 @@ const iso = (v: unknown): string => {
     if (Number.isFinite(t)) return new Date(t).toISOString();
   }
   return new Date().toISOString();
+};
+
+const isoOrNull = (v: unknown): string | null => {
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -62,6 +75,7 @@ export const ATS_PROVIDERS: readonly AtsProvider[] = [
         id: str(j.id),
         title: str(j.title),
         date: iso(j.updated_at ?? j.first_published),
+        published: isoOrNull(j.first_published),
         url: str(j.absolute_url) || null,
       }));
     },
@@ -75,6 +89,7 @@ export const ATS_PROVIDERS: readonly AtsProvider[] = [
         id: str(j.id),
         title: str(j.text),
         date: iso(j.createdAt),
+        published: isoOrNull(j.createdAt),
         url: str(j.hostedUrl) || null,
       }));
     },
@@ -89,6 +104,7 @@ export const ATS_PROVIDERS: readonly AtsProvider[] = [
         id: str(j.id) || str(j.jobUrl) || str(j.title),
         title: str(j.title),
         date: iso(j.publishedAt ?? j.updatedAt),
+        published: isoOrNull(j.publishedAt),
         url: str(j.jobUrl) || null,
       }));
     },
