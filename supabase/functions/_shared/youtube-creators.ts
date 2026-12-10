@@ -210,6 +210,43 @@ export function laterPageWallClock(input: { kept: number; thisPage: string | nul
 export const LATER_PAGE_TIMEOUT_NOTE =
   "The search ran out of time before this page was finished. Pass next_page_token to continue; nothing failed.";
 
+/** A later page YouTube did not answer. Not a quota or key error. */
+export const LATER_PAGE_RETRY_NOTE =
+  "YouTube did not answer for this page. Pass next_page_token to continue; nothing was saved from it.";
+
+/**
+ * The agent passes next_page_token straight back. A real resume token is one
+ * YouTube page plus at most one page of channel ids. Anything longer is rejected
+ * before it is decoded.
+ */
+export const MAX_PAGE_TOKEN_LENGTH = 4_096;
+
+export const PAGE_TOKEN_INVALID =
+  "page_token is not a token from an earlier YouTube search. Call again without it.";
+
+/**
+ * Read the token the model passed back. An oversized or broken resume token
+ * is an error the tool can return. A normal YouTube token is left as-is.
+ */
+export function readPageToken(token: unknown):
+  | { ok: true; pageToken: string | null; skipChannelIds: string[] }
+  | { ok: false; error: string } {
+  if (token == null || token === "") return { ok: true, pageToken: null, skipChannelIds: [] };
+  if (typeof token !== "string") return { ok: false, error: PAGE_TOKEN_INVALID };
+  if (token.length > MAX_PAGE_TOKEN_LENGTH) return { ok: false, error: PAGE_TOKEN_INVALID };
+  if (token.startsWith(RESUME_MARK)) {
+    const rest = token.slice(RESUME_MARK.length);
+    const sep = rest.indexOf(":");
+    if (sep < 0) return { ok: false, error: PAGE_TOKEN_INVALID };
+    try {
+      decodeURIComponent(rest.slice(0, sep));
+    } catch {
+      return { ok: false, error: PAGE_TOKEN_INVALID };
+    }
+  }
+  return { ok: true, ...unpackResumeToken(token) };
+}
+
 /**
  * Two-letter country codes, de-duplicated, capped at MAX_COUNTRY_CODES.
  * The search rejects a longer list outright; capping here lets the caller
@@ -407,6 +444,45 @@ export function youtubeErrorMessage(status: number, body: unknown): string {
   return "YouTube search failed. Try again in a minute.";
 }
 
+/**
+ * A search.list or channels.list failure on a later page.
+ *
+ * Timeouts and 5xx can be read again, so the caller gets the same page token
+ * instead of a failed search. Quota, a bad key, and other 4xx stay errors
+ * on every page, including a later one. The first page has no token to hand
+ * back, so it keeps the error.
+ */
+export function laterPageListFailure(input: {
+  thisPage: string | null;
+  status: number;
+  body: unknown;
+}): { continuable: true; timedOut: boolean; note: string } | { continuable: false } {
+  if (!input.thisPage || !isContinuableListFailure(input.status, input.body)) return { continuable: false };
+  const timedOut = input.status === 0 || input.status === 408 || input.status === 504;
+  return {
+    continuable: true,
+    timedOut,
+    note: timedOut ? LATER_PAGE_TIMEOUT_NOTE : LATER_PAGE_RETRY_NOTE,
+  };
+}
+
+function isContinuableListFailure(status: number, body: unknown): boolean {
+  if (isTerminalYoutubeError(status, body)) return false;
+  if (status === 0 || status === 408 || status === 504) return true;
+  return status >= 500 && status <= 599;
+}
+
+function isTerminalYoutubeError(status: number, body: unknown): boolean {
+  const errors = obj(obj(body).error).errors;
+  const reason = Array.isArray(errors) ? str(obj(errors[0]).reason) : null;
+  if (
+    reason === "quotaExceeded" || reason === "dailyLimitExceeded" ||
+    reason === "keyInvalid" || reason === "API_KEY_INVALID" ||
+    reason === "accessNotConfigured" || reason === "SERVICE_DISABLED"
+  ) return true;
+  return status >= 400 && status < 500 && status !== 408;
+}
+
 /** The note saved on a lead made from a creator, so the follower count travels with it. */
 export function creatorLeadNote(c: Creator): string {
   const parts = [`YouTube channel: ${c.url}`];
@@ -571,6 +647,8 @@ export interface CreatorPageFilter {
   dropped: { email: number; offer: number; format: number; already: number };
   /** Channel ids fully decided. The channel a "stop" landed on is not included. */
   checkedChannelIds: string[];
+  /** Decided ids that were not kept. A re-read skips these and still returns passers. */
+  droppedChannelIds: string[];
   /** True when a long-form check was not started and the rest of the page is unread. */
   cutShort: boolean;
 }
@@ -601,24 +679,27 @@ export async function filterCreatorPage(
   const kept: Creator[] = [];
   const dropped = { email: 0, offer: 0, format: 0, already: 0 };
   const checkedChannelIds: string[] = [];
+  const droppedChannelIds: string[] = [];
+  const drop = (id: string, kind: keyof typeof dropped) => {
+    dropped[kind]++;
+    checkedChannelIds.push(id);
+    droppedChannelIds.push(id);
+  };
   let cutShort = false;
   for (const c of channels) {
     if (skip.has(c.channel_id)) continue;
     if (opts.requireEmail && c.emails.length === 0) {
-      dropped.email++;
-      checkedChannelIds.push(c.channel_id);
+      drop(c.channel_id, "email");
       continue;
     }
     if (opts.requireOffer || opts.requireLongForm) c.offer = offerEvidence(c);
     if (opts.requireOffer && !c.offer?.sells) {
-      dropped.offer++;
-      checkedChannelIds.push(c.channel_id);
+      drop(c.channel_id, "offer");
       continue;
     }
     if (opts.requireLongForm) {
       if (saved.has(c.url)) {
-        dropped.already++;
-        checkedChannelIds.push(c.channel_id);
+        drop(c.channel_id, "already");
         continue;
       }
       const verdict = await opts.longForm?.(c);
@@ -627,15 +708,14 @@ export async function filterCreatorPage(
         break;
       }
       if (verdict !== "pass") {
-        dropped.format++;
-        checkedChannelIds.push(c.channel_id);
+        drop(c.channel_id, "format");
         continue;
       }
     }
     checkedChannelIds.push(c.channel_id);
     if (!kept.some((k) => k.channel_id === c.channel_id)) kept.push(c);
   }
-  return { kept, dropped, checkedChannelIds, cutShort };
+  return { kept, dropped, checkedChannelIds, droppedChannelIds, cutShort };
 }
 
 /** Seconds from an ISO 8601 duration such as PT1H2M3S. */

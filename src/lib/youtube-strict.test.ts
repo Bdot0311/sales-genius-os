@@ -17,6 +17,10 @@ import {
   filterCreatorPage,
   formatSplit,
   hostnameIs,
+  LATER_PAGE_RETRY_NOTE,
+  MAX_PAGE_TOKEN_LENGTH,
+  PAGE_TOKEN_INVALID,
+  laterPageListFailure,
   laterPageWallClock,
   inCountries,
   isAmazonStorefront,
@@ -26,6 +30,7 @@ import {
   loadTimedOut,
   offerEvidence,
   packResumeToken,
+  readPageToken,
   pageTokenAfterScan,
   relevanceLanguageFor,
   resumeChannelIds,
@@ -397,9 +402,37 @@ describe("a later call skips channels already decided", () => {
 
   it("is what the agent packs into next_page_token and unpacks on the next call", () => {
     const AGENT = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
-    expect(AGENT).toContain("unpackResumeToken");
+    expect(AGENT).toContain("readPageToken(args.page_token)");
+    expect(AGENT).toContain("if (!token.ok) return { error: token.error }");
     expect(AGENT).toContain("packResumeToken(pageToken, carryIds)");
     expect(AGENT).toContain("rememberDecided(checked)");
+    expect(AGENT).toContain("rememberDecided(droppedIds)");
+  });
+});
+
+describe("a page token that is too long or broken", () => {
+  it("rejects an oversized token before decoding it", () => {
+    const huge = "yt1:" + "a".repeat(MAX_PAGE_TOKEN_LENGTH);
+    expect(readPageToken(huge)).toEqual({ ok: false, error: PAGE_TOKEN_INVALID });
+    expect(huge.length).toBeGreaterThan(MAX_PAGE_TOKEN_LENGTH);
+  });
+
+  it("rejects a resume token whose page part does not decode", () => {
+    expect(readPageToken("yt1:%E0%A4%A:UCaaaaaaaaaaaaaaaaaaaaaa")).toEqual({ ok: false, error: PAGE_TOKEN_INVALID });
+    expect(readPageToken("yt1:noseparator")).toEqual({ ok: false, error: PAGE_TOKEN_INVALID });
+  });
+
+  it("still accepts a normal token and a packed one", () => {
+    expect(readPageToken(undefined)).toEqual({ ok: true, pageToken: null, skipChannelIds: [] });
+    expect(readPageToken("CAUQAA")).toEqual({ ok: true, pageToken: "CAUQAA", skipChannelIds: [] });
+    const packed = packResumeToken("PAGE2", ["UCaaaaaaaaaaaaaaaaaaaaaa"]);
+    expect(packed!.length).toBeLessThan(MAX_PAGE_TOKEN_LENGTH);
+    expect(readPageToken(packed)).toEqual({
+      ok: true,
+      pageToken: "PAGE2",
+      skipChannelIds: ["UCaaaaaaaaaaaaaaaaaaaaaa"],
+    });
+    expect(readPageToken(1).ok).toBe(false);
   });
 });
 
@@ -422,5 +455,51 @@ describe("a later page that runs out of time is not a failed search", () => {
     const AGENT = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
     expect(AGENT).toContain("searchTimedOut = r?.timed_out === true");
     expect(AGENT).toContain("timed_out: true");
+  });
+
+  it("turns a later-page timeout or 5xx into a continuable result, and keeps quota and 4xx", () => {
+    const quota = { error: { errors: [{ reason: "quotaExceeded" }] } };
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 0, body: {} })).toEqual({
+      continuable: true,
+      timedOut: true,
+      note: LATER_PAGE_TIMEOUT_NOTE,
+    });
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 503, body: {} })).toEqual({
+      continuable: true,
+      timedOut: false,
+      note: LATER_PAGE_RETRY_NOTE,
+    });
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 504, body: {} }).continuable).toBe(true);
+    expect(laterPageListFailure({ thisPage: null, status: 0, body: {} })).toEqual({ continuable: false });
+    expect(laterPageListFailure({ thisPage: null, status: 503, body: {} })).toEqual({ continuable: false });
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 403, body: quota })).toEqual({ continuable: false });
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 400, body: {} })).toEqual({ continuable: false });
+    expect(laterPageListFailure({ thisPage: "PAGE2", status: 429, body: {} })).toEqual({ continuable: false });
+    const FN = readFileSync("supabase/functions/youtube-creators/index.ts", "utf8");
+    const search = FN.indexOf("youtube-creators search.list failed");
+    const channels = FN.indexOf("youtube-creators channels.list failed");
+    expect(FN.indexOf("laterPageListFailure({ thisPage, status: searchRes.status", search)).toBeGreaterThan(search);
+    expect(FN.indexOf("laterPageListFailure({ thisPage, status: channelsRes.status", channels)).toBeGreaterThan(channels);
+    expect(search).toBeLessThan(FN.indexOf('return json({ error: message }, 502)', search));
+    expect(channels).toBeLessThan(FN.indexOf('return json({ error: message }, 502)', channels));
+  });
+
+  it("carries a finished page's drops, not its passers, when the agent reads that page again", async () => {
+    const channels = many(3);
+    const page = await filterCreatorPage(channels, {
+      requireLongForm: true,
+      longForm: (c) => (c.channel_id === channels[1].channel_id ? "fail" : "pass"),
+    });
+    expect(page.droppedChannelIds).toEqual([channels[1].channel_id]);
+    expect(page.kept.map((c) => c.channel_id)).toEqual([channels[0].channel_id, channels[2].channel_id]);
+    const again = await filterCreatorPage(channels, {
+      requireLongForm: true,
+      skipChannelIds: new Set(page.droppedChannelIds),
+      longForm: () => "pass",
+    });
+    expect(again.kept.map((c) => c.channel_id)).toEqual([channels[0].channel_id, channels[2].channel_id]);
+    const AGENT = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+    expect(AGENT).toContain("rememberDecided(droppedIds)");
+    expect(AGENT).toContain("rewound = true");
   });
 });

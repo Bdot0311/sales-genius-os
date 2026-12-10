@@ -65,8 +65,8 @@ import {
   creatorLeadNote,
   nextCreatorPage,
   packResumeToken,
+  readPageToken,
   resumeChannelIds,
-  unpackResumeToken,
   youtubeReadReport,
   type Creator as YouTubeCreator,
   type YoutubeDropCounts,
@@ -6051,8 +6051,9 @@ serve(async (req) => {
 
           // Same function the Leads page uses, with the user's token, so the
           // workspace grant and the YouTube key are checked in one place.
-          const resumed = unpackResumeToken(typeof args.page_token === "string" && args.page_token ? args.page_token : null);
-          let pageToken: string | null = resumed.pageToken;
+          const token = readPageToken(args.page_token);
+          if (!token.ok) return { error: token.error };
+          let pageToken: string | null = token.pageToken;
           const kept: YouTubeCreator[] = [];
           let seen = 0;
           let noEmail = 0;
@@ -6064,14 +6065,16 @@ serve(async (req) => {
           let pageUnfinished = false;
           let quotaStopped = false;
           let searchTimedOut = false;
+          let continuationNote: string | null = null;
+          let rewound = false;
           // Set when this call still needs to read the same page again. If the
           // next round cannot start, the result says the page is unfinished.
           let rereadPending = false;
           // Channel ids already decided on a page we are reading again, so the
           // long-form budget is spent on the unread tail rather than the same channels.
           // Seeded from the previous call's resume token, which carries kept and dropped ids.
-          let skipIds: string[] = resumed.skipChannelIds;
-          let carryIds: string[] = resumed.skipChannelIds;
+          let skipIds: string[] = token.skipChannelIds;
+          let carryIds: string[] = token.skipChannelIds;
           const rememberDecided = (extra: string[]) => {
             carryIds = resumeChannelIds([...skipIds, ...extra]);
           };
@@ -6102,6 +6105,7 @@ serve(async (req) => {
             });
             if (r?.error) { failure = String(r.error); break; }
             searchTimedOut = r?.timed_out === true;
+            continuationNote = typeof r?.note === "string" && r.note ? r.note : null;
             quota += Math.max(0, Math.floor(Number(r?.quota_units) || 0));
             const d = (r?.dropped ?? {}) as Record<string, number>;
             for (const k of Object.keys(dropped) as (keyof typeof dropped)[]) dropped[k] += Number(d[k]) || 0;
@@ -6128,6 +6132,9 @@ serve(async (req) => {
               ? (r.checked_channel_ids as unknown[]).map((id) => String(id)).filter(Boolean)
               : [];
             const fresh = checked.filter((id) => !skipIds.includes(id));
+            const droppedIds = Array.isArray(r?.dropped_channel_ids)
+              ? (r.dropped_channel_ids as unknown[]).map((id) => String(id)).filter(Boolean)
+              : [];
             // The load stopped before the page was finished and this call still
             // wants more. Read the same page again, skipping channels already decided.
             if (unfinished && !cutShort && fresh.length > 0) {
@@ -6151,8 +6158,15 @@ serve(async (req) => {
               } else {
                 const resume = nextCreatorPage(requestedToken, nextToken, true);
                 pageToken = resume.token;
-                if (resume.skippedRestOfPage) skippedRestOfPage = true;
-                carryIds = [];
+                if (resume.skippedRestOfPage) {
+                  skippedRestOfPage = true;
+                  carryIds = [];
+                } else {
+                  // The page was finished, and the next call reads it again.
+                  // Carry only the drops, so passers that were not saved still come back.
+                  rememberDecided(droppedIds);
+                  rewound = true;
+                }
               }
               break;
             }
@@ -6171,7 +6185,9 @@ serve(async (req) => {
           if (rereadPending) pageUnfinished = true;
           // The next call passes this token back unchanged. Decided ids ride
           // along so a re-read does not spend format checks on them again.
-          if (pageUnfinished && !skippedRestOfPage) pageToken = packResumeToken(pageToken, carryIds);
+          if (!skippedRestOfPage && carryIds.length > 0 && (pageUnfinished || rewound)) {
+            pageToken = packResumeToken(pageToken, carryIds);
+          }
           const report = youtubeReadReport({
             seen,
             noEmail,
@@ -6256,7 +6272,7 @@ serve(async (req) => {
               (quotaStopped
                 ? ` Stopped after ${quota} YouTube quota units so one search cannot use the day's allowance.`
                 : "") +
-              (searchTimedOut ? ` ${LATER_PAGE_TIMEOUT_NOTE}` : "") +
+              (continuationNote ? ` ${continuationNote}` : searchTimedOut ? ` ${LATER_PAGE_TIMEOUT_NOTE}` : "") +
               (skippedRestOfPage
                 ? " The last page was only partly read; those remaining channels were not saved, and next_page_token starts at the following page."
                 : pageUnfinished

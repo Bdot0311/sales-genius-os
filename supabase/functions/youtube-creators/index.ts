@@ -49,6 +49,7 @@ import {
   isTimeoutError,
   pageTokenAfterScan,
   laterPageWallClock,
+  laterPageListFailure,
   LATER_PAGE_TIMEOUT_NOTE,
   capCountryCodes,
   filterCreatorPage,
@@ -194,6 +195,8 @@ serve(async (req) => {
     let skippedRestOfPage = false;
     let rereadPage = false;
     let timedOut = false;
+    let retryNote: string | null = null;
+    let firstPageDroppedIds: string[] | null = null;
     let calls = 0;
     const loadStarted = Date.now();
     const skipIds = new Set(b.skip_channel_ids ?? []);
@@ -241,6 +244,13 @@ serve(async (req) => {
         console.error("youtube-creators search.list failed", searchRes.status);
         // A later page failing keeps what the earlier ones found.
         if (creators.length > 0) break;
+        const later = laterPageListFailure({ thisPage, status: searchRes.status, body: searchRes.body });
+        if (later.continuable) {
+          unfinished(thisPage, null);
+          if (later.timedOut) timedOut = true;
+          else retryNote = later.note;
+          break;
+        }
         const message = searchRes.status === 0
           ? "YouTube search timed out. Try again in a minute."
           : youtubeErrorMessage(searchRes.status, searchRes.body);
@@ -279,6 +289,13 @@ serve(async (req) => {
         console.error("youtube-creators channels.list failed", channelsRes.status);
         // Keep what earlier pages found, and point "more" back at this page.
         if (creators.length > 0) { nextPageToken = thisPage; break; }
+        const later = laterPageListFailure({ thisPage, status: channelsRes.status, body: channelsRes.body });
+        if (later.continuable) {
+          unfinished(thisPage, following);
+          if (later.timedOut) timedOut = true;
+          else retryNote = later.note;
+          break;
+        }
         const message = channelsRes.status === 0
           ? "YouTube search timed out. Try again in a minute."
           : youtubeErrorMessage(channelsRes.status, channelsRes.body);
@@ -353,6 +370,7 @@ serve(async (req) => {
       dropped.format += page.dropped.format;
       alreadySaved += page.dropped.already;
       checkedChannelIds.push(...page.checkedChannelIds);
+      if (firstPageDroppedIds === null) firstPageDroppedIds = page.droppedChannelIds;
       for (const c of page.kept) {
         if (!creators.some((k) => k.channel_id === c.channel_id)) creators.push(c);
       }
@@ -373,6 +391,8 @@ serve(async (req) => {
       ...(rereadPage ? { page_unfinished: true, checked_channel_ids: checkedChannelIds } : {}),
       ...(skippedRestOfPage ? { skipped_rest_of_page: true } : {}),
       ...(timedOut ? { timed_out: true, note: LATER_PAGE_TIMEOUT_NOTE } : {}),
+      ...(retryNote ? { note: retryNote } : {}),
+      ...(firstPageDroppedIds?.length ? { dropped_channel_ids: firstPageDroppedIds } : {}),
       ...(cappedCountries.omitted.length ? {
         countries_note: `Only the first ${countries.length} countries were applied; left off ${cappedCountries.omitted.join(", ")} because a search accepts at most ${MAX_COUNTRY_CODES}.`,
       } : {}),
