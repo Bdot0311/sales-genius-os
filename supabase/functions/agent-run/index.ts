@@ -34,7 +34,7 @@ import {
 import { isGarbageEmail, isTruncatedModelOutput } from "../_shared/draft-context.ts";
 import { AI_SMART, aiFetch } from "../_shared/ai-provider.ts";
 import { capToolsToTier, resolveAgentTier } from "../_shared/agent-tier-scope.ts";
-import { accountAutonomy } from "../_shared/account-autonomy.ts";
+import { approvalModeForRun } from "../_shared/account-autonomy.ts";
 import { secretsEqual } from "../_shared/internal-auth.ts";
 import { remainingAgentReplies } from "../_shared/agent-reply-limit.ts";
 import { notifyAgentRunFinished, notifyMeetingRequested } from "../_shared/notify-events.ts";
@@ -591,28 +591,20 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
     const cfgValueProps = Array.isArray(config.value_props) ? config.value_props : [];
     const cfgValuePropsText = cfgValueProps.join("\n");
 
-    // Run mode: "approval" queues drafts for human review, "autonomous" sends directly.
-    // An event run is not a person clicking Run. The body must not choose the
-    // mode, or a caller that can name the agent could force a send. The mode
-    // comes from the account setting. resolveAgentTier already turns a failed
-    // plan read into free, which stays on approval.
-    let eventAsksFirst = true;
-    if (eventRun) {
-      const { data: autonomyProfile, error: autonomyError } = await adminClient
-        .from("profiles").select("agent_autonomy").eq("id", user.id).maybeSingle();
-      eventAsksFirst = accountAutonomy({
-        tier: agentTier,
-        profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
-        profileReadFailed: Boolean(autonomyError),
-      }) !== "autonomous";
-    }
-    const approvalMode = eventRun
-      ? eventAsksFirst
-      : reqBody.mode === "approval"
-      ? true
-      : reqBody.mode === "autonomous"
-      ? false
-      : (agentConfig as any).approval_mode !== false;
+    // One profile read covers event runs and a person clicking Run. An explicit
+    // approval always asks. Autonomous is allowed only when the account setting
+    // says so, whether the body asked for it or left the mode off. An event run
+    // ignores the body, so a caller that can name the agent cannot force a send.
+    // resolveAgentTier already turns a failed plan read into free.
+    const { data: autonomyProfile, error: autonomyError } = await adminClient
+      .from("profiles").select("agent_autonomy").eq("id", user.id).maybeSingle();
+    const approvalMode = approvalModeForRun({
+      eventRun,
+      requestedMode: typeof reqBody.mode === "string" ? reqBody.mode : null,
+      tier: agentTier,
+      profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
+      profileReadFailed: Boolean(autonomyError),
+    });
 
     let pendingApprovals = 0;
 

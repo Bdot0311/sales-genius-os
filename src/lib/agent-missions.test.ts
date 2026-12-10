@@ -414,6 +414,61 @@ describe("a mission pass", () => {
     expect(cursor.sends).toBe(1);
   });
 
+  it("a team member stays on approval even on a paid autonomous account", async () => {
+    const admin = base();
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    admin.tables.team_members = [{ member_user_id: userId, status: "active", role: "member" }];
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual([]);
+    const cursor = admin.tables.agent_mission_runs[0].cursor as { waiting: unknown[] };
+    expect(cursor.waiting).toHaveLength(1);
+  });
+
+  it("a workspace admin on that same account still schedules", async () => {
+    const admin = base();
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    admin.tables.team_members = [{ member_user_id: userId, status: "active", role: "admin" }];
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual(["sent"]);
+  });
+
+  it("a failed role read stays on approval", async () => {
+    const admin = base({ team_members: { message: "permission denied" } });
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual([]);
+  });
+
   it("a free plan stays on approval even when the profile and the mission say send", async () => {
     const admin = base();
     admin.tables.subscriptions[0].plan = "free";

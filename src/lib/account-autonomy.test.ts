@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { accountAutonomy } from "../../supabase/functions/_shared/account-autonomy";
+import { accountAutonomy, approvalModeForRun } from "../../supabase/functions/_shared/account-autonomy";
 import { agentTierForPlan, resolveAgentTier } from "../../supabase/functions/_shared/agent-tier-scope";
 import { AGENT_TIERS, getAgentTier, type PlanType } from "./plan-features";
 
@@ -17,6 +17,52 @@ describe("account autonomy", () => {
       expect(accountAutonomy({ tier, profileAutonomy: "approval" }), tier).toBe("approval");
       expect(accountAutonomy({ tier, profileAutonomy: null }), tier).toBe("approval");
     }
+  });
+
+  it("a run body cannot force a send the account does not allow", () => {
+    expect(approvalModeForRun({
+      eventRun: false,
+      requestedMode: "autonomous",
+      tier: "free",
+      profileAutonomy: "autonomous",
+    })).toBe(true);
+    expect(approvalModeForRun({
+      eventRun: false,
+      requestedMode: "autonomous",
+      tier: "pro",
+      profileAutonomy: "approval",
+    })).toBe(true);
+    expect(approvalModeForRun({
+      eventRun: false,
+      requestedMode: "autonomous",
+      tier: "pro",
+      profileAutonomy: "autonomous",
+    })).toBe(false);
+    expect(approvalModeForRun({
+      eventRun: false,
+      requestedMode: null,
+      tier: "pro",
+      profileAutonomy: "autonomous",
+    })).toBe(false);
+    expect(approvalModeForRun({
+      eventRun: false,
+      requestedMode: "approval",
+      tier: "pro",
+      profileAutonomy: "autonomous",
+    })).toBe(true);
+    expect(approvalModeForRun({
+      eventRun: true,
+      requestedMode: "autonomous",
+      tier: "free",
+      profileAutonomy: "autonomous",
+    })).toBe(true);
+    expect(approvalModeForRun({
+      eventRun: true,
+      requestedMode: "autonomous",
+      tier: "pro",
+      profileAutonomy: "approval",
+      profileReadFailed: true,
+    })).toBe(true);
   });
 
   it("stays on approval for the free plan, an unknown plan, and a failed read", () => {
@@ -69,7 +115,7 @@ describe("account autonomy", () => {
     expect(RUNNER).toContain("accountAutonomy(");
     expect(RUNNER).toContain("profileReadFailed: Boolean(autonomyError)");
     expect(RUNNER).toContain("tierReadFailed: Boolean(subscriptionError)");
-    expect(RUNNER).toContain('sendHold.hold ? "approval"');
+    expect(RUNNER).toContain('sendHold.hold || !canAutopilotMission(actor) ? "approval"');
     expect(RUNNER).not.toContain("effectiveMode(");
     expect(MISSIONS).toContain("accountAutonomy(");
     expect(MISSIONS).not.toContain('value="autopilot"');

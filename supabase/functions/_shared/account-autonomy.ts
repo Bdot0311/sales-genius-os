@@ -25,3 +25,22 @@ export function accountAutonomy(input: {
   if (!PAID_TIERS.has(tier)) return "approval";
   return input.profileAutonomy === "autonomous" ? "autonomous" : "approval";
 }
+
+/**
+ * True when this run must ask before it sends.
+ *
+ * An explicit approval always asks. Otherwise the account setting decides,
+ * including when the caller omitted a mode or asked for autonomous. An event
+ * run ignores the requested mode: the body cannot force a send.
+ */
+export function approvalModeForRun(input: {
+  eventRun: boolean;
+  requestedMode?: string | null;
+  tier: string | null | undefined;
+  profileAutonomy: string | null | undefined;
+  profileReadFailed?: boolean;
+  tierReadFailed?: boolean;
+}): boolean {
+  if (!input.eventRun && input.requestedMode === "approval") return true;
+  return accountAutonomy(input) !== "autonomous";
+}

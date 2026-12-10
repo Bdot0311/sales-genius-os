@@ -13,6 +13,7 @@ import { loadDraftWorkspace } from "./draft-context.ts";
 import { contentHash, gatePromptHash, rubricPromptHash } from "./prompt-versions.ts";
 import {
   AGENT_MISSIONS_FLAG,
+  canAutopilotMission,
   clampLeadCap,
   clampSendCap,
   icpSearchFilters,
@@ -31,6 +32,7 @@ import {
   zonedParts,
   zonedTimeToUtc,
   type KnownLead,
+  type MissionActor,
 } from "./agent-mission-logic.ts";
 
 export interface MissionStepResult {
@@ -123,6 +125,19 @@ export async function runMissionItem(deps: {
   const { data: subscription, error: subscriptionError } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
   const plan = String(subscription?.plan ?? "free");
   const { data: autonomyProfile, error: autonomyError } = await admin.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+  // A client insert rewrites user_id to the workspace owner. A service-role
+  // save does not, so a team member's own paid plan and profile can otherwise
+  // send. A failed role read is not treated as the owner.
+  const { data: membership, error: actorError } = await admin
+    .from("team_members").select("role").eq("member_user_id", userId).eq("status", "active").limit(1).maybeSingle();
+  const role = String((membership as { role?: string } | null)?.role ?? "");
+  const actor: MissionActor = actorError
+    ? "none"
+    : !membership
+      ? "owner"
+      : role === "admin" || role === "member"
+        ? role
+        : "none";
 
   const stop = async (status: string, reason: string) => {
     const cursor = asCursor(run.cursor);
@@ -215,15 +230,14 @@ export async function runMissionItem(deps: {
   });
   const sendCap = clampSendCap(plan, Number(mission.daily_send_cap ?? 10), clampLeadCap(plan, Number(mission.daily_lead_cap ?? 10)));
   // The mission row's own mode is not the send switch. Deliverability holds
-  // still force approval. A failed profile or plan read does too.
-  const mode = sendHold.hold ? "approval" : (
-    accountAutonomy({
-      tier: plan,
-      profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
-      profileReadFailed: Boolean(autonomyError),
-      tierReadFailed: Boolean(subscriptionError),
-    }) === "autonomous" ? "autopilot" : "approval"
-  );
+  // still force approval, and so does a member. A failed profile or plan read does too.
+  const accountSends = accountAutonomy({
+    tier: plan,
+    profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
+    profileReadFailed: Boolean(autonomyError),
+    tierReadFailed: Boolean(subscriptionError),
+  }) === "autonomous";
+  const mode = sendHold.hold || !canAutopilotMission(actor) ? "approval" : (accountSends ? "autopilot" : "approval");
 
   if (cursor.phase === "search") {
     if (outOfTime()) return { action: "continue" };
