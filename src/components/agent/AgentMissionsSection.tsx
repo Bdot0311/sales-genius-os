@@ -7,9 +7,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { FeatureAccessLocked } from "@/components/access/FeatureAccessRequest";
 import { useAgentMissions } from "@/hooks/use-agent-missions";
+import { useSubscription } from "@/hooks/use-subscription";
+import { getAgentTier, type PlanType } from "@/lib/plan-features";
 import { AgentStepList } from "@/components/agent/AgentStepList";
 import type { StepEvent } from "../../../supabase/functions/_shared/agent-step-present";
 import { normalizeDays } from "../../../supabase/functions/_shared/agent-mission-logic";
+import { accountAutonomy } from "../../../supabase/functions/_shared/account-autonomy.ts";
 
 interface MissionRow {
   id: string;
@@ -61,7 +64,6 @@ const DAYS = [
 const blank = {
   name: "",
   goal: "",
-  mode: "approval",
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   days: [1, 2, 3, 4, 5],
   run_hour: 7,
@@ -77,6 +79,9 @@ const blank = {
 
 export function AgentMissionsSection({ agentId }: { agentId: string }) {
   const { enabled, loading } = useAgentMissions();
+  const { subscription, loading: planLoading } = useSubscription();
+  const [profileAutonomy, setProfileAutonomy] = useState<string | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
   const [missions, setMissions] = useState<MissionRow[] | null>(null);
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [icps, setIcps] = useState<Named[]>([]);
@@ -105,6 +110,29 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
     if (enabled) void load();
   }, [enabled, load]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    (async () => {
+      const { data: session } = await supabase.auth.getSession();
+      const userId = session.session?.user.id;
+      if (!userId) return;
+      const { data, error } = await supabase.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
+      if (cancelled) return;
+      setProfileFailed(Boolean(error));
+      setProfileAutonomy(data?.agent_autonomy ?? null);
+    })();
+    return () => { cancelled = true; };
+  }, [enabled]);
+
+  const shownAutonomy = accountAutonomy({
+    tier: getAgentTier((subscription?.plan ?? "free") as PlanType).id,
+    profileAutonomy,
+    profileReadFailed: profileFailed,
+    tierReadFailed: planLoading,
+  });
+  const modeLabel = shownAutonomy === "autonomous" ? "Full autonomy" : "Ask before acting";
+
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -120,7 +148,6 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
       user_id: userId,
       name: form.name.trim(),
       goal: form.goal.trim(),
-      mode: form.mode,
       timezone: form.timezone || "UTC",
       days_of_week: days,
       run_hour: form.run_hour,
@@ -166,7 +193,6 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
     setForm({
       name: mission.name,
       goal: mission.goal,
-      mode: mission.mode,
       timezone: mission.timezone,
       days: mission.days_of_week,
       run_hour: mission.run_hour,
@@ -201,7 +227,7 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
               <PanelHeader>
                 <PanelTitle>{editing ? "Edit mission" : "New mission"}</PanelTitle>
                 <PanelDescription>
-                  Approval leaves drafts for you. Autopilot queues them in the outbox, and the usual sender still enforces every cap.
+                  Sends follow the agent mode on the AI Agent page. This mission does not choose its own.
                 </PanelDescription>
               </PanelHeader>
               <PanelBody className="grid gap-4 md:grid-cols-2">
@@ -214,11 +240,10 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
                   <Textarea id="mission-goal" value={form.goal} onChange={(event) => setForm({ ...form, goal: event.target.value })} placeholder="Find 10 good-fit leads a day that match the ICP, research them, and draft a first touch." />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="mission-mode">Mode</Label>
-                  <select id="mission-mode" className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value })}>
-                    <option value="approval">Approval</option>
-                    <option value="autopilot">Autopilot</option>
-                  </select>
+                  <Label id="mission-mode-label">Agent mode</Label>
+                  <p id="mission-mode" aria-labelledby="mission-mode-label" className="text-sm text-muted-foreground">
+                    {modeLabel}. Change this on the AI Agent page. It applies to every mission.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="mission-icp">ICP</Label>
@@ -307,7 +332,7 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
                     <PanelDescription>
                       {mission.status === "active" ? "Running" : mission.status === "paused" ? "Paused" : "Stopped"}
                       {" · "}
-                      {mission.mode === "autopilot" ? "Autopilot" : "Approval"}
+                      {modeLabel}
                       {mission.next_run_at ? ` · Next ${new Date(mission.next_run_at).toLocaleString()}` : ""}
                     </PanelDescription>
                   </PanelHeader>

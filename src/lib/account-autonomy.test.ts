@@ -7,6 +7,8 @@ import { AGENT_TIERS, getAgentTier, type PlanType } from "./plan-features";
 const AGENT = readFileSync("src/pages/Agent.tsx", "utf8");
 const CHAT = readFileSync("src/pages/AgentChat.tsx", "utf8");
 const SERVER = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+const RUNNER = readFileSync("supabase/functions/_shared/agent-mission-runner.ts", "utf8");
+const MISSIONS = readFileSync("src/components/agent/AgentMissionsSection.tsx", "utf8");
 
 describe("account autonomy", () => {
   it("is autonomous only for a paid tier whose profile says so", () => {
@@ -61,6 +63,17 @@ describe("account autonomy", () => {
     expect(CHAT).toContain("tierReadFailed: planLoading");
     expect(CHAT).not.toMatch(/\{autonomy === "autonomous"/);
     expect(CHAT).toContain("if (!error && data?.agent_autonomy === \"autonomous\")");
+  });
+
+  it("scheduled missions use the same rule and the screen cannot pick a different one", () => {
+    expect(RUNNER).toContain("accountAutonomy(");
+    expect(RUNNER).toContain("profileReadFailed: Boolean(autonomyError)");
+    expect(RUNNER).toContain("tierReadFailed: Boolean(subscriptionError)");
+    expect(RUNNER).toContain('sendHold.hold ? "approval"');
+    expect(RUNNER).not.toContain("effectiveMode(");
+    expect(MISSIONS).toContain("accountAutonomy(");
+    expect(MISSIONS).not.toContain('value="autopilot"');
+    expect(MISSIONS).not.toContain("mode: form.mode");
   });
 
   it("the chat turn fails a bad profile or plan read closed to approval", () => {

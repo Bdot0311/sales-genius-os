@@ -7,6 +7,7 @@
  * spends anything or schedules anything.
  */
 
+import { accountAutonomy } from "./account-autonomy.ts";
 import { draftForLead, toDraftSettings, type DraftResult } from "./draft-one.ts";
 import { loadDraftWorkspace } from "./draft-context.ts";
 import { contentHash, gatePromptHash, rubricPromptHash } from "./prompt-versions.ts";
@@ -14,7 +15,6 @@ import {
   AGENT_MISSIONS_FLAG,
   clampLeadCap,
   clampSendCap,
-  effectiveMode,
   icpSearchFilters,
   planCaps,
   isProviderError,
@@ -120,8 +120,9 @@ export async function runMissionItem(deps: {
 
   const { data: flag } = await admin.from("feature_flags").select("is_enabled").eq("name", AGENT_MISSIONS_FLAG).maybeSingle();
   const { data: grant } = await admin.from("agent_mission_grants").select("enabled").eq("user_id", userId).maybeSingle();
-  const { data: subscription } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
+  const { data: subscription, error: subscriptionError } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
   const plan = String(subscription?.plan ?? "free");
+  const { data: autonomyProfile, error: autonomyError } = await admin.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
 
   const stop = async (status: string, reason: string) => {
     const cursor = asCursor(run.cursor);
@@ -213,7 +214,16 @@ export async function runMissionItem(deps: {
     usedByWorkspace: Number(usedByOthers ?? 0) + cursor.leads,
   });
   const sendCap = clampSendCap(plan, Number(mission.daily_send_cap ?? 10), clampLeadCap(plan, Number(mission.daily_lead_cap ?? 10)));
-  const mode = sendHold.hold ? "approval" : effectiveMode(String(mission.mode), plan);
+  // The mission row's own mode is not the send switch. Deliverability holds
+  // still force approval. A failed profile or plan read does too.
+  const mode = sendHold.hold ? "approval" : (
+    accountAutonomy({
+      tier: plan,
+      profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
+      profileReadFailed: Boolean(autonomyError),
+      tierReadFailed: Boolean(subscriptionError),
+    }) === "autonomous" ? "autopilot" : "approval"
+  );
 
   if (cursor.phase === "search") {
     if (outOfTime()) return { action: "continue" };
@@ -410,8 +420,6 @@ export async function runMissionItem(deps: {
       reason = verdict.reason;
     } else if (sendHold.hold) {
       reason = sendHold.reason ?? "New emails wait for approval right now.";
-    } else if (mode === "approval" && String(mission.mode) === "autopilot") {
-      reason = "This plan queues drafts for approval. Auto-send stays off.";
     }
     if (allow) {
       const when = scheduleInsideWindow({

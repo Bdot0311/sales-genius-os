@@ -116,6 +116,15 @@ export const ROADMAP: RoadmapItem[] = [
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-10-agent-mode-unattended",
+    date: "2026-12-10",
+    title: "Unattended runs follow agent mode",
+    summary: "Reply handling and scheduled missions use the same setting as chat.",
+    items: [
+      { tag: "improved", title: "Replies and missions share agent mode", description: "Event-driven replies and scheduled missions now use Ask before acting or Full autonomy from the AI Agent page. A mission no longer has its own autopilot switch. Full autonomy stays on paid plans.", href: "/dashboard/agent" },
+    ],
+  },
+  {
     id: "2026-12-09-agent-mode",
     date: "2026-12-09",
     title: "One agent mode for all your agents",

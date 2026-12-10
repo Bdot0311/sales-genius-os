@@ -126,13 +126,19 @@ describe("always-on agent events", () => {
     expect(AGENT_RUN).toMatch(/runLeadGen = false;\s*runOutreach = false;/);
   });
 
-  it("an event run cannot override the agent's approval mode", () => {
+  it("an event run takes the account setting and ignores the request body", () => {
     const at = AGENT_RUN.indexOf("const approvalMode = eventRun");
     expect(at).toBeGreaterThan(-1);
     const block = AGENT_RUN.slice(at, AGENT_RUN.indexOf("let pendingApprovals", at));
     const eventBranch = block.split(":")[0];
     expect(eventBranch).not.toContain("reqBody.mode");
-    expect(block).toContain("(agentConfig as any).approval_mode !== false");
+    expect(eventBranch).not.toContain("approval_mode");
+    expect(eventBranch).toContain("eventAsksFirst");
+    const decision = AGENT_RUN.slice(AGENT_RUN.lastIndexOf("accountAutonomy(", at), at);
+    expect(decision).toContain("profileReadFailed:");
+    expect(decision).not.toContain("reqBody.mode");
+    expect(decision).not.toContain("approval_mode");
+    expect(block).toContain('reqBody.mode === "autonomous"');
   });
 
   it("does not pick a reply agent the plan would then refuse to let answer", () => {
