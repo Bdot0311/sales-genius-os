@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { ICPLookalikesDialog } from "@/components/dashboard/ICPLookalikesDialog";
 import { ICPValidationPanel } from "@/components/dashboard/ICPValidationPanel";
 import { IcpVersionHistory } from "@/components/dashboard/IcpVersionHistory";
+import { SignalLeadsPanel } from "@/components/dashboard/SignalLeadsPanel";
 
 // ─── Option catalogs ─────────────────────────────────────────────────────────
 const INDUSTRY_OPTIONS = [
@@ -548,6 +549,8 @@ const ICP = () => {
             </div>
           </Panel>
         )}
+
+        {!isLoading && profiles.length > 0 && <SignalLeadsPanel />}
       </div>
 
       {/* Advanced Editor Sheet */}

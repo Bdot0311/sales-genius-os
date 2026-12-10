@@ -65,7 +65,7 @@ describe("admins are metered, not gated", () => {
 
   it("every gate that refuses a request still lets them through", () => {
     expect(SEARCH).toContain("if (!isAdmin && subscription?.account_status === 'locked')");
-    expect(SEARCH).toContain("if (!isAdmin && dailyUsed >= planConfig.dailySearchLimit)");
+    expect(SEARCH).toContain("if (!isAdmin && !prepaidBySignalFinder && dailyUsed >= planConfig.dailySearchLimit)");
     expect(SEARCH).toContain("if (!isAdmin && chargesPerSearch && remainingCredits <= 0)");
   });
 

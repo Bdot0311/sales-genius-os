@@ -627,6 +627,24 @@ serve(async (req) => {
     }
     const user = { id: userId };
 
+    /*
+     * The signal finder pays per saved lead, not per lookup.
+     *
+     * It looks up the buyer at every company whose job posts match, and most
+     * lookups end with no verified email and nothing saved. Charging those
+     * would bill users for the finder's misses, so the finder takes exactly
+     * one credit itself when it saves a lead, and its lookups here move no
+     * credit and no daily count. Only an internal caller can ask for this,
+     * and only for a job the finder itself opened (goal 'signal_leads'), so a
+     * signed-in user cannot set the flag to search for free.
+     */
+    let prepaidBySignalFinder = false;
+    if (caller.internal && (filters as Record<string, unknown>)?.billing === 'per_saved_lead') {
+      const { data: finderJob } = await supabase
+        .from('agent_jobs').select('goal').eq('id', jobId).eq('user_id', userId).maybeSingle();
+      prepaidBySignalFinder = finderJob?.goal === 'signal_leads';
+    }
+
     // The stated ICP, loaded once and used to score every result in this
     // search. Without it the ICP score was a generic seniority table that gave
     // the same answer to every user regardless of who they actually sell to.
@@ -733,7 +751,7 @@ serve(async (req) => {
       // Check daily limit. Counted for admins below, never enforced against
       // them: the cap is there to bound provider spend on customer accounts,
       // and an admin hitting it mid-support-session helps nobody.
-      if (!isAdmin && dailyUsed >= planConfig.dailySearchLimit) {
+      if (!isAdmin && !prepaidBySignalFinder && dailyUsed >= planConfig.dailySearchLimit) {
         console.log('Daily limit reached:', { userId: user.id, dailyUsed, limit: planConfig.dailySearchLimit });
         await updateUsageEvent(supabase, usageEventId, 'error', 0, 'daily_limit_reached');
         return new Response(
@@ -753,7 +771,7 @@ serve(async (req) => {
       // exception: it cannot reveal at all, so metering it per reveal would
       // meter nothing. Its allowance is per search, exactly as the pricing page
       // advertises it ("100 lead searches / month").
-      chargesPerSearch = userPlan === 'free';
+      chargesPerSearch = userPlan === 'free' && !prepaidBySignalFinder;
 
       const remainingCredits = subscription?.search_credits_remaining ?? planConfig.monthlySearchCredits;
       if (!isAdmin && chargesPerSearch && remainingCredits <= 0) {
@@ -776,7 +794,9 @@ serve(async (req) => {
       // is a rate limit, not a charge, and it is what bounds provider spend now
       // that paid searching costs no credits. The lock lives in the database
       // function: this request does not write a balance it read earlier.
-      const metered = await applySearchMeter(asMeterClient(supabase), {
+      const metered = prepaidBySignalFinder
+        ? { applied: true, credits: null, daily: null, reason: undefined as string | undefined }
+        : await applySearchMeter(asMeterClient(supabase), {
         userId: user.id,
         creditDelta: chargesPerSearch ? -1 : 0,
         dailyDelta: 1,
@@ -820,7 +840,7 @@ serve(async (req) => {
       const newDailyUsed = metered.daily ?? dailyUsed + 1;
       const newRemaining = metered.credits ?? remainingCredits;
       if (chargesPerSearch && metered.applied) creditBalanceAfter = newRemaining;
-      dailyWasCounted = metered.applied;
+      dailyWasCounted = metered.applied && !prepaidBySignalFinder;
       creditWasCharged = metered.applied && chargesPerSearch;
 
       // Update the audit row with the actual credit impact of this search.
