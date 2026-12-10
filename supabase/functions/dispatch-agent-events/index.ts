@@ -7,9 +7,10 @@
  * is:
  *
  *  - reply_received: the reply agent runs its reply phase now, through
- *    agent-run, with the same grounding, spam checks and approval mode as a
- *    scheduled run. Approval mode drafts the answer for approval; autopilot
- *    sends it. One run per user covers every reply that arrived together.
+ *    agent-run, with the same grounding and spam checks as a scheduled run.
+ *    The account agent mode decides the send: approval drafts the answer,
+ *    full autonomy sends it. The request body cannot choose. One run per
+ *    user covers every reply that arrived together.
  *    At most one wave of users per call, and only while a full run still fits
  *    inside the cron's deadline. The rest go back to pending without an
  *    attempt spent, because a killed call used to fail them untried.

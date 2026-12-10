@@ -12,12 +12,10 @@ import { allowedActions, clampDailyCap } from "./visitor-automation.ts";
 import { featureEnabled, VISITOR_FLAG } from "./visitor-identity.ts";
 import {
   AGENT_MISSIONS_FLAG,
-  canAutopilotMission,
   canEditMission,
   clampLeadCap,
   clampSendCap,
   clampSpendCap,
-  effectiveMode,
   nextRunAt,
   normalizeDays,
   parseClock,
@@ -123,9 +121,9 @@ export const OUTBOUND_TOOL_DEFS = [
     min_confidence: num, actions: strList, sequence_id: str, daily_cap: num,
   }),
   fn("list_agent_missions", "List standing agent missions, their status, caps and the latest run summary. Empty when agent missions are off for this workspace."),
-  fn("save_agent_mission", "Create or update one standing mission for an agent: goal, schedule, send window, approval or autopilot, and daily caps. Does not turn the feature on.", {
+  fn("save_agent_mission", "Create or update one standing mission for an agent: goal, schedule, send window and daily caps. Sends follow the account agent mode. Does not turn the feature on.", {
     mission_id: str, agent_config_id: str, icp_profile_id: str, sequence_id: str, name: str, goal: str,
-    mode: { type: "string", enum: ["autopilot", "approval"] }, timezone: str, days_of_week: { type: "array", items: { type: "number" } },
+    timezone: str, days_of_week: { type: "array", items: { type: "number" } },
     run_hour: num, run_minute: num, send_window_start: str, send_window_end: str,
     daily_lead_cap: num, daily_send_cap: num, daily_spend_cap_usd: num,
   }),
@@ -472,17 +470,12 @@ export async function runOutboundTool(
       if (!(await missionWritesAllowed(admin, userId))) return { error: "Agent missions are off for this workspace." };
       const { data: subscription } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
       const plan = String(subscription?.plan ?? "free");
-      const mode = args.mode === "autopilot" ? "autopilot" : "approval";
       const actor = await missionActor(admin, userId);
       if (!canEditMission(actor)) return { error: "You cannot edit missions for this workspace." };
-      if (mode === "autopilot" && !canAutopilotMission(actor)) {
-        return { error: "Only the workspace owner or an admin can turn on autopilot." };
-      }
       const leadCap = clampLeadCap(plan, Number(args.daily_lead_cap ?? 10));
       const row: Record<string, unknown> = {
         name: String(args.name ?? "").trim().slice(0, 120),
         goal: String(args.goal ?? "").trim().slice(0, 2000),
-        mode,
         timezone: safeTimeZone(typeof args.timezone === "string" ? args.timezone : "UTC"),
         days_of_week: normalizeDays(Array.isArray(args.days_of_week) ? args.days_of_week.map(Number) : [1, 2, 3, 4, 5]),
         run_hour: Math.max(0, Math.min(23, Math.round(Number(args.run_hour ?? 7)))),
@@ -515,8 +508,8 @@ export async function runOutboundTool(
         if (!owned) return { error: "That sequence is not in this workspace." };
         row.sequence_id = String(args.sequence_id);
       }
-      const note = effectiveMode(mode, plan) === "approval" && mode === "autopilot"
-        ? "Saved. This plan queues drafts for approval. Auto-send stays off."
+      const note = args.mode != null
+        ? "Saved. Sends follow the agent mode on the AI Agent page, not a per-mission switch."
         : "";
       if (args.mission_id) {
         const saved = await updateOwned("agent_missions", args.mission_id, row, "Updated mission");
@@ -533,12 +526,6 @@ export async function runOutboundTool(
       if (!canEditMission(actor)) return { error: "You cannot edit missions for this workspace." };
       const status = String(args.status ?? "");
       if (!["active", "paused", "stopped"].includes(status)) return { error: "status must be active, paused or stopped" };
-      if (status === "active") {
-        const { data: currentMode } = await admin.from("agent_missions").select("mode").eq("id", String(args.mission_id ?? "")).eq("user_id", userId).maybeSingle();
-        if (currentMode?.mode === "autopilot" && !canAutopilotMission(actor)) {
-          return { error: "Only the workspace owner or an admin can resume autopilot." };
-        }
-      }
       const row: Record<string, unknown> = {
         status,
         pause_reason: status === "active" ? null : String(args.reason ?? (status === "paused" ? "Paused by you." : "Stopped.")),

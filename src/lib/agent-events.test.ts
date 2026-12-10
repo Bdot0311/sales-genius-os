@@ -106,7 +106,7 @@ describe("always-on agent events", () => {
     expect(sendHoldDecision({ sent: 20, bounced: 2, openAlerts: 0 }).hold).toBe(true);
     expect(sendHoldDecision({ sent: 20, bounced: 0, openAlerts: 0 }).hold).toBe(false);
     expect(RUNNER).toMatch(/openAlerts: 0,/);
-    expect(RUNNER).toMatch(/sendHold\.hold \? "approval"/);
+    expect(RUNNER).toMatch(/sendHold\.hold \|\| !canAutopilotMission\(actor\) \? "approval"/);
   });
 
   it("fires events from replies, bounces and alerts, once each", () => {
@@ -126,13 +126,16 @@ describe("always-on agent events", () => {
     expect(AGENT_RUN).toMatch(/runLeadGen = false;\s*runOutreach = false;/);
   });
 
-  it("an event run cannot override the agent's approval mode", () => {
-    const at = AGENT_RUN.indexOf("const approvalMode = eventRun");
+  it("an event run and a manual run both take the account setting", () => {
+    const at = AGENT_RUN.indexOf("const approvalMode = approvalModeForRun");
     expect(at).toBeGreaterThan(-1);
     const block = AGENT_RUN.slice(at, AGENT_RUN.indexOf("let pendingApprovals", at));
-    const eventBranch = block.split(":")[0];
-    expect(eventBranch).not.toContain("reqBody.mode");
-    expect(block).toContain("(agentConfig as any).approval_mode !== false");
+    expect(block).toContain("eventRun");
+    expect(block).toContain("requestedMode:");
+    expect(block).toContain("profileReadFailed:");
+    expect(block).not.toContain("approval_mode");
+    expect(block).not.toContain('reqBody.mode === "autonomous"');
+    expect(AGENT_RUN.slice(0, at).split("from(\"profiles\")").length - 1).toBe(1);
   });
 
   it("does not pick a reply agent the plan would then refuse to let answer", () => {

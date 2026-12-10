@@ -229,7 +229,10 @@ describe("a mission pass", () => {
   const runId = "33333333-3333-4333-8333-333333333333";
   const leadId = "44444444-4444-4444-8444-444444444444";
 
-  function adminFor(seed: Record<string, Record<string, unknown>[]>) {
+  function adminFor(
+    seed: Record<string, Record<string, unknown>[]>,
+    readErrors: Record<string, { message: string }> = {},
+  ) {
     const tables: Record<string, Record<string, unknown>[]> = structuredClone(seed);
     const scheduled: string[] = [];
     const from = (table: string) => {
@@ -250,7 +253,7 @@ describe("a mission pass", () => {
         in: () => api,
         order: () => api,
         limit: () => api,
-        maybeSingle: async () => ({ data: matched()[0] ?? null, error: null }),
+        maybeSingle: async () => ({ data: matched()[0] ?? null, error: readErrors[table] ?? null }),
         single: async () => ({ data: pendingInsert ? { id: `${table}-id`, ...pendingInsert } : matched()[0], error: null }),
         insert: (values: Record<string, unknown>) => {
           pendingInsert = values;
@@ -285,7 +288,7 @@ describe("a mission pass", () => {
     };
   }
 
-  const base = () => adminFor({
+  const base = (readErrors: Record<string, { message: string }> = {}) => adminFor({
     agent_missions: [{
       id: missionId,
       user_id: userId,
@@ -317,7 +320,7 @@ describe("a mission pass", () => {
     agent_configs: [{ id: "agent-1", user_id: userId, tone: "professional", company_context: "We help warehouses", value_props: [] }],
     profiles: [{ id: userId, full_name: "Blair", company_name: "Outreign", email: "blair@outreign.io" }],
     sending_accounts: [{ email: "blair@outreign.io", integration_id: "int-1", user_id: userId }],
-  });
+  }, readErrors);
 
   const job = { id: "job-1", user_id: userId, total: 10 };
   const item = { id: "item-1", payload: { mission_id: missionId, run_id: runId } };
@@ -374,9 +377,10 @@ describe("a mission pass", () => {
     expect(cursor.phase).toBe("report");
   });
 
-  it("does not schedule an autopilot draft that invents a figure", async () => {
+  it("does not schedule an autonomous draft that invents a figure", async () => {
     const admin = base();
-    admin.tables.agent_missions[0].mode = "autopilot";
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.agent_missions[0].mode = "approval";
     const scheduled: string[] = [];
     await runMissionItem({
       admin,
@@ -390,9 +394,10 @@ describe("a mission pass", () => {
     expect(scheduled).toEqual([]);
   });
 
-  it("schedules a clear autopilot draft inside the window", async () => {
+  it("schedules a clear draft when the account is autonomous, ignoring the mission mode", async () => {
     const admin = base();
-    admin.tables.agent_missions[0].mode = "autopilot";
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.agent_missions[0].mode = "approval";
     const times: string[] = [];
     await runMissionItem({
       admin,
@@ -407,5 +412,104 @@ describe("a mission pass", () => {
     expect(inSendWindow(new Date(times[0]), "UTC", "08:00", "17:00")).toBe(true);
     const cursor = admin.tables.agent_mission_runs[0].cursor as { sends: number };
     expect(cursor.sends).toBe(1);
+  });
+
+  it("a team member stays on approval even on a paid autonomous account", async () => {
+    const admin = base();
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    admin.tables.team_members = [{ member_user_id: userId, status: "active", role: "member" }];
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual([]);
+    const cursor = admin.tables.agent_mission_runs[0].cursor as { waiting: unknown[] };
+    expect(cursor.waiting).toHaveLength(1);
+  });
+
+  it("a workspace admin on that same account still schedules", async () => {
+    const admin = base();
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    admin.tables.team_members = [{ member_user_id: userId, status: "active", role: "admin" }];
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual(["sent"]);
+  });
+
+  it("a failed role read stays on approval", async () => {
+    const admin = base({ team_members: { message: "permission denied" } });
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.subscriptions[0].plan = "pro";
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual([]);
+  });
+
+  it("a free plan stays on approval even when the profile and the mission say send", async () => {
+    const admin = base();
+    admin.tables.subscriptions[0].plan = "free";
+    admin.tables.profiles[0].agent_autonomy = "autonomous";
+    admin.tables.agent_missions[0].mode = "autopilot";
+    const scheduled: string[] = [];
+    await runMissionItem({
+      admin,
+      job,
+      item,
+      invokeFn: async () => ({}),
+      scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+      draftLead: async () => draft,
+      now: new Date("2026-11-17T15:00:00.000Z"),
+    });
+    expect(scheduled).toEqual([]);
+    const cursor = admin.tables.agent_mission_runs[0].cursor as { waiting: unknown[] };
+    expect(cursor.waiting).toHaveLength(1);
+  });
+
+  it("a failed profile or plan read stays on approval", async () => {
+    const run = async (readErrors: Record<string, { message: string }>) => {
+      const admin = base(readErrors);
+      admin.tables.subscriptions[0].plan = "elite";
+      admin.tables.profiles[0].agent_autonomy = "autonomous";
+      admin.tables.agent_missions[0].mode = "autopilot";
+      const scheduled: string[] = [];
+      await runMissionItem({
+        admin,
+        job,
+        item,
+        invokeFn: async () => ({}),
+        scheduleDraft: async () => { scheduled.push("sent"); return { id: "row", scheduledAt: "" }; },
+        draftLead: async () => draft,
+        now: new Date("2026-11-17T15:00:00.000Z"),
+      });
+      expect(scheduled).toEqual([]);
+      const cursor = admin.tables.agent_mission_runs[0].cursor as { waiting: unknown[] };
+      expect(cursor.waiting).toHaveLength(1);
+    };
+    await run({ profiles: { message: "permission denied" } });
+    await run({ subscriptions: { message: "timeout" } });
   });
 });

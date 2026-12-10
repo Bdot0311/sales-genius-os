@@ -423,7 +423,7 @@ export const TOOL_CATALOG: Record<string, string> = {
   save_visitor_site: "Create or edit a Visitor Intelligence site, domains, consent and exclusions.",
   save_visitor_rule: "Create or edit a visitor automation rule. It can find contacts, enrich, research, score, draft, or enroll paused. It cannot send.",
   list_agent_missions: "Read standing agent missions, their schedule and the latest run.",
-  save_agent_mission: "Create or edit a standing mission: goal, schedule, send window, caps, approval or autopilot.",
+  save_agent_mission: "Create or edit a standing mission: goal, schedule, send window and caps. Sends follow the account agent mode.",
   set_agent_mission_status: "Pause, resume or stop a standing mission.",
   classify_reply: "Tag an inbound reply (interested, objection, unsubscribe...) or mark it read.",
   list_sending_accounts: "See sending mailboxes: status, limits, sent today, reputation, warm-up.",
