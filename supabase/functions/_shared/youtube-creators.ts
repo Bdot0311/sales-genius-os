@@ -148,6 +148,69 @@ export function pageTokenAfterScan(
 }
 
 /**
+ * Decided channel ids carried on the resume token. One YouTube page is 50
+ * channels, which is enough for the page being re-read and small enough to
+ * hand back through the model.
+ */
+export const MAX_RESUME_CHANNEL_IDS = 50;
+
+const RESUME_MARK = "yt1:";
+
+/** The most recent decided ids, de-duplicated. Kept and dropped both count. */
+export function resumeChannelIds(ids: readonly unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of ids) {
+    const id = String(item ?? "").trim();
+    if (!id || id.length > 80 || /[,\s]/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.slice(-MAX_RESUME_CHANNEL_IDS);
+}
+
+/**
+ * A page token the next find_youtube_creators call can pass straight back.
+ * With no decided ids it is the YouTube token unchanged. With ids, the next
+ * call reads the same page and skips channels already kept or dropped.
+ */
+export function packResumeToken(pageToken: string | null, channelIds: readonly unknown[]): string | null {
+  const ids = resumeChannelIds(channelIds);
+  if (ids.length === 0) return pageToken;
+  return `${RESUME_MARK}${encodeURIComponent(pageToken ?? "")}:${ids.join(",")}`;
+}
+
+export function unpackResumeToken(token: string | null | undefined): {
+  pageToken: string | null;
+  skipChannelIds: string[];
+} {
+  if (!token) return { pageToken: null, skipChannelIds: [] };
+  if (!token.startsWith(RESUME_MARK)) return { pageToken: token, skipChannelIds: [] };
+  const rest = token.slice(RESUME_MARK.length);
+  const sep = rest.indexOf(":");
+  if (sep < 0) return { pageToken: token, skipChannelIds: [] };
+  let page = "";
+  try {
+    page = decodeURIComponent(rest.slice(0, sep));
+  } catch {
+    return { pageToken: token, skipChannelIds: [] };
+  }
+  return { pageToken: page || null, skipChannelIds: resumeChannelIds(rest.slice(sep + 1).split(",")) };
+}
+
+/**
+ * The 20s load budget ran out after a later page was requested and nothing
+ * on this load was kept. That is not a failed search: the caller still has
+ * this page's token and can read it again.
+ */
+export function laterPageWallClock(input: { kept: number; thisPage: string | null }): boolean {
+  return input.kept === 0 && Boolean(input.thisPage);
+}
+
+export const LATER_PAGE_TIMEOUT_NOTE =
+  "The search ran out of time before this page was finished. Pass next_page_token to continue; nothing failed.";
+
+/**
  * Two-letter country codes, de-duplicated, capped at MAX_COUNTRY_CODES.
  * The search rejects a longer list outright; capping here lets the caller
  * say which codes were left off instead of failing the whole request.

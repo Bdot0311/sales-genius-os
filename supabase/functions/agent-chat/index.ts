@@ -59,10 +59,14 @@ import {
   AGENT_YOUTUBE_QUOTA_BUDGET,
   MAX_COUNTRY_CODES,
   MAX_SKIP_CHANNEL_IDS,
+  LATER_PAGE_TIMEOUT_NOTE,
   canStartYoutubeLoad,
   capCountryCodes,
   creatorLeadNote,
   nextCreatorPage,
+  packResumeToken,
+  resumeChannelIds,
+  unpackResumeToken,
   youtubeReadReport,
   type Creator as YouTubeCreator,
   type YoutubeDropCounts,
@@ -6047,7 +6051,8 @@ serve(async (req) => {
 
           // Same function the Leads page uses, with the user's token, so the
           // workspace grant and the YouTube key are checked in one place.
-          let pageToken: string | null = typeof args.page_token === "string" && args.page_token ? args.page_token : null;
+          const resumed = unpackResumeToken(typeof args.page_token === "string" && args.page_token ? args.page_token : null);
+          let pageToken: string | null = resumed.pageToken;
           const kept: YouTubeCreator[] = [];
           let seen = 0;
           let noEmail = 0;
@@ -6058,12 +6063,18 @@ serve(async (req) => {
           let skippedRestOfPage = false;
           let pageUnfinished = false;
           let quotaStopped = false;
+          let searchTimedOut = false;
           // Set when this call still needs to read the same page again. If the
           // next round cannot start, the result says the page is unfinished.
           let rereadPending = false;
           // Channel ids already decided on a page we are reading again, so the
           // long-form budget is spent on the unread tail rather than the same channels.
-          let skipIds: string[] = [];
+          // Seeded from the previous call's resume token, which carries kept and dropped ids.
+          let skipIds: string[] = resumed.skipChannelIds;
+          let carryIds: string[] = resumed.skipChannelIds;
+          const rememberDecided = (extra: string[]) => {
+            carryIds = resumeChannelIds([...skipIds, ...extra]);
+          };
           // A strict ask drops most channels before saving, so it reads more pages,
           // but one tool call stays near the old quota ceiling.
           for (let round = 0; round < (strict ? 6 : 4) && kept.length < want; round++) {
@@ -6090,6 +6101,7 @@ serve(async (req) => {
               ...(skipIds.length ? { skip_channel_ids: skipIds } : {}),
             });
             if (r?.error) { failure = String(r.error); break; }
+            searchTimedOut = r?.timed_out === true;
             quota += Math.max(0, Math.floor(Number(r?.quota_units) || 0));
             const d = (r?.dropped ?? {}) as Record<string, number>;
             for (const k of Object.keys(dropped) as (keyof typeof dropped)[]) dropped[k] += Number(d[k]) || 0;
@@ -6120,6 +6132,7 @@ serve(async (req) => {
             // wants more. Read the same page again, skipping channels already decided.
             if (unfinished && !cutShort && fresh.length > 0) {
               skipIds = [...skipIds, ...fresh].slice(-MAX_SKIP_CHANNEL_IDS);
+              rememberDecided(fresh);
               // The first page has no token. On any later page, next_page_token
               // is that page, so the next load does not start over.
               if (r?.skipped_rest_of_page === true) pageToken = requestedToken;
@@ -6130,6 +6143,7 @@ serve(async (req) => {
             if (cutShort) {
               if (unfinished) {
                 pageUnfinished = true;
+                rememberDecided(checked);
                 // skipped_rest_of_page means the token is already the following
                 // page and the unread tail of the first page cannot be fetched.
                 if (r?.skipped_rest_of_page === true) skippedRestOfPage = true;
@@ -6138,20 +6152,26 @@ serve(async (req) => {
                 const resume = nextCreatorPage(requestedToken, nextToken, true);
                 pageToken = resume.token;
                 if (resume.skippedRestOfPage) skippedRestOfPage = true;
+                carryIds = [];
               }
               break;
             }
             if (unfinished) {
               pageUnfinished = true;
+              rememberDecided(checked);
               if (r?.skipped_rest_of_page === true) skippedRestOfPage = true;
               pageToken = nextToken ?? requestedToken;
               break;
             }
             const resume = nextCreatorPage(requestedToken, nextToken, false);
             pageToken = resume.token;
+            carryIds = [];
             if (!pageToken) break;
           }
           if (rereadPending) pageUnfinished = true;
+          // The next call passes this token back unchanged. Decided ids ride
+          // along so a re-read does not spend format checks on them again.
+          if (pageUnfinished && !skippedRestOfPage) pageToken = packResumeToken(pageToken, carryIds);
           const report = youtubeReadReport({
             seen,
             noEmail,
@@ -6213,6 +6233,7 @@ serve(async (req) => {
             ...(pageUnfinished ? { page_unfinished: true } : {}),
             ...(countriesNote ? { countries_note: countriesNote } : {}),
             ...(quotaStopped ? { quota_capped: true } : {}),
+            ...(searchTimedOut ? { timed_out: true } : {}),
             quota_units: quota,
             creators: saved.map(({ lead_id, c }) => ({
               lead_id,
@@ -6235,12 +6256,11 @@ serve(async (req) => {
               (quotaStopped
                 ? ` Stopped after ${quota} YouTube quota units so one search cannot use the day's allowance.`
                 : "") +
+              (searchTimedOut ? ` ${LATER_PAGE_TIMEOUT_NOTE}` : "") +
               (skippedRestOfPage
                 ? " The last page was only partly read; those remaining channels were not saved, and next_page_token starts at the following page."
                 : pageUnfinished
-                  ? (pageToken
-                    ? " The last page was only partly checked. next_page_token reads that same page again; channels already saved are skipped."
-                    : " The first page was only partly checked. Call again without a page token to read the rest; channels already saved are skipped.")
+                  ? " The last page was only partly checked. Pass next_page_token to read it again; channels already decided, kept or dropped, are skipped."
                   : ""),
           };
         }

@@ -12,9 +12,12 @@ import {
   atMost,
   canStartYoutubeLoad,
   capCountryCodes,
+  LATER_PAGE_TIMEOUT_NOTE,
+  MAX_RESUME_CHANNEL_IDS,
   filterCreatorPage,
   formatSplit,
   hostnameIs,
+  laterPageWallClock,
   inCountries,
   isAmazonStorefront,
   isTimeoutError,
@@ -22,8 +25,11 @@ import {
   linkHostname,
   loadTimedOut,
   offerEvidence,
+  packResumeToken,
   pageTokenAfterScan,
   relevanceLanguageFor,
+  resumeChannelIds,
+  unpackResumeToken,
   uploadsPlaylistId,
   videoIdsFromPlaylist,
   withinQuota,
@@ -346,5 +352,75 @@ describe("the search and the agent use those guards", () => {
     expect(AGENT).toContain("page_unfinished");
     expect(AGENT).toContain("pageToken = requestedToken");
     expect(FN).toContain("capCountryCodes");
+  });
+});
+
+describe("a later call skips channels already decided", () => {
+  it("carries kept and dropped channel ids on the resume token", async () => {
+    const channels = many(3);
+    const kept = channels[0].channel_id;
+    const dropped = channels[1].channel_id;
+    const token = packResumeToken("PAGE2", [kept, dropped]);
+    const again = unpackResumeToken(token);
+    expect(again.pageToken).toBe("PAGE2");
+    expect(again.skipChannelIds).toEqual([kept, dropped]);
+    let checks = 0;
+    const page = await filterCreatorPage(channels, {
+      requireLongForm: true,
+      skipChannelIds: new Set(again.skipChannelIds),
+      longForm: () => {
+        checks++;
+        return "fail";
+      },
+    });
+    expect(checks).toBe(1);
+    expect(page.kept).toHaveLength(0);
+    expect(page.dropped.format).toBe(1);
+    expect(page.checkedChannelIds).toEqual([channels[2].channel_id]);
+  });
+
+  it("leaves a plain YouTube token alone and caps the carried ids at one page", () => {
+    expect(unpackResumeToken("CAUQAA+=")).toEqual({ pageToken: "CAUQAA+=", skipChannelIds: [] });
+    expect(unpackResumeToken(null)).toEqual({ pageToken: null, skipChannelIds: [] });
+    const ids = Array.from({ length: 80 }, (_, i) => `UC${String(i).padStart(22, "b")}`);
+    const packed = packResumeToken("PAGE9", ids);
+    const back = unpackResumeToken(packed!);
+    expect(back.pageToken).toBe("PAGE9");
+    expect(back.skipChannelIds).toEqual(ids.slice(-MAX_RESUME_CHANNEL_IDS));
+    expect(MAX_RESUME_CHANNEL_IDS).toBe(50);
+    expect(packed!.length).toBeLessThan(2_000);
+    // The first page has no YouTube token. The decided ids still travel.
+    const first = unpackResumeToken(packResumeToken(null, [ids[0], ids[0]]));
+    expect(first).toEqual({ pageToken: null, skipChannelIds: [ids[0]] });
+    expect(resumeChannelIds(["", "bad id", ids[1]])).toEqual([ids[1]]);
+  });
+
+  it("is what the agent packs into next_page_token and unpacks on the next call", () => {
+    const AGENT = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+    expect(AGENT).toContain("unpackResumeToken");
+    expect(AGENT).toContain("packResumeToken(pageToken, carryIds)");
+    expect(AGENT).toContain("rememberDecided(checked)");
+  });
+});
+
+describe("a later page that runs out of time is not a failed search", () => {
+  it("is continuable only when nothing was kept and the page has a token", () => {
+    expect(laterPageWallClock({ kept: 0, thisPage: "PAGE2" })).toBe(true);
+    expect(laterPageWallClock({ kept: 0, thisPage: null })).toBe(false);
+    expect(laterPageWallClock({ kept: 4, thisPage: "PAGE2" })).toBe(false);
+    expect(LATER_PAGE_TIMEOUT_NOTE).toContain("next_page_token");
+    expect(LATER_PAGE_TIMEOUT_NOTE).toContain("nothing failed");
+  });
+
+  it("returns that note from the search instead of the timeout error", () => {
+    const FN = readFileSync("supabase/functions/youtube-creators/index.ts", "utf8");
+    const clock = FN.indexOf("laterPageWallClock({ kept: creators.length, thisPage })");
+    const error = FN.indexOf('return json({ error: "YouTube search timed out. Try again in a minute." }, 502)', clock);
+    expect(clock).toBeGreaterThan(-1);
+    expect(error).toBeGreaterThan(clock);
+    expect(FN).toContain("timed_out: true, note: LATER_PAGE_TIMEOUT_NOTE");
+    const AGENT = readFileSync("supabase/functions/agent-chat/index.ts", "utf8");
+    expect(AGENT).toContain("searchTimedOut = r?.timed_out === true");
+    expect(AGENT).toContain("timed_out: true");
   });
 });

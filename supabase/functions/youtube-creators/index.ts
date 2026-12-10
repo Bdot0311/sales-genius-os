@@ -48,6 +48,8 @@ import {
   loadTimedOut,
   isTimeoutError,
   pageTokenAfterScan,
+  laterPageWallClock,
+  LATER_PAGE_TIMEOUT_NOTE,
   capCountryCodes,
   filterCreatorPage,
   type Creator,
@@ -191,6 +193,7 @@ serve(async (req) => {
     let nextPageToken: string | null = null;
     let skippedRestOfPage = false;
     let rereadPage = false;
+    let timedOut = false;
     let calls = 0;
     const loadStarted = Date.now();
     const skipIds = new Set(b.skip_channel_ids ?? []);
@@ -254,6 +257,13 @@ serve(async (req) => {
       }
       // The search unit is already counted. channels.list is the +1 inside it.
       if (loadTimedOut(loadStarted, Date.now())) {
+        // A later page with nothing kept can be read again. The first page
+        // has no token to hand back, so that one is still an error.
+        if (laterPageWallClock({ kept: creators.length, thisPage })) {
+          unfinished(thisPage, following);
+          timedOut = true;
+          break;
+        }
         if (creators.length === 0) return json({ error: "YouTube search timed out. Try again in a minute." }, 502);
         unfinished(thisPage, following);
         break;
@@ -362,6 +372,7 @@ serve(async (req) => {
       ...(alreadySaved > 0 ? { already_saved: alreadySaved } : {}),
       ...(rereadPage ? { page_unfinished: true, checked_channel_ids: checkedChannelIds } : {}),
       ...(skippedRestOfPage ? { skipped_rest_of_page: true } : {}),
+      ...(timedOut ? { timed_out: true, note: LATER_PAGE_TIMEOUT_NOTE } : {}),
       ...(cappedCountries.omitted.length ? {
         countries_note: `Only the first ${countries.length} countries were applied; left off ${cappedCountries.omitted.join(", ")} because a search accepts at most ${MAX_COUNTRY_CODES}.`,
       } : {}),
