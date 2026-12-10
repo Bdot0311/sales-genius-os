@@ -39,8 +39,9 @@ function harness(script: GhostScript = {}) {
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
     if (url.includes("/newsletters/")) {
-      return new Response(JSON.stringify({ newsletters: script.newsletters ?? [{ id: "nl_1" }] }), { status: 200 });
+      return new Response(JSON.stringify({ newsletters: script.newsletters ?? [{ id: "nl_1", name: "The Signal Standard" }] }), { status: 200 });
     }
+    if (url.includes("/integrity-token/")) return new Response("tok_1", { status: 200 });
     if (method === "POST") {
       return new Response(script.postBody ?? JSON.stringify({ members: [{ id: "created" }] }), {
         status: script.postStatus ?? 201,
@@ -121,39 +122,34 @@ describe("newsletter subscribe", () => {
     expect(url.hash).toBe("");
   });
 
-  it("does not create a member who is already on the list", async () => {
+  it("does not email or add an address that is already a member", async () => {
     const { handler, calls } = harness({ members: [{ id: "already", email: "jane+news@example.com" }] });
     const response = await handler(post({ email: "jane+news@example.com" }));
-    const existingBody = await response.json();
-    expect(existingBody).toEqual({ success: true });
+    expect(await response.json()).toEqual({ success: true });
     expect(memberCalls(calls, "POST")).toEqual([]);
-    const created = harness();
-    const createdResponse = await created.handler(post({ email: "jane+news@example.com" }));
-    expect(await createdResponse.json()).toEqual(existingBody);
-    expect(JSON.parse(memberCalls(created.calls, "POST")[0].body!)).toEqual({
-      members: [{
-        email: "jane+news@example.com",
-        labels: ["outreign-landing"],
-        newsletters: [{ id: "nl_1" }],
-      }],
-    });
   });
 
-  it("answers success when Ghost rejects the create as a duplicate member", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { handler, calls } = harness({ postStatus: 422, postBody: DUPLICATE_BODY });
+  it("sends a confirmation email instead of adding a new member directly", async () => {
+    const { handler, calls } = harness();
     const response = await handler(post({ email: "jane+news@example.com" }));
-    expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
-    expect(memberCalls(calls, "POST")).toHaveLength(1);
-    expect(logged).not.toHaveBeenCalled();
-    logged.mockRestore();
+    const posts = memberCalls(calls, "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("https://thesignalstandard.app/members/api/send-magic-link/");
+    expect(posts.some((c) => c.url.includes("connector-gateway"))).toBe(false);
+    expect(JSON.parse(posts[0].body!)).toEqual({
+      email: "jane+news@example.com",
+      emailType: "signup",
+      labels: ["outreign-landing"],
+      newsletters: [{ name: "The Signal Standard" }],
+      integrityToken: "tok_1",
+    });
   });
 
   it("keeps other Ghost failures generic", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const duplicateWordedDifferently = harness({
-      postStatus: 422,
+      postStatus: 400,
       postBody: JSON.stringify({ errors: [{ message: "Invalid email address" }] }),
     });
     const rejected = await duplicateWordedDifferently.handler(post({ email: "jane@example.com" }));

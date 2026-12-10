@@ -1,5 +1,7 @@
-// Public landing-page signup. A new member and an existing one get the same
-// { success: true }, so the response never reveals membership.
+// Public landing-page signup with double opt-in. A new address gets Ghost's
+// signup confirmation email and becomes a member only after clicking it, so
+// nobody can subscribe someone else. A new member and an existing one get the
+// same { success: true }, so the response never reveals membership.
 //
 // Filter values stay inside quoted NQL and are percent-encoded. The email
 // check allows +, &, # and other query characters; a raw + is decoded as a
@@ -8,6 +10,7 @@
 export const NEWSLETTER_SUBSCRIBE_LIMIT = { max: 10, windowSeconds: 3600 } as const;
 
 const GHOST_GATEWAY = "https://connector-gateway.lovable.dev/ghost";
+export const DEFAULT_GHOST_SITE_URL = "https://thesignalstandard.app";
 // Quotes and whitespace stay rejected. They would break the quoted NQL value
 // after the gateway decodes the query string.
 const EMAIL_RE = /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/;
@@ -16,6 +19,7 @@ export interface NewsletterSubscribeEnv {
   lovableKey: string | undefined;
   connectionKey: string | undefined;
   newsletterSlug: string | undefined;
+  siteUrl?: string | undefined;
 }
 
 export interface NewsletterSubscribeDeps {
@@ -35,12 +39,6 @@ class GhostRequestError extends Error {
   constructor(readonly status: number, readonly responseBody: string) {
     super(`Ghost [${status}]`);
   }
-}
-
-function memberAlreadyExists(error: unknown): boolean {
-  return error instanceof GhostRequestError
-    && error.status === 422
-    && /member already exists/i.test(error.responseBody);
 }
 
 /** Quoted NQL filter, with the value percent-encoded via URLSearchParams. */
@@ -99,23 +97,34 @@ export function createNewsletterSubscribeHandler(deps: NewsletterSubscribeDeps) 
       return JSON.parse(text) as T;
     };
 
+    const siteUrl = (env.siteUrl || DEFAULT_GHOST_SITE_URL).replace(/\/+$/, "");
+
     try {
-      const { newsletters } = await ghost<{ newsletters: { id: string }[] }>(ghostFilterPath("newsletters", "slug", slug));
-      const newsletterId = newsletters?.[0]?.id;
-      if (!newsletterId) throw new Error("newsletter missing");
-      // Existing members keep their own subscription choices.
+      const { newsletters } = await ghost<{ newsletters: { id: string; name?: string }[] }>(ghostFilterPath("newsletters", "slug", slug));
+      const newsletter = newsletters?.[0];
+      if (!newsletter?.id) throw new Error("newsletter missing");
+      // Existing members keep their own subscription choices and get no email.
       const found = await ghost<{ members: unknown[] }>(ghostFilterPath("members", "email", email));
       if (!found.members?.length) {
+        // Recent Ghost versions require an integrity token for public signups;
+        // older ones do not issue one, so a missing token is not fatal.
+        let integrityToken: string | undefined;
         try {
-          await ghost("/members/", "POST", {
-            members: [{ email, labels: ["outreign-landing"], newsletters: [{ id: newsletterId }] }],
-          });
-        } catch (error) {
-          // Lookup can still miss (a create that landed between the two calls).
-          // A duplicate is the same outcome as "already a member": success, and
-          // no signal that the address was already on the list.
-          if (!memberAlreadyExists(error)) throw error;
-        }
+          const tokenResponse = await deps.fetch(`${siteUrl}/members/api/integrity-token/`);
+          if (tokenResponse.ok) integrityToken = (await tokenResponse.text()).trim() || undefined;
+        } catch { /* optional */ }
+        const sent = await deps.fetch(`${siteUrl}/members/api/send-magic-link/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            emailType: "signup",
+            labels: ["outreign-landing"],
+            ...(newsletter.name ? { newsletters: [{ name: newsletter.name }] } : {}),
+            ...(integrityToken ? { integrityToken } : {}),
+          }),
+        });
+        if (!sent.ok) throw new GhostRequestError(sent.status, await sent.text());
       }
       return json({ success: true });
     } catch (error) {

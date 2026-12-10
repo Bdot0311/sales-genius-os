@@ -11,6 +11,7 @@ Deno.serve(createNewsletterSubscribeHandler({
     lovableKey: Deno.env.get("LOVABLE_API_KEY"),
     connectionKey: Deno.env.get("GHOST_API_KEY"),
     newsletterSlug: Deno.env.get("GHOST_NEWSLETTER_SLUG"),
+    siteUrl: Deno.env.get("GHOST_SITE_URL"),
   }),
   rateLimit,
   clientIp,
