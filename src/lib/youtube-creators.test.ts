@@ -229,7 +229,8 @@ describe("a search fills a page and keeps loading on scroll", () => {
     expect(shouldFetchMore(PAGE_TARGET, PAGE_TARGET, 1, "tok")).toBe(false);
     expect(shouldFetchMore(7, PAGE_TARGET, 1, null)).toBe(false);
     expect(shouldFetchMore(7, PAGE_TARGET, MAX_SEARCH_CALLS, "tok")).toBe(false);
-    expect(FN).toContain("while (shouldFetchMore(creators.length, target, calls, nextPageToken))");
+    expect(FN).toContain("while (shouldFetchMore(creators.length, target, calls, nextPageToken, maxCalls))");
+    expect(shouldFetchMore(7, PAGE_TARGET, MAX_SEARCH_CALLS, "tok", MAX_SEARCH_CALLS + 2)).toBe(true);
   });
 
   it("caps one load's quota at a few hundred units of the free 10,000", () => {
