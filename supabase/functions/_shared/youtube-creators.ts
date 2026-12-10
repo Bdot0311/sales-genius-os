@@ -28,6 +28,66 @@ export const MAX_STRICT_SEARCH_CALLS = 5;
 export const UNITS_PER_SEARCH_CALL = 101;
 
 /**
+ * Per YouTube HTTP call. A format check that exceeds this is an unknown
+ * drop, not a failed load.
+ */
+export const YOUTUBE_FETCH_TIMEOUT_MS = 5_000;
+
+/**
+ * Wall clock for one search load, checked between requests so a slow Data
+ * API cannot hold the load open for minutes.
+ */
+export const YOUTUBE_LOAD_BUDGET_MS = 20_000;
+
+/**
+ * Quota units one agent `find_youtube_creators` call may spend.
+ * The previous ceiling was 4 loads × 3 search pages × 101 units.
+ */
+export const AGENT_YOUTUBE_QUOTA_BUDGET = 4 * MAX_SEARCH_CALLS * UNITS_PER_SEARCH_CALL;
+
+/** Long-form checks (playlistItems + videos) one load will start. Each costs 2 units. */
+export const MAX_FORMAT_CHECKS = 25;
+
+/** The search schema keeps at most this many country codes. Extras are named, not a 400. */
+export const MAX_COUNTRY_CODES = 20;
+
+/** Channel ids one follow-up load will skip as already decided, so a re-read moves forward. */
+export const MAX_SKIP_CHANNEL_IDS = 300;
+
+/** True when `spent + nextCost` still fits in `budget`. No budget means no extra cap. */
+export function withinQuota(spent: number, nextCost: number, budget?: number | null): boolean {
+  if (budget === undefined || budget === null) return true;
+  if (!Number.isFinite(budget) || budget < 0) return false;
+  return spent + nextCost <= budget;
+}
+
+/**
+ * Whether another youtube-creators load fits in the agent tool call's quota.
+ * A long-form load has to be able to afford the search page and one check.
+ */
+export function canStartYoutubeLoad(
+  spent: number,
+  longForm: boolean,
+  budget: number = AGENT_YOUTUBE_QUOTA_BUDGET,
+): boolean {
+  return withinQuota(spent, UNITS_PER_SEARCH_CALL + (longForm ? 2 : 0), budget);
+}
+
+export function loadTimedOut(
+  startedAtMs: number,
+  nowMs: number,
+  budgetMs: number = YOUTUBE_LOAD_BUDGET_MS,
+): boolean {
+  return nowMs - startedAtMs >= budgetMs;
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+/**
  * Whether one load should read another page of YouTube results: only while
  * fewer than `target` channels are kept, YouTube has another page, and the
  * call budget is not spent.
@@ -60,6 +120,90 @@ export function nextCreatorPage(
   if (!cutShort) return { token: nextToken, skippedRestOfPage: false };
   if (requestedToken) return { token: requestedToken, skippedRestOfPage: false };
   return { token: nextToken, skippedRestOfPage: true };
+}
+
+/**
+ * Token to hand back after one fetched page.
+ *
+ * search.list reports the following page before any channel on this page is
+ * judged. Stopping in the middle and returning that following token drops the
+ * unread tail, and the next load can never see it. A finished page returns
+ * the following token. A page stopped early returns this page's token when it
+ * has one, so the caller reads it again and skips channels already decided.
+ * The first page has no token: the following page is returned and
+ * `skippedRestOfPage` says the tail was not saved.
+ */
+export function pageTokenAfterScan(
+  thisPage: string | null,
+  following: string | null,
+  cutShort: boolean,
+): { nextPageToken: string | null; skippedRestOfPage: boolean; rereadPage: boolean } {
+  if (!cutShort) return { nextPageToken: following, skippedRestOfPage: false, rereadPage: false };
+  const resume = nextCreatorPage(thisPage, following, true);
+  return {
+    nextPageToken: resume.token,
+    skippedRestOfPage: resume.skippedRestOfPage,
+    rereadPage: true,
+  };
+}
+
+/**
+ * Two-letter country codes, de-duplicated, capped at MAX_COUNTRY_CODES.
+ * The search rejects a longer list outright; capping here lets the caller
+ * say which codes were left off instead of failing the whole request.
+ */
+export function capCountryCodes(raw: readonly unknown[]): { countries: string[]; omitted: string[] } {
+  const countries: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const code = String(item ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code) || seen.has(code)) continue;
+    seen.add(code);
+    countries.push(code);
+  }
+  if (countries.length <= MAX_COUNTRY_CODES) return { countries, omitted: [] };
+  return {
+    countries: countries.slice(0, MAX_COUNTRY_CODES),
+    omitted: countries.slice(MAX_COUNTRY_CODES),
+  };
+}
+
+export interface YoutubeDropCounts {
+  range: number;
+  country: number;
+  email: number;
+  offer: number;
+  format: number;
+}
+
+/**
+ * What the agent tells the model about a YouTube search.
+ *
+ * Email-less channels are dropped inside youtube-creators, so the agent's own
+ * count of creators that came back without an email stays at 0. Those drops
+ * belong in the email-skip total, and in channels_read, or the model reports
+ * "0 without an email" for a page that was mostly addresses missing.
+ */
+export function youtubeReadReport(input: {
+  seen: number;
+  noEmail: number;
+  already: number;
+  alreadySavedUpstream: number;
+  dropped: YoutubeDropCounts;
+  requireEmail: boolean;
+}): {
+  channels_read: number;
+  skipped_without_email: number | undefined;
+  skipped_already_saved: number;
+  off_icp: number;
+} {
+  const d = input.dropped;
+  return {
+    channels_read: input.seen + d.range + d.country + d.email + d.offer + d.format + input.alreadySavedUpstream,
+    skipped_without_email: input.requireEmail ? input.noEmail + d.email : undefined,
+    skipped_already_saved: input.already + input.alreadySavedUpstream,
+    off_icp: d.range + d.country + d.offer + d.format,
+  };
 }
 
 /** The name of the secret the edge function reads the key from. */
@@ -290,21 +434,145 @@ export interface OfferEvidence {
   evidence: string | null;
 }
 
+/** Hostname of an http(s) link, or null when it does not parse. */
+export function linkHostname(link: string): string | null {
+  try {
+    const hostname = new URL(link).hostname.toLowerCase().replace(/\.+$/, "");
+    return hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Exact host or a subdomain: www.kajabi.com and jane.mykajabi.com, not medical.com. */
+export function hostnameIs(hostname: string, host: string): boolean {
+  const name = hostname.toLowerCase().replace(/\.+$/, "");
+  const suffix = host.toLowerCase();
+  return name === suffix || name.endsWith(`.${suffix}`);
+}
+
+/**
+ * Second labels in public suffixes (amazon.co.uk, amazon.com.au).
+ * A host is a storefront only when "amazon" is the label directly above that suffix.
+ */
+const AMAZON_PUBLIC_SUFFIX = new Set(["co", "com", "ac", "gov", "org", "net", "ne", "or", "go"]);
+
+export function isAmazonStorefront(hostname: string): boolean {
+  const labels = hostname.toLowerCase().replace(/\.+$/, "").split(".").filter(Boolean);
+  const i = labels.lastIndexOf("amazon");
+  if (i < 0 || i === labels.length - 1) return false;
+  const rest = labels.length - i - 1;
+  if (rest === 1) return true;
+  return rest === 2 && AMAZON_PUBLIC_SUFFIX.has(labels[i + 1]);
+}
+
+const NON_OFFER_HOSTS = [
+  "youtube.com", "youtu.be", "instagram.com", "tiktok.com", "twitter.com", "x.com",
+  "facebook.com", "linkedin.com", "spotify.com",
+];
+
+/** Social and marketplace hosts. A creator's own site is anything else that parses. */
+export function isNonOfferHost(hostname: string): boolean {
+  return NON_OFFER_HOSTS.some((host) => hostnameIs(hostname, host)) || isAmazonStorefront(hostname);
+}
+
 /**
  * Whether the channel's own description shows a course or coaching offer.
  *
  * Strict on purpose: "coach" in a title is not an offer. It passes on a link
- * to a known selling site, or on offer words ("coaching program", "1:1",
- * "my course", "work with me") together with a link the creator gives.
+ * whose hostname is a known selling site (exact, or a subdomain of one), or
+ * on offer words ("coaching program", "1:1", "my course", "work with me")
+ * together with a link to the creator's own site. A substring match is not
+ * enough: "cal.com" is inside medical.com, and "x.com" is inside netflix.com.
  */
 export function offerEvidence(c: Pick<Creator, "description" | "links">): OfferEvidence {
   const links = c.links ?? [];
-  const host = links.find((l) => OFFER_HOSTS.some((h) => l.toLowerCase().includes(h)));
+  const host = links.find((link) => {
+    const name = linkHostname(link);
+    return name !== null && OFFER_HOSTS.some((offerHost) => hostnameIs(name, offerHost));
+  });
   if (host) return { sells: true, evidence: host };
   const m = (c.description ?? "").match(OFFER_WORDS);
-  const ownLink = links.find((l) => !/youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|facebook\.com|linkedin\.com|spotify\.com|amazon\./i.test(l));
+  const ownLink = links.find((link) => {
+    const name = linkHostname(link);
+    return name !== null && !isNonOfferHost(name);
+  });
   if (m && ownLink) return { sells: true, evidence: `"${m[0]}" with ${ownLink}` };
   return { sells: false, evidence: m ? `"${m[0]}" but no link to an offer` : null };
+}
+
+export type LongFormVerdict = "pass" | "fail" | "unknown" | "stop";
+
+export interface CreatorPageFilter {
+  kept: Creator[];
+  dropped: { email: number; offer: number; format: number; already: number };
+  /** Channel ids fully decided. The channel a "stop" landed on is not included. */
+  checkedChannelIds: string[];
+  /** True when a long-form check was not started and the rest of the page is unread. */
+  cutShort: boolean;
+}
+
+/**
+ * Decide which channels on one already-fetched page are kept.
+ *
+ * No target cutoff. The page was already fetched, and the following page
+ * token is already known, so discarding the tail here would skip those
+ * channels for good. "stop" ends the page before that channel is decided.
+ * "unknown" (a timeout or a failed videos call) is a format drop, not a throw.
+ * Already-saved urls skip the long-form check only: the Leads page still
+ * wants to show them when it is not asking for that check.
+ */
+export async function filterCreatorPage(
+  channels: Creator[],
+  opts: {
+    requireEmail?: boolean;
+    requireOffer?: boolean;
+    requireLongForm?: boolean;
+    skipChannelIds?: ReadonlySet<string>;
+    savedUrls?: ReadonlySet<string>;
+    longForm?: (c: Creator) => Promise<LongFormVerdict> | LongFormVerdict;
+  },
+): Promise<CreatorPageFilter> {
+  const skip = opts.skipChannelIds ?? new Set<string>();
+  const saved = opts.savedUrls ?? new Set<string>();
+  const kept: Creator[] = [];
+  const dropped = { email: 0, offer: 0, format: 0, already: 0 };
+  const checkedChannelIds: string[] = [];
+  let cutShort = false;
+  for (const c of channels) {
+    if (skip.has(c.channel_id)) continue;
+    if (opts.requireEmail && c.emails.length === 0) {
+      dropped.email++;
+      checkedChannelIds.push(c.channel_id);
+      continue;
+    }
+    if (opts.requireOffer || opts.requireLongForm) c.offer = offerEvidence(c);
+    if (opts.requireOffer && !c.offer?.sells) {
+      dropped.offer++;
+      checkedChannelIds.push(c.channel_id);
+      continue;
+    }
+    if (opts.requireLongForm) {
+      if (saved.has(c.url)) {
+        dropped.already++;
+        checkedChannelIds.push(c.channel_id);
+        continue;
+      }
+      const verdict = await opts.longForm?.(c);
+      if (verdict === "stop" || verdict === undefined) {
+        cutShort = true;
+        break;
+      }
+      if (verdict !== "pass") {
+        dropped.format++;
+        checkedChannelIds.push(c.channel_id);
+        continue;
+      }
+    }
+    checkedChannelIds.push(c.channel_id);
+    if (!kept.some((k) => k.channel_id === c.channel_id)) kept.push(c);
+  }
+  return { kept, dropped, checkedChannelIds, cutShort };
 }
 
 /** Seconds from an ISO 8601 duration such as PT1H2M3S. */

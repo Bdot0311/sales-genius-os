@@ -55,7 +55,18 @@ import {
 import { signOffStartIndex } from "../_shared/email-rules.ts";
 import { findPlaceholders, hasPlaceholder, realValue } from "../_shared/email-rules.ts";
 import { asFnResult } from "../_shared/fn-result.ts";
-import { creatorLeadNote, nextCreatorPage, type Creator as YouTubeCreator } from "../_shared/youtube-creators.ts";
+import {
+  AGENT_YOUTUBE_QUOTA_BUDGET,
+  MAX_COUNTRY_CODES,
+  MAX_SKIP_CHANNEL_IDS,
+  canStartYoutubeLoad,
+  capCountryCodes,
+  creatorLeadNote,
+  nextCreatorPage,
+  youtubeReadReport,
+  type Creator as YouTubeCreator,
+  type YoutubeDropCounts,
+} from "../_shared/youtube-creators.ts";
 import { UNTRUSTED_CONTENT_RULE, fence, fenceRecords } from "../_shared/untrusted.ts";
 import {
   MAX_TEAM_CHAIN_DEPTH,
@@ -1123,7 +1134,7 @@ const TOOLS = [
           countries: {
             type: "array",
             items: { type: "string" },
-            description: "Only channels whose own country setting is one of these two-letter codes, e.g. [\"US\",\"CA\",\"GB\"]. Channels with no country set are not saved. Use this whenever the ICP names countries.",
+            description: "Only channels whose own country setting is one of these two-letter codes, e.g. [\"US\",\"CA\",\"GB\"]. Channels with no country set are not saved. Use this whenever the ICP names countries. At most 20 codes are applied; extras are left off and named in countries_note.",
           },
           country: { type: "string", description: "Optional single two-letter country code. Only biases YouTube's ranking; use countries to require a country." },
           require_course_or_coaching: {
@@ -1134,7 +1145,7 @@ const TOOLS = [
             type: "boolean",
             description: "Only save channels whose recent long videos clearly outperform their Shorts (at least 5 long videos, and long median views at least twice the Shorts' median, or almost no Shorts). Use when the ICP asks for strong long-form or weak short-form.",
           },
-          page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen. If the previous result has skipped_rest_of_page, that tail was not saved and the token starts at the next page." },
+          page_token: { type: "string", description: "Pass next_page_token from the previous call to keep going past channels already seen. If the previous result has skipped_rest_of_page, that tail was not saved and the token starts at the next page. If page_unfinished is set, the token reads the same page again; channels already saved are skipped." },
         },
         required: ["query"],
       },
@@ -6022,13 +6033,17 @@ serve(async (req) => {
           const maxSubs = Number.isFinite(Number(args.max_subscribers)) && Number(args.max_subscribers) > 0
             ? Math.floor(Number(args.max_subscribers))
             : undefined;
-          const countries = Array.isArray(args.countries)
-            ? [...new Set((args.countries as unknown[]).map((c) => String(c).trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
-            : [];
+          // A list longer than the search accepts used to fail the whole tool
+          // call. Keep the first MAX_COUNTRY_CODES and name the rest.
+          const cappedCountries = capCountryCodes(Array.isArray(args.countries) ? args.countries as unknown[] : []);
+          const countries = cappedCountries.countries;
+          const countriesNote = cappedCountries.omitted.length
+            ? `Only ${countries.length} countries were applied; left off ${cappedCountries.omitted.join(", ")} because a search accepts at most ${MAX_COUNTRY_CODES}.`
+            : null;
           const requireOffer = args.require_course_or_coaching === true;
           const requireLongForm = args.require_strong_long_form === true;
           const strict = Boolean(maxSubs || countries.length || requireOffer || requireLongForm);
-          const dropped = { range: 0, country: 0, email: 0, offer: 0, format: 0 };
+          const dropped: YoutubeDropCounts = { range: 0, country: 0, email: 0, offer: 0, format: 0 };
 
           // Same function the Leads page uses, with the user's token, so the
           // workspace grant and the YouTube key are checked in one place.
@@ -6037,16 +6052,33 @@ serve(async (req) => {
           let seen = 0;
           let noEmail = 0;
           let already = 0;
+          let alreadyUpstream = 0;
           let quota = 0;
           let failure: string | null = null;
           let skippedRestOfPage = false;
-          // A strict ask drops most channels before saving, so it reads more pages.
+          let pageUnfinished = false;
+          let quotaStopped = false;
+          // Set when this call still needs to read the same page again. If the
+          // next round cannot start, the result says the page is unfinished.
+          let rereadPending = false;
+          // Channel ids already decided on a page we are reading again, so the
+          // long-form budget is spent on the unread tail rather than the same channels.
+          let skipIds: string[] = [];
+          // A strict ask drops most channels before saving, so it reads more pages,
+          // but one tool call stays near the old quota ceiling.
           for (let round = 0; round < (strict ? 6 : 4) && kept.length < want; round++) {
+            if (!canStartYoutubeLoad(quota, requireLongForm)) {
+              quotaStopped = true;
+              if (rereadPending) pageUnfinished = true;
+              break;
+            }
+            rereadPending = false;
             const requestedToken = pageToken;
             const r = await invokeFn("youtube-creators", {
               action: "search",
               query,
               max: 50,
+              quota_budget: Math.max(0, AGENT_YOUTUBE_QUOTA_BUDGET - quota),
               ...(country ? { country } : {}),
               ...(minSubs ? { min_subscribers: minSubs } : {}),
               ...(maxSubs ? { max_subscribers: maxSubs } : {}),
@@ -6055,16 +6087,19 @@ serve(async (req) => {
               ...(requireOffer ? { require_offer: true } : {}),
               ...(requireLongForm ? { require_long_form: true } : {}),
               ...(pageToken ? { page_token: pageToken } : {}),
+              ...(skipIds.length ? { skip_channel_ids: skipIds } : {}),
             });
             if (r?.error) { failure = String(r.error); break; }
-            quota += Number(r?.quota_units) || 0;
+            quota += Math.max(0, Math.floor(Number(r?.quota_units) || 0));
             const d = (r?.dropped ?? {}) as Record<string, number>;
             for (const k of Object.keys(dropped) as (keyof typeof dropped)[]) dropped[k] += Number(d[k]) || 0;
+            alreadyUpstream += Number(r?.already_saved) || 0;
             const batch: YouTubeCreator[] = Array.isArray(r?.creators) ? r.creators : [];
             const nextToken = typeof r?.next_page_token === "string" ? r.next_page_token : null;
             let cutShort = false;
             for (const c of batch) {
               if (kept.length >= want) { cutShort = true; break; }
+              if (c.channel_id && kept.some((k) => k.channel_id === c.channel_id)) continue;
               seen++;
               if (requireEmail && !(Array.isArray(c.emails) && c.emails.length)) { noEmail++; continue; }
               const { data: dupe } = await admin
@@ -6076,11 +6111,55 @@ serve(async (req) => {
               if ((dupe ?? []).length) { already++; continue; }
               kept.push(c);
             }
-            const resume = nextCreatorPage(requestedToken, nextToken, cutShort);
+            const unfinished = r?.page_unfinished === true;
+            const checked = Array.isArray(r?.checked_channel_ids)
+              ? (r.checked_channel_ids as unknown[]).map((id) => String(id)).filter(Boolean)
+              : [];
+            const fresh = checked.filter((id) => !skipIds.includes(id));
+            // The load stopped before the page was finished and this call still
+            // wants more. Read the same page again, skipping channels already decided.
+            if (unfinished && !cutShort && fresh.length > 0) {
+              skipIds = [...skipIds, ...fresh].slice(-MAX_SKIP_CHANNEL_IDS);
+              // The first page has no token. On any later page, next_page_token
+              // is that page, so the next load does not start over.
+              if (r?.skipped_rest_of_page === true) pageToken = requestedToken;
+              else pageToken = nextToken;
+              rereadPending = true;
+              continue;
+            }
+            if (cutShort) {
+              if (unfinished) {
+                pageUnfinished = true;
+                // skipped_rest_of_page means the token is already the following
+                // page and the unread tail of the first page cannot be fetched.
+                if (r?.skipped_rest_of_page === true) skippedRestOfPage = true;
+                pageToken = nextToken ?? requestedToken;
+              } else {
+                const resume = nextCreatorPage(requestedToken, nextToken, true);
+                pageToken = resume.token;
+                if (resume.skippedRestOfPage) skippedRestOfPage = true;
+              }
+              break;
+            }
+            if (unfinished) {
+              pageUnfinished = true;
+              if (r?.skipped_rest_of_page === true) skippedRestOfPage = true;
+              pageToken = nextToken ?? requestedToken;
+              break;
+            }
+            const resume = nextCreatorPage(requestedToken, nextToken, false);
             pageToken = resume.token;
-            if (resume.skippedRestOfPage) skippedRestOfPage = true;
-            if (cutShort || !pageToken) break;
+            if (!pageToken) break;
           }
+          if (rereadPending) pageUnfinished = true;
+          const report = youtubeReadReport({
+            seen,
+            noEmail,
+            already,
+            alreadySavedUpstream: alreadyUpstream,
+            dropped,
+            requireEmail,
+          });
 
           const saved: { lead_id: string; c: YouTubeCreator }[] = [];
           for (const c of kept) {
@@ -6110,7 +6189,7 @@ serve(async (req) => {
             name,
             label: `Saved ${saved.length} YouTube creator${saved.length === 1 ? "" : "s"}`,
             status: failure && saved.length === 0 ? "error" : "ok",
-            detail: failure ?? `"${query}", ${seen} channels read${requireEmail ? `, ${noEmail} without an email skipped` : ""}${strict ? `, ${dropped.range + dropped.country + dropped.offer + dropped.format} off-ICP skipped before saving` : ""}`,
+            detail: failure ?? `"${query}", ${report.channels_read} channels read${report.skipped_without_email !== undefined ? `, ${report.skipped_without_email} without an email skipped` : ""}${strict ? `, ${report.off_icp} off-ICP skipped before saving` : ""}${countriesNote ? `. ${countriesNote}` : ""}`,
           });
 
           if (failure && saved.length === 0) {
@@ -6125,12 +6204,15 @@ serve(async (req) => {
           return {
             saved_count: saved.length,
             wanted: want,
-            channels_read: seen,
-            ...(requireEmail ? { skipped_without_email: noEmail } : {}),
-            skipped_already_saved: already,
+            channels_read: report.channels_read,
+            ...(report.skipped_without_email !== undefined ? { skipped_without_email: report.skipped_without_email } : {}),
+            skipped_already_saved: report.skipped_already_saved,
             ...(strict ? { skipped_before_saving: dropped } : {}),
             next_page_token: pageToken,
             ...(skippedRestOfPage ? { skipped_rest_of_page: true } : {}),
+            ...(pageUnfinished ? { page_unfinished: true } : {}),
+            ...(countriesNote ? { countries_note: countriesNote } : {}),
+            ...(quotaStopped ? { quota_capped: true } : {}),
             quota_units: quota,
             creators: saved.map(({ lead_id, c }) => ({
               lead_id,
@@ -6149,9 +6231,17 @@ serve(async (req) => {
               (saved.length < want
                 ? "Fewer than asked were found; say how many, and offer to search again with next_page_token or other search words."
                 : "") +
+              (countriesNote ? ` ${countriesNote}` : "") +
+              (quotaStopped
+                ? ` Stopped after ${quota} YouTube quota units so one search cannot use the day's allowance.`
+                : "") +
               (skippedRestOfPage
                 ? " The last page was only partly read; those remaining channels were not saved, and next_page_token starts at the following page."
-                : ""),
+                : pageUnfinished
+                  ? (pageToken
+                    ? " The last page was only partly checked. next_page_token reads that same page again; channels already saved are skipped."
+                    : " The first page was only partly checked. Call again without a page token to read the rest; channels already saved are skipped.")
+                  : ""),
           };
         }
 
