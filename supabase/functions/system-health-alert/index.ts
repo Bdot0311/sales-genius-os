@@ -7,6 +7,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.2'
 import { sendManagedEmail } from '../_shared/managed-email.ts'
 import { requireServiceRole } from '../_shared/internal-auth.ts'
+import { realFailures, type HealthCheck } from '../_shared/health-triage.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -31,11 +32,6 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-interface HealthCheck {
-  label?: string
-  detail?: string
-  status?: string
-}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
@@ -56,10 +52,18 @@ Deno.serve(async (req) => {
     }
 
     const checks = ((report as { checks?: HealthCheck[] } | null)?.checks ?? []) as HealthCheck[]
-    const failing = checks.filter((c) => c.status === 'fail')
+    const failing = realFailures(checks)
 
     if (failing.length === 0) {
-      return json({ ok: true, failing: 0, emailed: false })
+      // Recovered (or only retryable blips): close open health incidents so
+      // the dashboard banner clears itself. Records are kept, not deleted.
+      const { data: closed } = await supabase
+        .from('system_alerts')
+        .update({ resolved: true, resolved_at: new Date().toISOString() })
+        .eq('category', 'system_health')
+        .eq('resolved', false)
+        .select('id')
+      return json({ ok: true, failing: 0, emailed: false, auto_resolved: closed?.length ?? 0 })
     }
 
     // Never alert more than once per 6 hours, however often this is invoked.
