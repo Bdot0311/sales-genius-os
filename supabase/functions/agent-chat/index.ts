@@ -112,6 +112,7 @@ import {
   resolveAgentTier,
   tierScopeNote,
 } from "../_shared/agent-tier-scope.ts";
+import { accountAutonomy } from "../_shared/account-autonomy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1438,11 +1439,16 @@ serve(async (req) => {
     }
 
     // One account-wide setting, chosen on the agent setup screen, governs every
-    // agent build. The Free plan cannot auto-send, so it always asks first.
-    const { data: autonomyProfile } = await admin
+    // chat. The Free plan cannot auto-send. A failed read of the profile or
+    // the plan fails closed to approval: the turn still runs, and it asks first.
+    const { data: autonomyProfile, error: autonomyError } = await admin
       .from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
     const autonomyTier = await resolveAgentTier(admin as any, userId);
-    const autonomous = autonomyTier !== "free" && (autonomyProfile as any)?.agent_autonomy === "autonomous";
+    const autonomous = accountAutonomy({
+      tier: autonomyTier,
+      profileAutonomy: (autonomyProfile as { agent_autonomy?: string } | null)?.agent_autonomy,
+      profileReadFailed: Boolean(autonomyError),
+    }) === "autonomous";
 
     const autoContinue = payload.autoContinue === true;
     const continuationStartedAt = typeof payload.runStartedAt === "string" ? payload.runStartedAt : null;
