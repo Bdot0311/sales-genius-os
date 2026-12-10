@@ -1,8 +1,10 @@
 /**
  * Reads, writes and refreshes a user's signal plan.
  *
- * The plan is rewritten only when the user's own description of their offer
- * changes (tracked by `offer_hash`), so a daily scan costs no model call. When
+ * The plan is rewritten when the user's own description of their offer
+ * changes (tracked by `offer_hash`). A forced rebuild, and a retry after a
+ * failed plan, both wait out the cooldown on `updated_at`, so neither a
+ * "Rebuild" click nor a manual run can call the model on every request. When
  * the offer is unknown the row says `needs_offer` and holds no plan: the
  * finder stops there and the app asks the user what they sell.
  */
@@ -12,14 +14,17 @@ import {
   offerHash,
   offerIsKnown,
   parsePlan,
+  planRewriteAllowed,
   PLAN_SYSTEM_PROMPT,
   type SignalPlan,
 } from "./signal-plan.ts";
 
+const PLAN_FAIL_REASON = "Could not work out signals from your offer. Try again, or add more detail about what you sell.";
+
 export type PlanState =
-  | { status: "ready"; plan: SignalPlan; offer_hash: string }
+  | { status: "ready"; plan: SignalPlan; offer_hash: string; cooled_down?: boolean }
   | { status: "needs_offer" }
-  | { status: "failed"; reason: string };
+  | { status: "failed"; reason: string; cooled_down?: boolean };
 
 export async function readOffer(admin: any, userId: string): Promise<string> {
   const [{ data: profile }, { data: icps }, { data: briefs }] = await Promise.all([
@@ -33,7 +38,8 @@ export async function readOffer(admin: any, userId: string): Promise<string> {
 /**
  * The user's current plan, rewritten first if their offer changed.
  *
- * `force` rewrites even when the offer is unchanged, for the "Rebuild" button.
+ * `force` is the "Rebuild" button. It rewrites an unchanged offer only after
+ * the cooldown. A changed offer is rewritten immediately.
  */
 export async function ensurePlan(admin: any, userId: string, opts: { force?: boolean } = {}): Promise<PlanState> {
   const offer = await readOffer(admin, userId);
@@ -45,11 +51,23 @@ export async function ensurePlan(admin: any, userId: string, opts: { force?: boo
     return { status: "needs_offer" };
   }
   const hash = await offerHash(offer);
-  if (!opts.force) {
-    const { data: row } = await admin
-      .from("signal_plans").select("status, plan, offer_hash").eq("user_id", userId).maybeSingle();
-    const stored = row?.status === "ready" && row.offer_hash === hash ? parsePlan(row.plan) : null;
+  const { data: row } = await admin
+    .from("signal_plans").select("status, plan, offer_hash, error, updated_at").eq("user_id", userId).maybeSingle();
+  // A ready plan for this offer is reused. A plan that does not parse falls
+  // through and is rewritten; the cooldown below does not trap a corrupt row.
+  if (!opts.force && row?.status === "ready" && row.offer_hash === hash) {
+    const stored = parsePlan(row.plan);
     if (stored) return { status: "ready", plan: stored, offer_hash: hash };
+  }
+  // Same offer, written moments ago: return what is stored. A forced rebuild
+  // and a failed plan both used to call the model on every click.
+  if (!planRewriteAllowed(row, hash, opts)) {
+    if (row?.status === "failed") {
+      return { status: "failed", reason: row.error || PLAN_FAIL_REASON, cooled_down: true };
+    }
+    const stored = parsePlan(row?.plan);
+    if (stored) return { status: "ready", plan: stored, offer_hash: hash, cooled_down: true };
+    return { status: "failed", reason: PLAN_FAIL_REASON, cooled_down: true };
   }
 
   let plan: SignalPlan | null = null;
@@ -76,12 +94,13 @@ export async function ensurePlan(admin: any, userId: string, opts: { force?: boo
   }
 
   if (!plan) {
-    const reason = "Could not work out signals from your offer. Try again, or add more detail about what you sell.";
+    // The hash is stored so the next run can see this failure was for this
+    // offer and wait out the cooldown instead of calling the model again.
     await admin.from("signal_plans").upsert(
-      { user_id: userId, status: "failed", error: reason, updated_at: new Date().toISOString() },
+      { user_id: userId, status: "failed", error: PLAN_FAIL_REASON, offer_hash: hash, updated_at: new Date().toISOString() },
       { onConflict: "user_id" },
     );
-    return { status: "failed", reason };
+    return { status: "failed", reason: PLAN_FAIL_REASON };
   }
 
   await admin.from("signal_plans").upsert(

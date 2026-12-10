@@ -3,12 +3,18 @@ import { readFileSync } from "node:fs";
 import {
   collectOffer,
   companyFits,
+  domainLeadFilters,
   emailOnDomain,
+  hostOnDomain,
+  leadCoversDomain,
   matchingPosts,
   offerIsKnown,
   parsePlan,
+  PLAN_MODEL_COOLDOWN_MS,
+  planRewriteAllowed,
   type SignalPlan,
 } from "../../supabase/functions/_shared/signal-plan.ts";
+import { lookupBudgetMs, SAVE_MARGIN_MS } from "../../supabase/functions/_shared/signal-finder-budget.ts";
 import { parseYcHiring } from "../../supabase/functions/_shared/signal-sources.ts";
 import { ATS_PROVIDERS } from "../../supabase/functions/_shared/ats-boards.ts";
 
@@ -122,15 +128,74 @@ describe("job boards say when a post went up", () => {
   });
 });
 
+/** PostgREST or() values, unquoted the way the logic parser unescapes them. */
+function orPatterns(filter: string): string[] {
+  const parts: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < filter.length; i++) {
+    const c = filter[i];
+    if (quoted && c === "\\") {
+      cur += filter[i + 1] ?? "";
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (c === "," && !quoted) {
+      parts.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  if (cur) parts.push(cur);
+  return parts.map((p) => p.replace(/^[^.]+\.ilike\./, ""));
+}
+
+/** PostgreSQL ILIKE, including backslash escapes, case-insensitive. */
+function ilike(pattern: string, value: string): boolean {
+  let re = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === "\\" && i + 1 < pattern.length) {
+      re += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      continue;
+    }
+    if (c === "%") {
+      re += ".*";
+      continue;
+    }
+    if (c === "_") {
+      re += ".";
+      continue;
+    }
+    re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`, "i").test(value);
+}
+
+const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+
 describe("one credit per saved lead", () => {
   const FINDER = read("supabase/functions/find-signal-leads/index.ts");
   const SEARCH = read("supabase/functions/fetch-external-leads/index.ts");
+  const SAVE = read("drizzle/migrations/0140_signal_finder_run_guards.sql");
 
-  it("searches without charging and takes one credit right before the save", () => {
+  it("searches without charging and takes one credit in the same transaction as the lead and its signal", () => {
     expect(FINDER).toContain('billing: "per_saved_lead"');
-    expect(FINDER).toMatch(/creditDelta: -1,\s*dailyDelta: 0/);
-    expect(FINDER.indexOf("creditDelta: -1")).toBeLessThan(FINDER.indexOf('from("leads").insert'));
-    expect(FINDER).toMatch(/Refund: signal lead not saved/);
+    const fn = SAVE.slice(SAVE.indexOf("FUNCTION public.save_signal_lead"));
+    expect(fn.indexOf("apply_search_meter")).toBeLessThan(fn.indexOf("INSERT INTO public.leads"));
+    expect(fn.indexOf("INSERT INTO public.leads")).toBeLessThan(fn.indexOf("INSERT INTO public.signal_events"));
+    expect(fn).toMatch(/apply_search_meter\(\s*p_user_id, -1, 0/);
+    expect(fn).toContain("EXCEPTION WHEN OTHERS");
+    expect(fn).toContain("IF p_charge THEN");
+    expect(code(FINDER)).toContain('rpc("save_signal_lead"');
+    expect(code(FINDER)).toContain("p_charge: !isAdmin");
+    // The refund is the transaction rolling back, not a second meter call.
+    expect(code(FINDER)).not.toContain("creditDelta:");
   });
 
   it("lets only the finder's own job search for free", () => {
@@ -142,5 +207,148 @@ describe("one credit per saved lead", () => {
 
   it("saves only verified addresses", () => {
     expect(FINDER).toContain("raw.email_verified !== true");
+  });
+
+  it("logs a signal save that did not commit and counts it on the run", () => {
+    expect(code(FINDER)).toContain("result.signal_errors += 1");
+    expect(FINDER).toContain("[find-signal-leads] signal_events save failed:");
+    expect(FINDER).toContain("signal_events save rolled back, retrying once");
+  });
+});
+
+describe("the buyer lookup cannot outlive the save", () => {
+  const FINDER = code(read("supabase/functions/find-signal-leads/index.ts"));
+
+  it("aborts the lookup with the save margin still left, and does not charge once that margin is gone", () => {
+    expect(lookupBudgetMs(1_000, 1_000 + SAVE_MARGIN_MS)).toBeNull();
+    expect(lookupBudgetMs(1_000, 1_000 + SAVE_MARGIN_MS + 1)).toBe(1);
+    expect(lookupBudgetMs(0, 110_000)).toBe(110_000 - SAVE_MARGIN_MS);
+    expect(lookupBudgetMs(Number.NaN, 110_000)).toBeNull();
+    const run = FINDER.slice(FINDER.indexOf("async function runForUser"));
+    expect(run.indexOf("new AbortController")).toBeLessThan(run.indexOf("saveSignalLead(admin"));
+    expect(run).toContain("signal: ctrl.signal");
+    expect(run.indexOf("lookupBudgetMs(Date.now(), deadline)")).toBeLessThan(run.indexOf("saveSignalLead(admin"));
+    // The save itself is also refused when the margin is already gone.
+    const beforeSave = run.slice(0, run.indexOf("saveSignalLead(admin"));
+    expect(beforeSave).toContain("stoppedForTime = true");
+  });
+});
+
+describe("Run now claims the user once", () => {
+  const FINDER = code(read("supabase/functions/find-signal-leads/index.ts"));
+  const SAVE = read("drizzle/migrations/0140_signal_finder_run_guards.sql");
+  const MIRROR = read("supabase/migrations/20261210160000_signal_finder_run_guards.sql");
+  const CRON = read("drizzle/migrations/0139_signal_lead_finder.sql");
+
+  it("uses one atomic claim, the same 15 minute window as the cron, and service_role only", () => {
+    expect(FINDER).toContain('rpc("claim_signal_finder_manual"');
+    expect(FINDER).not.toContain('select("claimed_at")');
+    const claim = SAVE.slice(SAVE.indexOf("FUNCTION public.claim_signal_finder_manual"), SAVE.indexOf("FUNCTION public.save_signal_lead"));
+    expect(claim).toContain("ON CONFLICT (user_id) DO UPDATE");
+    expect(claim).toContain("s.claimed_at IS NULL");
+    expect(claim).toContain("interval '15 minutes'");
+    expect(CRON).toContain("interval '15 minutes'");
+    expect(claim).toContain("SECURITY DEFINER");
+    expect(claim).toContain("IF auth.role() IS DISTINCT FROM 'service_role'");
+    expect(SAVE).toContain("REVOKE ALL ON FUNCTION public.claim_signal_finder_manual(uuid) FROM PUBLIC, anon, authenticated");
+    expect(SAVE).toContain("GRANT EXECUTE ON FUNCTION public.claim_signal_finder_manual(uuid) TO service_role");
+    expect(SAVE).toContain("REVOKE ALL ON FUNCTION public.save_signal_lead(uuid, boolean, text, jsonb, jsonb) FROM PUBLIC, anon, authenticated");
+    expect(SAVE).toContain("GRANT EXECUTE ON FUNCTION public.save_signal_lead(uuid, boolean, text, jsonb, jsonb) TO service_role");
+    expect(MIRROR).toBe(SAVE);
+  });
+
+  it("releases the claim when the manual run throws", () => {
+    const manual = FINDER.slice(FINDER.indexOf("claim_signal_finder_manual"), FINDER.indexOf("claim_signal_finder_user"));
+    expect(manual).toContain("claimed_at: null");
+  });
+});
+
+describe("a rebuild cannot call the model on every click", () => {
+  const STORE = code(read("supabase/functions/_shared/signal-plan-store.ts"));
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const hash = "abc";
+  const fresh = new Date(now - 60_000).toISOString();
+  const stale = new Date(now - PLAN_MODEL_COOLDOWN_MS - 1_000).toISOString();
+
+  it("checks the cooldown before the model call, and remembers which offer a failure was for", () => {
+    expect(STORE.indexOf("if (!planRewriteAllowed")).toBeLessThan(STORE.indexOf('aiFetch("signal-plan"'));
+    expect(STORE).toContain("offer_hash: hash");
+    expect(PLAN_MODEL_COOLDOWN_MS).toBe(30 * 60 * 1000);
+  });
+
+  it("serves a fresh failed plan and a fresh forced rebuild without a new call", () => {
+    const failed = { status: "failed", offer_hash: hash, updated_at: fresh };
+    expect(planRewriteAllowed(failed, hash, { now })).toBe(false);
+    expect(planRewriteAllowed(failed, hash, { force: true, now })).toBe(false);
+    const ready = { status: "ready", offer_hash: hash, updated_at: fresh };
+    expect(planRewriteAllowed(ready, hash, { force: true, now })).toBe(false);
+    // An ordinary run still reuses a ready plan; that path is the caller's.
+    expect(planRewriteAllowed(ready, hash, { now })).toBe(true);
+  });
+
+  it("allows a rewrite once the cooldown has passed, or as soon as the offer changes", () => {
+    const failed = { status: "failed", offer_hash: hash, updated_at: stale };
+    expect(planRewriteAllowed(failed, hash, { now })).toBe(true);
+    expect(planRewriteAllowed(failed, hash, { force: true, now })).toBe(true);
+    const ready = { status: "ready", offer_hash: hash, updated_at: fresh };
+    expect(planRewriteAllowed(ready, "different", { force: true, now })).toBe(true);
+    expect(planRewriteAllowed(null, hash, { force: true, now })).toBe(true);
+  });
+});
+
+describe("already a lead matches the domain, not a substring of it", () => {
+  it("keeps the company's own host and its subdomains, and drops a longer label", () => {
+    expect(hostOnDomain("ai.com", "ai.com")).toBe(true);
+    expect(hostOnDomain("www.ai.com", "ai.com")).toBe(true);
+    expect(hostOnDomain("mail.ai.com", "ai.com")).toBe(true);
+    expect(hostOnDomain("openai.com", "ai.com")).toBe(false);
+    expect(hostOnDomain("notledgerly.com", "ledgerly.com")).toBe(false);
+    expect(hostOnDomain("ledgerly.com.evil.com", "ledgerly.com")).toBe(false);
+    expect(leadCoversDomain({ company_website: "https://openai.com" }, "ai.com")).toBe(false);
+    expect(leadCoversDomain({ contact_email: "a@openai.com" }, "ai.com")).toBe(false);
+    expect(leadCoversDomain({ company_website: "https://www.ai.com/jobs" }, "ai.com")).toBe(true);
+    expect(leadCoversDomain({ company_website: "https://sub.ledgerly.com/jobs" }, "ledgerly.com")).toBe(true);
+    expect(leadCoversDomain({ contact_email: "jo@mail.ledgerly.com" }, "ledgerly.com")).toBe(true);
+    expect(leadCoversDomain({ contact_email: "jo@ledgerly.com" }, "ledgerly.com")).toBe(true);
+    expect(leadCoversDomain({ company_website: "https://notledgerly.com" }, "ledgerly.com")).toBe(false);
+    expect(leadCoversDomain({ company_website: "https://ledgerly.com.evil.com" }, "ledgerly.com")).toBe(false);
+    expect(leadCoversDomain({ company_website: "https://foo.com,bar(baz)/a" }, "foo.com,bar(baz)")).toBe(true);
+  });
+
+  it("quotes commas and parentheses, and escapes LIKE metacharacters", () => {
+    const tricky = domainLeadFilters("foo.com,bar(baz)")!;
+    const terms = tricky.website.split(/(?<=\"),(?=company_website)/);
+    expect(terms.length).toBeGreaterThan(1);
+    for (const term of terms) expect(term).toMatch(/^company_website\.ilike\.".*"$/);
+    expect(tricky.website).toContain("foo.com,bar(baz)");
+    expect(tricky.website).not.toContain("ilike.%foo.com,");
+
+    const wild = domainLeadFilters("a_b%c.com")!;
+    const patterns = orPatterns(wild.website);
+    expect(patterns.some((p) => p.includes("a\\_b\\%c.com"))).toBe(true);
+    expect(patterns.some((p) => p.includes("a_b%c.com"))).toBe(false);
+  });
+
+  it("does not let the prefilter treat ai.com as openai.com", () => {
+    const filters = domainLeadFilters("ai.com")!;
+    const website = orPatterns(filters.website);
+    const email = orPatterns(filters.email);
+    const samples = [
+      "https://openai.com",
+      "https://openai.com/jobs",
+      "https://notai.com",
+      "openai.com",
+      "https://ai.com.evil.com",
+    ];
+    for (const sample of samples) {
+      expect(website.some((p) => ilike(p, sample)), sample).toBe(false);
+    }
+    expect(email.some((p) => ilike(p, "a@openai.com"))).toBe(false);
+    expect(website.some((p) => ilike(p, "https://ai.com"))).toBe(true);
+    expect(website.some((p) => ilike(p, "https://www.ai.com/jobs"))).toBe(true);
+    expect(website.some((p) => ilike(p, "https://sub.ai.com"))).toBe(true);
+    expect(email.some((p) => ilike(p, "a@ai.com"))).toBe(true);
+    expect(email.some((p) => ilike(p, "a@mail.ai.com"))).toBe(true);
+    expect(emailOnDomain("a@mail.ai.com", "ai.com")).toBe(true);
   });
 });

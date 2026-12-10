@@ -249,3 +249,106 @@ export function emailOnDomain(email: string, domain: string): boolean {
   const host = email.split("@")[1]?.toLowerCase() ?? "";
   return !!domain && (host === domain || host.endsWith(`.${domain}`));
 }
+
+/**
+ * No second model call for the same offer inside this window.
+ *
+ * `consume_rate_limit` fails open when the bucket read fails, which is the
+ * wrong failure for a paid model: a database blip would allow the call. The
+ * plan row's own `updated_at` fails closed. A changed offer (a different
+ * hash) is still rewritten immediately.
+ */
+export const PLAN_MODEL_COOLDOWN_MS = 30 * 60 * 1000;
+
+export function planRewriteAllowed(
+  row: { status?: string | null; offer_hash?: string | null; updated_at?: string | null } | null | undefined,
+  offerHash: string,
+  opts: { force?: boolean; now?: number } = {},
+): boolean {
+  if (!row || !offerHash) return true;
+  if (row.offer_hash !== offerHash) return true;
+  const updated = row.updated_at ? Date.parse(row.updated_at) : Number.NaN;
+  const age = Number.isFinite(updated) ? (opts.now ?? Date.now()) - updated : Number.POSITIVE_INFINITY;
+  if (age < PLAN_MODEL_COOLDOWN_MS && (opts.force || row.status === "failed")) return false;
+  return true;
+}
+
+/** Host with one leading www. and a trailing dot removed. */
+export function normalizeSignalDomain(domain: string): string {
+  return domain.trim().toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+}
+
+/**
+ * True when `host` is exactly `domain` or a subdomain of it.
+ * `ai.com` does not match `openai.com`: the extra label has to be separated by a dot.
+ */
+export function hostOnDomain(host: string, domain: string): boolean {
+  const h = normalizeSignalDomain(host);
+  const d = normalizeSignalDomain(domain);
+  if (!h || !d) return false;
+  return h === d || h.endsWith(`.${d}`);
+}
+
+/** A saved lead is already this company when its site or its email is on the domain. */
+export function leadCoversDomain(
+  lead: { company_website?: string | null; contact_email?: string | null },
+  domain: string,
+): boolean {
+  const d = normalizeSignalDomain(domain);
+  if (!d) return false;
+  const host = domainOf(lead.company_website ?? "");
+  if (host && hostOnDomain(host, d)) return true;
+  const email = typeof lead.contact_email === "string" ? lead.contact_email : "";
+  return !!email && emailOnDomain(email, d);
+}
+
+/** How many candidate rows the anchored prefilter may return before the check fails closed. */
+export const LEAD_MATCH_LIMIT = 50;
+
+/** LIKE metacharacters escaped so they reach PostgreSQL as literals. */
+function likeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/**
+ * Quote one or() value. PostgREST's logic parser treats `\` as an escape
+ * inside quotes and ends an unquoted value at `,` or `)`.
+ */
+function quoteOrValue(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+function ilikeTerm(column: string, pattern: string): string {
+  return `${column}.ilike.${quoteOrValue(pattern)}`;
+}
+
+/**
+ * Anchored ilike filters for "is this company already a lead?".
+ *
+ * The patterns are parameter-safe or() terms: the domain is quoted, so a
+ * hostname that contains a comma or a parenthesis cannot add another filter,
+ * and `%` / `_` in the domain are LIKE literals. A match still has to pass
+ * `leadCoversDomain`, which requires a label boundary.
+ */
+export function domainLeadFilters(domain: string): { website: string; email: string } | null {
+  const d = normalizeSignalDomain(domain);
+  if (!d) return null;
+  const lit = likeLiteral(d);
+  const website = [
+    `%://${lit}`,
+    `%://${lit}/%`,
+    `%://${lit}?%`,
+    `%://${lit}#%`,
+    `%://%.${lit}`,
+    `%://%.${lit}/%`,
+    `%://%.${lit}?%`,
+    `%://%.${lit}#%`,
+    lit,
+    `%.${lit}`,
+  ];
+  const email = [`%@${lit}`, `%@%.${lit}`];
+  return {
+    website: website.map((p) => ilikeTerm("company_website", p)).join(","),
+    email: email.map((p) => ilikeTerm("contact_email", p)).join(","),
+  };
+}

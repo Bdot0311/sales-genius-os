@@ -13,11 +13,15 @@ import {
 import {
   companyFits,
   DEFAULT_WINDOW_DAYS,
+  domainLeadFilters,
   emailOnDomain,
+  LEAD_MATCH_LIMIT,
+  leadCoversDomain,
   matchingPosts,
   type FinderPost,
   type SignalPlan,
 } from "../_shared/signal-plan.ts";
+import { lookupBudgetMs } from "../_shared/signal-finder-budget.ts";
 import { ensurePlan } from "../_shared/signal-plan-store.ts";
 import {
   parseYcHiring,
@@ -26,7 +30,6 @@ import {
   YC_HIRING_URL,
   type SourceCompany,
 } from "../_shared/signal-sources.ts";
-import { applySearchMeter, asMeterClient } from "../_shared/search-meter.ts";
 import { knownSearchLead, type KnownLead } from "../_shared/agent-mission-logic.ts";
 
 /*
@@ -39,8 +42,10 @@ import { knownSearchLead, type KnownLead } from "../_shared/agent-mission-logic.
  *
  * Billing is one credit per saved lead and nothing else. The lookups run with
  * billing per_saved_lead, which fetch-external-leads honours only for a job
- * this function opened, and the credit is taken here, right before the save,
- * and given back if the save fails.
+ * this function opened. The credit, the lead and the signal commit in one
+ * database transaction (save_signal_lead), so a failure gives the credit back
+ * without a second meter call. The buyer lookup is aborted with time left for
+ * that transaction: the run budget is 110s and the edge wall is about 150s.
  *
  * Called by the cron (internal, claims due users) or by a signed-in user from
  * the app ("Run now"), which scans for that user only.
@@ -136,12 +141,41 @@ interface RunResult {
   fits: number;
   with_post: number;
   saved: number;
+  /** Saves that rolled back, including a signal_events insert that failed. */
+  signal_errors: number;
   lead_ids: string[];
   message?: string;
 }
 
-async function runForUser(admin: any, userId: string, deadline: number, invokeFn: (n: string, b: unknown) => Promise<any>): Promise<RunResult> {
-  const result: RunResult = { user_id: userId, status: "done", checked: 0, fits: 0, with_post: 0, saved: 0, lead_ids: [] };
+/**
+ * Credit, lead and signal in one transaction.
+ *
+ * A `save_failed` result means Postgres rolled the credit back, so it is safe
+ * to try once more. A thrown call is not: the transaction may have committed
+ * and a second one would charge again.
+ */
+async function saveSignalLead(admin: any, args: Record<string, unknown>): Promise<{ data: any; error: { message: string } | null }> {
+  const call = () => admin.rpc("save_signal_lead", args).catch((e: unknown) => ({
+    data: null,
+    error: { message: e instanceof Error ? e.message : String(e) },
+  }));
+  const saved = await call();
+  if (!saved.error && saved.data?.reason === "save_failed") {
+    console.error("[find-signal-leads] signal_events save rolled back, retrying once:", saved.data?.message);
+    return call();
+  }
+  return saved;
+}
+
+async function runForUser(
+  admin: any,
+  userId: string,
+  deadline: number,
+  invokeFn: (name: string, body: unknown, opts?: { signal?: AbortSignal }) => Promise<any>,
+): Promise<RunResult> {
+  const result: RunResult = {
+    user_id: userId, status: "done", checked: 0, fits: 0, with_post: 0, saved: 0, signal_errors: 0, lead_ids: [],
+  };
 
   const { data: settingsRow } = await admin.from("signal_finder_settings").select("*").eq("user_id", userId).maybeSingle();
   const settings = settingsRow ?? { leads_per_day: 10, window_days: DEFAULT_WINDOW_DAYS, scan_cursor: 0, leads_day: null, leads_today: 0 };
@@ -225,8 +259,14 @@ async function runForUser(admin: any, userId: string, deadline: number, invokeFn
   }
 
   // Stage 2: read boards in small parallel batches, keep companies with a fresh matching post.
+  // A board read has its own timeout. Don't start one unless the save still fits after it.
+  let stoppedForTime = false;
   const withPost: Array<{ company: SourceCompany; post: FinderPost; board: DiscoveredBoard }> = [];
-  for (let i = 0; i < candidates.length && Date.now() < deadline; i += PARALLEL) {
+  for (let i = 0; i < candidates.length; i += PARALLEL) {
+    if ((lookupBudgetMs(Date.now(), deadline) ?? 0) <= FETCH_TIMEOUT_MS) {
+      stoppedForTime = true;
+      break;
+    }
     const batch = candidates.slice(i, i + PARALLEL);
     const boards = await Promise.all(batch.map((c) => boardFor(admin, c).catch(() => null)));
     for (let k = 0; k < batch.length; k++) {
@@ -255,13 +295,34 @@ async function runForUser(admin: any, userId: string, deadline: number, invokeFn
       result.status = "daily_cap";
       break;
     }
-    if (Date.now() >= deadline) break;
+    if (lookupBudgetMs(Date.now(), deadline) == null) {
+      stoppedForTime = true;
+      break;
+    }
 
-    const { data: existing } = await admin.from("leads").select("id")
-      .eq("user_id", userId).or(`company_website.ilike.%${company.domain}%,contact_email.ilike.%@${company.domain}`).limit(1);
-    if (existing?.length) {
-      await remember(company.domain, "already_lead");
-      continue;
+    const filters = domainLeadFilters(company.domain);
+    if (filters) {
+      const [bySite, byEmail] = await Promise.all([
+        admin.from("leads").select("company_website, contact_email").eq("user_id", userId).or(filters.website).limit(LEAD_MATCH_LIMIT),
+        admin.from("leads").select("company_website, contact_email").eq("user_id", userId).or(filters.email).limit(LEAD_MATCH_LIMIT),
+      ]);
+      if (bySite.error || byEmail.error) {
+        console.error("[find-signal-leads] existing-lead lookup failed:", bySite.error?.message ?? byEmail.error?.message);
+        await remember(company.domain, "error");
+        continue;
+      }
+      const rows = [...(bySite.data ?? []), ...(byEmail.data ?? [])];
+      if (rows.some((row: { company_website?: string | null; contact_email?: string | null }) => leadCoversDomain(row, company.domain))) {
+        await remember(company.domain, "already_lead");
+        continue;
+      }
+      // The prefilter is anchored, but a full page of near-misses means a real
+      // match may have been past the limit. Don't save, and don't charge.
+      if ((bySite.data?.length ?? 0) >= LEAD_MATCH_LIMIT || (byEmail.data?.length ?? 0) >= LEAD_MATCH_LIMIT) {
+        console.error("[find-signal-leads] existing-lead lookup overflow:", company.domain);
+        await remember(company.domain, "error");
+        continue;
+      }
     }
 
     if (!jobId) {
@@ -277,17 +338,39 @@ async function runForUser(admin: any, userId: string, deadline: number, invokeFn
       if (!jobId) break;
     }
 
-    const search = await invokeFn("fetch-external-leads", {
-      company_domain: company.domain,
-      company: company.name,
-      job_title: plan.buyer_titles[0],
-      job_titles: plan.buyer_titles,
-      limit: 5,
-      strict: true,
-      exclude_seen: false,
-      billing: "per_saved_lead",
-      job_id: jobId,
-    }).catch(() => null);
+    const budget = lookupBudgetMs(Date.now(), deadline);
+    if (budget == null) {
+      stoppedForTime = true;
+      break;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), budget);
+    let search: any = null;
+    let timedOut = false;
+    try {
+      search = await invokeFn("fetch-external-leads", {
+        company_domain: company.domain,
+        company: company.name,
+        job_title: plan.buyer_titles[0],
+        job_titles: plan.buyer_titles,
+        limit: 5,
+        strict: true,
+        exclude_seen: false,
+        billing: "per_saved_lead",
+        job_id: jobId,
+      }, { signal: ctrl.signal });
+    } catch (e) {
+      timedOut = ctrl.signal.aborted;
+      if (!timedOut) console.error("[find-signal-leads] lookup failed:", e instanceof Error ? e.message : e);
+      search = null;
+    } finally {
+      clearTimeout(timer);
+    }
+    // An aborted lookup did not finish. Don't mark the company, and don't charge.
+    if (timedOut || lookupBudgetMs(Date.now(), deadline) == null) {
+      stoppedForTime = true;
+      break;
+    }
     const found: Record<string, unknown>[] = Array.isArray(search?.leads) ? search.leads : [];
     // Most certain only: a verified address on the company's own domain.
     let lead: KnownLead | null = null;
@@ -304,74 +387,63 @@ async function runForUser(admin: any, userId: string, deadline: number, invokeFn
       continue;
     }
 
-    // Take the one credit before the save, and give it back if the save fails.
-    if (!isAdmin) {
-      const meter = await applySearchMeter(asMeterClient(admin), {
-        userId,
-        creditDelta: -1,
-        dailyDelta: 0,
-        description: `Signal lead: ${lead.contact_name} at ${company.name}`,
-        gate: true,
-      }).catch(() => ({ applied: false, reason: "error" }));
-      if (!meter.applied) {
+    // One transaction: credit, lead, signal. Don't enter it without the margin.
+    if (lookupBudgetMs(Date.now(), deadline) == null) {
+      stoppedForTime = true;
+      break;
+    }
+    const saved = await saveSignalLead(admin, {
+      p_user_id: userId,
+      p_charge: !isAdmin,
+      p_description: `Signal lead: ${lead.contact_name} at ${company.name}`,
+      p_lead: {
+        contact_name: lead.contact_name,
+        contact_email: lead.contact_email,
+        company_name: lead.company_name || company.name,
+        company_website: lead.company_website || `https://${company.domain}`,
+        job_title: lead.job_title,
+        industry: lead.industry,
+        company_size: lead.company_size ?? (company.team_size ? String(company.team_size) : null),
+        linkedin_url: lead.linkedin_url,
+      },
+      p_signal: {
+        occurred_at: new Date(post.date).toISOString(),
+        source: `ats:${board.provider}`,
+        // hiring_gtm is the existing name for "a hire this seller cares about"
+        // (see detect-hiring-signals); signal-facts renders it into the email.
+        metadata: {
+          signal_key: `hiring_gtm:${board.provider}:${board.token}:${post.id}`,
+          found_by: "signal_finder",
+          provider: board.provider,
+          board_token: board.token,
+          top_role: post.title,
+          top_role_url: post.url,
+          posted_at: post.date,
+          company_name: company.name,
+          company_source: company.source,
+          company_source_url: company.source_url,
+          relevance_source: "signal_plan",
+          relevance_basis: plan.offer_summary,
+          why: plan.why,
+        },
+      },
+    });
+    const reason = saved.data?.reason as string | undefined;
+    if (saved.error || saved.data?.ok !== true || !saved.data?.lead_id) {
+      if (reason === "insufficient" || reason === "no_subscription") {
         result.status = "out_of_credits";
         result.message = "Out of credits, so the finder stopped. It saves the next lead once credits are added.";
         break;
       }
-    }
-
-    const { data: inserted, error: insErr } = await admin.from("leads").insert({
-      user_id: userId,
-      contact_name: lead.contact_name,
-      contact_email: lead.contact_email,
-      company_name: lead.company_name || company.name,
-      company_website: lead.company_website || `https://${company.domain}`,
-      job_title: lead.job_title,
-      industry: lead.industry,
-      company_size: lead.company_size ?? (company.team_size ? String(company.team_size) : null),
-      linkedin_url: lead.linkedin_url,
-      source: "signal_finder",
-      lead_status: "discovered",
-      pipeline_stage: "new",
-      enrichment_status: "enriched",
-    }).select("id").single();
-
-    if (insErr || !inserted?.id) {
-      if (!isAdmin) {
-        await applySearchMeter(asMeterClient(admin), {
-          userId, creditDelta: 1, dailyDelta: 0, description: "Refund: signal lead not saved", gate: false,
-        }).catch(() => null);
-      }
+      // save_failed already rolled the credit back. A transport error might
+      // have committed; don't refund and don't immediately try again.
+      console.error("[find-signal-leads] signal_events save failed:", saved.error?.message ?? saved.data?.message ?? reason ?? "no lead id");
+      result.signal_errors += 1;
       await remember(company.domain, "error");
       continue;
     }
 
-    const leadId = String(inserted.id);
-    await admin.from("signal_events").insert({
-      lead_id: leadId,
-      user_id: userId,
-      // hiring_gtm is the existing name for "a hire this seller cares about"
-      // (see detect-hiring-signals); signal-facts renders it into the email.
-      signal_type: "hiring_gtm",
-      weight: 30,
-      occurred_at: new Date(post.date).toISOString(),
-      source: `ats:${board.provider}`,
-      metadata: {
-        signal_key: `hiring_gtm:${board.provider}:${board.token}:${post.id}`,
-        found_by: "signal_finder",
-        provider: board.provider,
-        board_token: board.token,
-        top_role: post.title,
-        top_role_url: post.url,
-        posted_at: post.date,
-        company_name: company.name,
-        company_source: company.source,
-        company_source_url: company.source_url,
-        relevance_source: "signal_plan",
-        relevance_basis: plan.offer_summary,
-        why: plan.why,
-      },
-    });
+    const leadId = String(saved.data.lead_id);
     await remember(company.domain, "saved", { post_title: post.title, post_url: post.url, lead_id: leadId });
     savedToday += 1;
     result.saved += 1;
@@ -384,7 +456,7 @@ async function runForUser(admin: any, userId: string, deadline: number, invokeFn
   }
 
   // Move past what was read. A run cut short by the deadline reads the rest next time.
-  const advanced = Date.now() < deadline ? slice.length : Math.max(1, Math.floor(slice.length / 2));
+  const advanced = stoppedForTime ? Math.max(1, Math.floor(slice.length / 2)) : slice.length;
   const nextCursor = cursor + advanced >= companies.length ? 0 : cursor + advanced;
   const wrapped = nextCursor === 0;
   const doneForToday = savedToday >= cap || result.status === "out_of_credits" || wrapped;
@@ -404,11 +476,12 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-  const invokeFn = async (name: string, body: unknown): Promise<any> => {
+  const invokeFn = async (name: string, body: unknown, opts?: { signal?: AbortSignal }): Promise<any> => {
     const res = await fetch(`${supabaseUrl}/functions/v1/${name}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json", apikey: serviceKey },
       body: JSON.stringify(body ?? {}),
+      signal: opts?.signal,
     });
     const text = await res.text();
     try {
@@ -429,15 +502,24 @@ serve(async (req) => {
         const state = await ensurePlan(admin, userId, { force: body.rebuild === true });
         return json(state);
       }
-      const { data: row } = await admin.from("signal_finder_settings").select("claimed_at").eq("user_id", userId).maybeSingle();
-      if (row?.claimed_at && Date.parse(row.claimed_at) > Date.now() - 15 * 60_000) {
+      const { data: claimed, error: claimError } = await admin.rpc("claim_signal_finder_manual", { p_user_id: userId });
+      if (claimError) {
+        console.error("[find-signal-leads] claim failed:", claimError.message);
+        return json({ error: "Could not start the scan.", error_code: "claim_failed" }, 500);
+      }
+      if (claimed !== true) {
         return json({ status: "running", message: "A scan is already running for you." });
       }
-      await admin.from("signal_finder_settings").upsert(
-        { user_id: userId, claimed_at: new Date().toISOString() },
-        { onConflict: "user_id" },
-      );
-      return json(await runForUser(admin, userId, deadline, invokeFn));
+      try {
+        return json(await runForUser(admin, userId, deadline, invokeFn));
+      } catch (e) {
+        console.error("[find-signal-leads] user run failed:", e instanceof Error ? e.message : e);
+        await admin.from("signal_finder_settings").update({
+          claimed_at: null,
+          next_run_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+        }).eq("user_id", userId);
+        return json({ error: "something went wrong", error_code: "internal" }, 500);
+      }
     }
 
     // The cron: claim due users one at a time.
