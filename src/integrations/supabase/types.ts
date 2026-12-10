@@ -6799,6 +6799,111 @@ export type Database = {
           },
         ]
       }
+      signal_finder_seen: {
+        Row: {
+          checked_at: string
+          domain: string
+          lead_id: string | null
+          outcome: string
+          post_title: string | null
+          post_url: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string
+          domain: string
+          lead_id?: string | null
+          outcome: string
+          post_title?: string | null
+          post_url?: string | null
+          user_id: string
+        }
+        Update: {
+          checked_at?: string
+          domain?: string
+          lead_id?: string | null
+          outcome?: string
+          post_title?: string | null
+          post_url?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      signal_finder_settings: {
+        Row: {
+          claimed_at: string | null
+          enabled: boolean
+          last_result: Json | null
+          last_run_at: string | null
+          leads_day: string | null
+          leads_per_day: number
+          leads_today: number
+          next_run_at: string
+          scan_cursor: number
+          updated_at: string
+          user_id: string
+          window_days: number
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string | null
+          enabled?: boolean
+          last_result?: Json | null
+          last_run_at?: string | null
+          leads_day?: string | null
+          leads_per_day?: number
+          leads_today?: number
+          next_run_at?: string
+          scan_cursor?: number
+          updated_at?: string
+          user_id: string
+          window_days?: number
+        }
+        Update: {
+          claimed_at?: string | null
+          enabled?: boolean
+          last_result?: Json | null
+          last_run_at?: string | null
+          leads_day?: string | null
+          leads_per_day?: number
+          leads_today?: number
+          next_run_at?: string
+          scan_cursor?: number
+          updated_at?: string
+          user_id?: string
+          window_days?: number
+        }
+        Relationships: []
+      }
+      signal_plans: {
+        Row: {
+          error: string | null
+          offer_hash: string | null
+          plan: Json | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          error?: string | null
+          offer_hash?: string | null
+          plan?: Json | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          error?: string | null
+          offer_hash?: string | null
+          plan?: Json | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       signup_blocklist: {
         Row: {
           created_at: string
@@ -9476,6 +9581,14 @@ export type Database = {
           user_id: string
         }[]
       }
+      claim_signal_finder_manual: {
+        Args: { p_user_id: string }
+        Returns: boolean
+      }
+      claim_signal_finder_user: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       claim_stripe_webhook_event: {
         Args: {
           _event_id: string
@@ -10033,6 +10146,16 @@ export type Database = {
         Args: { p_grant_id: string }
         Returns: number
       }
+      save_signal_lead: {
+        Args: {
+          p_charge: boolean
+          p_description: string
+          p_lead: Json
+          p_signal: Json
+          p_user_id: string
+        }
+        Returns: Json
+      }
       saved_lead_facets: { Args: Record<PropertyKey, never>; Returns: Json }
       search_saved_leads: {
         Args: {
@@ -10140,6 +10263,10 @@ export type Database = {
         Returns: undefined
       }
       trigger_rescore_queue: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      trigger_signal_finder: {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
