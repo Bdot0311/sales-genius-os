@@ -6023,7 +6023,7 @@ serve(async (req) => {
             ? Math.floor(Number(args.max_subscribers))
             : undefined;
           const countries = Array.isArray(args.countries)
-            ? (args.countries as unknown[]).map((c) => String(c).trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)).slice(0, 20)
+            ? [...new Set((args.countries as unknown[]).map((c) => String(c).trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
             : [];
           const requireOffer = args.require_course_or_coaching === true;
           const requireLongForm = args.require_strong_long_form === true;
