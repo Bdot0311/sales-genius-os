@@ -178,7 +178,7 @@ serve(async (req) => {
     if (ids.length > 0) {
       const { data: accts, error: acctErr } = await supabase
         .from("sending_accounts")
-        .select("id, status, warmup_enabled, integration_id")
+        .select("id, user_id, email, status, warmup_enabled, integration_id")
         .in("id", ids);
       if (acctErr) {
         console.error("[warmup-orchestrator] sending_accounts query error:", acctErr);
@@ -191,10 +191,12 @@ serve(async (req) => {
       .map((r: Record<string, unknown>) => {
         const sa = accountsById.get(r.sending_account_id as string);
         if (!sa || sa.status !== "active" || sa.warmup_enabled !== true || !sa.integration_id) return null;
+        // A pool row only counts for a mailbox its own member owns.
+        if (sa.user_id !== r.user_id) return null;
         return {
           account_id: r.sending_account_id as string,
           user_id: r.user_id as string,
-          email: r.email as string,
+          email: (sa.email as string) || (r.email as string),
           integration_id: sa.integration_id as string,
           daily_target: (r.daily_target as number) || 4,
           last_scan_at: (r.last_scan_at as string | null) ?? null,
@@ -491,14 +493,22 @@ serve(async (req) => {
          * instead of shifting as the list changes.
          */
         if (wmId && owesReply(wmId) && replyAllowance > 0) {
-          const { data: wm } = await supabase.from("warmup_messages").select("replied_at, from_account_id").eq("id", wmId).maybeSingle();
-          if (wm && !wm.replied_at) {
+          const { data: wm } = await supabase.from("warmup_messages").select("replied_at, from_account_id, to_account_id").eq("id", wmId).maybeSingle();
+          // Reply only to the pool mailbox that actually sent this warmup
+          // message to this account, never to whatever the From header says.
+          let senderEmail: string | null = null;
+          if (wm && !wm.replied_at && wm.to_account_id === acct.account_id && wm.from_account_id) {
+            const { data: fromAcct } = await supabase.from("sending_accounts").select("email").eq("id", wm.from_account_id).maybeSingle();
+            senderEmail = ((fromAcct?.email as string | undefined) ?? "").trim().toLowerCase() || null;
+          }
+          if (wm && !wm.replied_at && senderEmail) {
             const headersArr: { name: string; value: string }[] = msg.payload?.headers ?? [];
             const fromHeader = headersArr.find((h) => h.name.toLowerCase() === "from")?.value ?? "";
             const msgIdHeader = headersArr.find((h) => h.name.toLowerCase() === "message-id")?.value;
             const subjHeader = headersArr.find((h) => h.name.toLowerCase() === "subject")?.value ?? "Re:";
-            const replyTo = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
-            if (replyTo) {
+            const fromAddr = (fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader).trim().toLowerCase();
+            const replyTo = senderEmail;
+            if (fromAddr === senderEmail) {
               const reply = await gmailSend(
                 token, acct.email, replyTo,
                 subjHeader.toLowerCase().startsWith("re:") ? subjHeader : `Re: ${subjHeader}`,

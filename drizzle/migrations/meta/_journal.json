@@ -1002,6 +1002,20 @@
       "when": 1796933965414,
       "tag": "0142_install_claim_reply_for_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1796934411885,
+      "tag": "0143_custom_skills_require_current_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796934445689,
+      "tag": "0144_warmup_pool_own_mailbox_only",
+      "breakpoints": true
     }
   ]
 }

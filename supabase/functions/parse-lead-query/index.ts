@@ -196,7 +196,7 @@ serve(async (req) => {
       // Nothing usable was read. Returning empty arrays here is what let a
       // meaningless ICP reach the search, where an absent filter set used to
       // become a generic job-title search.
-      console.warn("Parsed no usable filters from query:", query.slice(0, 200));
+      console.warn("Parsed no usable filters from query (length", query.length, ")");
       return respond({
         error: "Could not tell who to look for from that description. "
           + 'Name a role and something to narrow it — e.g. "VP of Sales at SaaS companies in the US".',
@@ -204,7 +204,7 @@ serve(async (req) => {
       }, 422);
     }
 
-    console.log("Parsed query:", query.slice(0, 200), "->", JSON.stringify(icp));
+      console.log("Parsed query (length", query.length, ") ->", Object.keys(icp ?? {}).join(","));
     return respond({ filters: icp });
   }
 

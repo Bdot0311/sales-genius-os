@@ -374,6 +374,8 @@ serve(async (req) => {
       } else if (method === 'POST') {
         const v = validateDeal(body);
         if (v.error) return respond({ error: v.error }, 400);
+        const refErr = await assertOwnedRefs(supabase, userId, v.data);
+        if (refErr) return respond({ error: refErr }, 400);
         result = await handleCreate(supabase, 'deals', userId, v.data);
         statusCode = 201;
       } else if (method === 'PATCH' && id) {
@@ -381,6 +383,8 @@ serve(async (req) => {
         const updates = { ...v.data };
         if (!body.title) delete updates.title;
         if (!body.company_name) delete updates.company_name;
+        const refErr = await assertOwnedRefs(supabase, userId, updates);
+        if (refErr) return respond({ error: refErr }, 400);
         result = await handleUpdate(supabase, 'deals', userId, id, updates);
       } else if (method === 'DELETE' && id) {
         result = await handleDelete(supabase, 'deals', userId, id);

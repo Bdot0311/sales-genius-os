@@ -35,6 +35,9 @@ async function verifySignature(header: string | null, rawBody: string, secret: s
   const t = parts["t"];
   const v1 = parts["v1"];
   if (!t || !v1) return false;
+  // Reject stale or future-dated signatures so a captured event cannot be replayed.
+  const ts = Number(t);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) return false;
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
@@ -120,6 +123,19 @@ Deno.serve(async (req) => {
   if (trackedRequestId) {
     const { data } = await admin
       .from("campaign_setup_requests").select("id, metadata, plan").eq("id", trackedRequestId).maybeSingle();
+    if (data) target = data as { id: string; metadata: Record<string, unknown>; plan: string | null };
+  }
+  // The same Calendly invitee always lands on the same row, so a repeated
+  // delivery updates it instead of adding another booking.
+  const inviteeUri = clean(p.uri, 300);
+  if (!target && inviteeUri) {
+    const { data } = await admin
+      .from("campaign_setup_requests")
+      .select("id, metadata, plan")
+      .eq("metadata->calendly->>invitee_uri", inviteeUri)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     if (data) target = data as { id: string; metadata: Record<string, unknown>; plan: string | null };
   }
   if (!target && email) {

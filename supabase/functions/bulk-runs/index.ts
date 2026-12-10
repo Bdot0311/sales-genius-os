@@ -8,6 +8,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { z } from "npm:zod@3.23.8";
 import { applyBulkFilters, estimateRun, normalizeFilters } from "../_shared/bulk-run-logic.ts";
+import { effectivePlan } from "../_shared/paid-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -63,6 +64,11 @@ serve(async (req) => {
       return data as Record<string, any> | null;
     };
 
+    const hasPaidAccess = async () => {
+      const { data: sub } = await admin.from("subscriptions").select("plan, status, account_status").eq("user_id", userId).maybeSingle();
+      return effectivePlan(sub as any) !== "free";
+    };
+
     if (b.action === "list") {
       const { data } = await admin.from("bulk_runs").select("*").eq("user_id", userId)
         .order("created_at", { ascending: false }).limit(25);
@@ -80,8 +86,7 @@ serve(async (req) => {
     }
 
     if (b.action === "estimate" || b.action === "create") {
-      const { data: sub } = await admin.from("subscriptions").select("plan, status").eq("user_id", userId).maybeSingle();
-      if (!sub || (sub as any).plan === "free") {
+      if (!(await hasPaidAccess())) {
         return json({ error: "Bulk runs need a paid plan.", error_code: "plan_required" }, 200);
       }
       const doResearch = b.do_research ?? true;
@@ -116,6 +121,7 @@ serve(async (req) => {
 
     if (b.action === "approve") {
       if (run.status !== "awaiting_approval") return json({ error: `This run is ${run.status}, not waiting for approval.` }, 409);
+      if (!(await hasPaidAccess())) return json({ error: "Bulk runs need a paid plan.", error_code: "plan_required" }, 200);
       // Re-count at approval time so the cap the person sees is current.
       const matched = await countMatching(admin, userId, run.filters);
       const cap = Math.min(b.max_leads ?? matched, matched);

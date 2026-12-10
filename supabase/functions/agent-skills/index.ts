@@ -13,6 +13,7 @@ import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { z } from "npm:zod@3.23.8";
 import { PREMADE_SLUGS, isPremadeSlug, isValidSlug } from "../_shared/agent-skills.ts";
 import { customSkillLimit } from "../_shared/plan-limits.ts";
+import { effectivePlan } from "../_shared/paid-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,8 +48,8 @@ serve(async (req) => {
     const userId = user.id;
 
     const allowance = async () => {
-      const { data } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
-      return customSkillLimit((data as { plan?: string } | null)?.plan);
+      const { data } = await admin.from("subscriptions").select("plan, status, account_status").eq("user_id", userId).maybeSingle();
+      return customSkillLimit(effectivePlan(data as { plan?: string } | null));
     };
 
     if (b.action === "list") {

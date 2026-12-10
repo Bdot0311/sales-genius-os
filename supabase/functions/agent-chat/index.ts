@@ -1257,6 +1257,14 @@ serve(async (req) => {
     if (authError || !user) return json({ error: "Unauthorized" }, 401);
     const userId = user.id;
 
+    // A locked account cannot run the agent, whatever the browser shows.
+    {
+      const { data: lockRow } = await admin.from("subscriptions").select("account_status").eq("user_id", userId).maybeSingle();
+      if ((lockRow as { account_status?: string } | null)?.account_status === "locked") {
+        return json({ error: "Account is locked", error_code: "account_locked" }, 403);
+      }
+    }
+
     const payload = await req.json().catch(() => ({} as Record<string, unknown>));
     const threadId = String(payload.threadId ?? "");
     let requestedAgentId = typeof payload.agentId === "string" ? payload.agentId : null;

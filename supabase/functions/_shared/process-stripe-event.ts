@@ -192,17 +192,17 @@ async function autoPauseAccount(
   const { data: current } = await supabase
     .from('subscriptions').select('account_status').eq('user_id', userId).maybeSingle();
   if (current?.account_status === 'paused' || current?.account_status === 'locked' || current?.account_status === 'cancelled') {
-    log("auto-pause skipped, account already restricted", { email, status: current?.account_status });
+    log("auto-pause skipped, account already restricted", { status: current?.account_status });
     return;
   }
 
   const { error } = await supabase.rpc('billing_record_auto_pause', {
     _user_id: userId,
     _reason: reason,
-    _details: { email, ...details },
+    _details: { ...details },
   });
   if (error) {
-    log("auto-pause failed", { email, error: error.message });
+    log("auto-pause failed", { error: error.message });
     return;
   }
 
@@ -210,12 +210,12 @@ async function autoPauseAccount(
     category: "billing_auto_paused",
     severity: "critical",
     message: `${email} was automatically paused — ${reason}`,
-    details: { email, reason, auto_paused: true, ...details },
+    details: { reason, auto_paused: true, ...details },
     user_id: userId,
     related_entity: (details.stripe_subscription_id as string) ?? null,
   });
   await captureServerEvent("billing_account_auto_paused", userId, { reason, ...details });
-  log("account auto-paused", { email, reason });
+  log("account auto-paused", { reason });
 
 }
 
@@ -276,14 +276,14 @@ async function autoResumeAccount(
   const { data: resumed, error } = await supabase.rpc('billing_record_auto_resume', {
     _user_id: userId,
     _reason: reason,
-    _details: { email, ...details },
+    _details: { ...details },
   });
   if (error) {
-    log("auto-resume failed", { email, error: error.message });
+    log("auto-resume failed", { error: error.message });
     return;
   }
   if (resumed !== true) {
-    log("auto-resume skipped (manual lock or cancelled)", { email, status: current?.account_status });
+    log("auto-resume skipped (manual lock or cancelled)", { status: current?.account_status });
     return;
   }
 
@@ -291,12 +291,12 @@ async function autoResumeAccount(
     category: "billing_auto_resumed",
     severity: "info",
     message: `${email} regained access automatically — ${reason}`,
-    details: { email, reason, auto_resumed: true, was_auto_paused: !!current?.auto_paused_at, ...details },
+    details: { reason, auto_resumed: true, was_auto_paused: !!current?.auto_paused_at, ...details },
     user_id: userId,
     related_entity: (details.stripe_subscription_id as string) ?? null,
   });
   await captureServerEvent("billing_account_auto_resumed", userId, { reason, ...details });
-  log("account auto-resumed", { email, reason });
+  log("account auto-resumed", { reason });
 
 }
 
@@ -454,7 +454,7 @@ export async function processStripeEvent(
     const customer = await stripe.customers.retrieve(sub.customer as string) as Stripe.Customer;
     if (!customer.email) return;
     const userId = await findUserId(supabase, customer.email);
-    if (!userId) throw new Error(`user not found for ${customer.email}`);
+    if (!userId) throw new Error(`user not found for Stripe customer ${customer.id}`);
     const planDetails = stripePlanFor(sub.items.data, PRICE_TO_PLAN, PRODUCT_TO_PLAN);
     if (!planDetails) throw new Error('Unrecognized Stripe base plan');
     const { startSec: periodStartSec, endSec: periodEndSec } = getSubscriptionPeriod(sub);
@@ -648,7 +648,7 @@ export async function processStripeEvent(
     const customer = await stripe.customers.retrieve(invoice.customer as string) as Stripe.Customer;
     if (!customer.email) return;
     const userId = await findUserId(supabase, customer.email);
-    if (!userId) throw new Error(`user not found for ${customer.email}`);
+    if (!userId) throw new Error(`user not found for Stripe customer ${customer.id}`);
 
     const reason =
       (invoice as any).last_finalization_error?.message ||
@@ -791,7 +791,7 @@ export async function processStripeEvent(
     const customer = await stripe.customers.retrieve(customerId) as Stripe.Customer;
     if (!customer.email) return;
     const userId = await findUserId(supabase, customer.email);
-    if (!userId) throw new Error(`user not found for ${customer.email}`);
+    if (!userId) throw new Error(`user not found for Stripe customer ${customer.id}`);
     const planDetails = stripePlanFor(sub.items.data, PRICE_TO_PLAN, PRODUCT_TO_PLAN);
     if (!planDetails) throw new Error('Unrecognized Stripe base plan');
 

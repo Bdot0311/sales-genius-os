@@ -2115,7 +2115,7 @@ conversation that is already going, not as someone chasing silence.`}`;
     // being wrong a second time.
     const wrongSignOff = signOffMismatch(email, resolvedSenderName);
     if (wrongSignOff) {
-      console.warn(`[generate-email] sign-off corrected: ${wrongSignOff} -> ${resolvedSenderName}`);
+      console.warn("[generate-email] sign-off corrected to the resolved sender name");
       email = enforceSignOff(email, resolvedSenderName);
     }
 

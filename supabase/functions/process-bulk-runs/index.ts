@@ -11,6 +11,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { requireServiceRole } from "../_shared/internal-auth.ts";
+import { effectivePlan } from "../_shared/paid-access.ts";
 import { DRAFT_TIER_HEADER } from "../_shared/draft-tier.ts";
 import { draftForLead, goalForLead, leadThreads, leadsWithDrafts, sentSubjectsFor, toDraftSettings } from "../_shared/draft-one.ts";
 import { applyJobContext, loadDraftWorkspace, workspaceCopy } from "../_shared/draft-context.ts";
@@ -72,6 +73,14 @@ serve(async (req) => {
     if (!run || run.status !== "running") return json({ skipped: "not running" });
     const userId = String(run.user_id);
     const now = () => new Date().toISOString();
+
+    // Paid work stops as soon as the owner's plan no longer covers it.
+    const { data: subRow } = await admin.from("subscriptions").select("plan, status, account_status").eq("user_id", userId).maybeSingle();
+    if (effectivePlan(subRow as any) === "free") {
+      await admin.from("bulk_runs").update({ status: "paused", pause_reason: "Your plan no longer includes bulk runs", updated_at: now() })
+        .eq("id", runId).eq("status", "running");
+      return json({ skipped: "plan_required" });
+    }
 
     // ── Feed: page the next matching leads with a keyset cursor ──
     const { count: open } = await admin.from("bulk_run_items").select("id", { count: "exact", head: true })

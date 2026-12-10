@@ -54,11 +54,18 @@ serve(async (req) => {
       });
     }
 
-    const { email, targetUserId } = await req.json();
-
-    if (!email || typeof email !== "string" || !email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
-      return new Response(JSON.stringify({ error: "Valid email is required" }), {
+    const { targetUserId } = await req.json().catch(() => ({}));
+    if (!targetUserId || typeof targetUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(targetUserId)) {
+      return new Response(JSON.stringify({ error: "targetUserId is required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    // The recipient is always the account's own address, never one the caller types.
+    const { data: target, error: targetError } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
+    const email = target?.user?.email;
+    if (targetError || !email) {
+      return new Response(JSON.stringify({ error: "Account not found" }), {
+        status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 

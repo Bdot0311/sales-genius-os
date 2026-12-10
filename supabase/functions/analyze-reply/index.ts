@@ -187,7 +187,7 @@ Priority rules:
       const cleanedText = analysisText.replace(/```json\n?|\n?```/g, '').trim();
       analysis = JSON.parse(cleanedText);
     } catch (parseError) {
-      console.error('Failed to parse AI response:', analysisText);
+      console.error('Failed to parse AI response (length', analysisText?.length ?? 0, ')');
       // Default analysis if parsing fails
       analysis = {
         intent_score: 50,
@@ -281,10 +281,18 @@ Priority rules:
         ? rawConfidence
         : null;
 
+    // A sent email may only be referenced by the account that sent it.
+    let ownedSentEmailId: string | null = null;
+    if (sentEmailId) {
+      const { data: ownedSend } = await supabase
+        .from('sent_emails').select('id').eq('id', sentEmailId).eq('user_id', user.id).maybeSingle();
+      ownedSentEmailId = ownedSend?.id ?? null;
+    }
+
     const analysisRow = {
       user_id: user.id,
       lead_id: ownedLeadId,
-      sent_email_id: sentEmailId || null,
+      sent_email_id: ownedSentEmailId,
       reply_content: replyContent,
       intent_score: analysis.intent_score,
       intent_classification: analysis.intent_classification.toLowerCase(),
@@ -308,12 +316,12 @@ Priority rules:
     };
 
     let existingId: string | null = null;
-    if (sentEmailId) {
+    if (ownedSentEmailId) {
       const { data: priorRows } = await supabase
         .from('reply_analysis')
         .select('id, detected_signals')
         .eq('user_id', user.id)
-        .eq('sent_email_id', sentEmailId);
+        .eq('sent_email_id', ownedSentEmailId);
       const prior = (priorRows ?? []) as { id: string; detected_signals?: { gmail_message_id?: string; unclassified?: boolean } }[];
       if (gmailMessageId) {
         existingId = prior.find((row) => row.detected_signals?.gmail_message_id === gmailMessageId)?.id ?? null;

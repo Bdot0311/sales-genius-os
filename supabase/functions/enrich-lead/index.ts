@@ -252,7 +252,7 @@ serve(async (req) => {
       throw new Error('Lead not found');
     }
 
-    console.log('Enriching lead:', lead.contact_name, lead.company_name);
+    console.log('Enriching lead:', lead.id);
 
     if (!railwayBaseUrl) throw new Error('Railway API not configured');
 
