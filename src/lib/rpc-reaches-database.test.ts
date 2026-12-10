@@ -31,7 +31,6 @@ const PENDING = [
   "cancel_queued_sequence_mail",
   "claim_agent_mission_lead",
   "claim_agent_mission_send",
-  "claim_reply_for_agent",
   "claim_warmup_sends",
   "complete_agent_mission_send",
   "credit_bounced_send",

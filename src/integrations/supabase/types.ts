@@ -999,6 +999,22 @@ export type Database = {
           },
         ]
       }
+      agent_reply_cutoff: {
+        Row: {
+          id: number
+          shipped_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: number
+          shipped_at: string
+        }
+        Update: {
+          id?: number
+          shipped_at?: string
+        }
+        Relationships: []
+      }
       agent_run_mutations: {
         Row: {
           created_at: string
@@ -5463,6 +5479,7 @@ export type Database = {
       }
       reply_analysis: {
         Row: {
+          agent_claimed_at: string | null
           agent_reply_sent_at: string | null
           analyzed_at: string
           check_back_at: string | null
@@ -5486,6 +5503,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          agent_claimed_at?: string | null
           agent_reply_sent_at?: string | null
           analyzed_at?: string
           check_back_at?: string | null
@@ -5508,6 +5526,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          agent_claimed_at?: string | null
           agent_reply_sent_at?: string | null
           analyzed_at?: string
           check_back_at?: string | null
@@ -9572,6 +9591,10 @@ export type Database = {
           updated_at: string
           user_id: string
         }[]
+      }
+      claim_reply_for_agent: {
+        Args: { p_id: string; p_received_at: string; p_user_id: string }
+        Returns: boolean
       }
       claim_rescore_items: {
         Args: { p_limit?: number }

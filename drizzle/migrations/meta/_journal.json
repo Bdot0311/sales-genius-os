@@ -995,6 +995,13 @@
       "when": 1796925777200,
       "tag": "0141_apply_signal_finder_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1796933965414,
+      "tag": "0142_install_claim_reply_for_agent",
+      "breakpoints": true
     }
   ]
 }
