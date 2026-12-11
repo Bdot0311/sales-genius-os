@@ -87,7 +87,8 @@ describe("multichannel migration", () => {
     const fn = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.cancel_queued_sequence_mail"));
     const body = fn.slice(0, fn.indexOf("$$;"));
     expect(body).toMatch(/UPDATE public\.sent_emails/);
-    expect(body).toMatch(/UPDATE public\.channel_actions[\s\S]*status IN \('queued', 'draft', 'claimed', 'sending'\)/);
+    expect(body).toMatch(/UPDATE public\.channel_actions[\s\S]*status IN \('queued', 'draft', 'claimed'\)/);
+    expect(body).toMatch(/'sending' is left alone/);
   });
 
   it("gates sequence WhatsApp on consent but lets inbox replies through (D1)", () => {
@@ -136,8 +137,16 @@ describe("multichannel migration", () => {
     const claim = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.claim_channel_actions"));
     const body = claim.slice(0, claim.indexOf("$$;"));
     expect(body).toContain("FOR UPDATE");
+    expect(body).toContain("room AS MATERIALIZED");
+    expect(body).toContain("SELECT DISTINCT connection_id, kind FROM due");
     expect(body).toContain("channel_actions_remaining");
     expect(body).toMatch(/attempts >= 3/);
+    const remaining = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_actions_remaining"));
+    const remainingBody = remaining.slice(0, remaining.indexOf("$$;"));
+    expect(remainingBody).toMatch(/interval '8 days'/);
+    expect(remainingBody).toMatch(/a\.completed_at >= v_since/);
+    expect(remainingBody).toMatch(/a\.status IN \('claimed', 'sending'\)/);
+    expect(MIGRATION).toContain("CREATE INDEX IF NOT EXISTS channel_actions_cap_idx");
     expect(body).toMatch(/status = 'sending'/);
     expect(body).toMatch(/a\.status = 'sending'/);
     const last = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_action_still_sendable"));

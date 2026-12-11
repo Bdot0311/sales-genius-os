@@ -289,6 +289,13 @@ CREATE TABLE IF NOT EXISTS public.channel_actions (
 );
 CREATE INDEX IF NOT EXISTS channel_actions_due_idx ON public.channel_actions (connection_id, run_after)
   WHERE status = 'queued';
+-- Cap checks read claimed, sending, and recent sent rows for one connection.
+-- The due index above is queued-only, so without this every check seq-scans
+-- the whole outbox. completed_at is the third key so a sent-row probe can
+-- stop at the last eight days instead of walking that connection's history.
+CREATE INDEX IF NOT EXISTS channel_actions_cap_idx
+  ON public.channel_actions (connection_id, kind, status, completed_at)
+  WHERE status IN ('claimed', 'sending', 'sent');
 CREATE INDEX IF NOT EXISTS channel_actions_lead_idx ON public.channel_actions (lead_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS channel_actions_enrollment_idx ON public.channel_actions (enrollment_id)
   WHERE status IN ('queued', 'draft', 'claimed', 'sending');
@@ -437,6 +444,12 @@ DECLARE
   v_week_counter integer;
   v_sent_week integer;
   v_week_left integer;
+  -- This local week is at most seven days plus a DST hour. Eight days is a
+  -- superset of "today" and "this week", and the comparisons below are on the
+  -- raw timestamps so channel_actions_cap_idx can bound the scan. In-flight
+  -- rows are not bounded: a claimed or sending row still holds a slot however
+  -- old it is, until it is recorded, requeued, or failed.
+  v_since timestamptz := now() - interval '8 days';
 BEGIN
   SELECT * INTO c FROM public.channel_connections WHERE id = p_connection_id;
   IF NOT FOUND THEN RETURN 0; END IF;
@@ -447,18 +460,46 @@ BEGIN
   v_counter := CASE WHEN c.counters_date = v_today
                     THEN coalesce((c.counters ->> p_kind)::integer, 0) ELSE 0 END;
   SELECT (count(*) FILTER (
-           WHERE a.status = 'sent'
-             AND (coalesce(a.completed_at, a.claimed_at, a.created_at) AT TIME ZONE v_tz)::date = v_today
+           WHERE s.status = 'sent'
+             AND (coalesce(s.completed_at, s.claimed_at, s.created_at) AT TIME ZONE v_tz)::date = v_today
          ))::integer,
-         (count(*) FILTER (WHERE a.status IN ('claimed', 'sending')))::integer,
+         (count(*) FILTER (WHERE s.status IN ('claimed', 'sending')))::integer,
          (count(*) FILTER (
-           WHERE a.status = 'sent'
-             AND date_trunc('week', (coalesce(a.completed_at, a.claimed_at, a.created_at) AT TIME ZONE v_tz))::date = v_week
+           WHERE s.status = 'sent'
+             AND date_trunc('week', (coalesce(s.completed_at, s.claimed_at, s.created_at) AT TIME ZONE v_tz))::date = v_week
          ))::integer
     INTO v_sent_today, v_inflight, v_sent_week
-    FROM public.channel_actions a
-   WHERE a.connection_id = p_connection_id
-     AND a.kind = p_kind;
+    FROM (
+      SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+        FROM public.channel_actions a
+       WHERE a.connection_id = p_connection_id
+         AND a.kind = p_kind
+         AND a.status IN ('claimed', 'sending')
+      UNION ALL
+      SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+        FROM public.channel_actions a
+       WHERE a.connection_id = p_connection_id
+         AND a.kind = p_kind
+         AND a.status = 'sent'
+         AND a.completed_at >= v_since
+      UNION ALL
+      SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+        FROM public.channel_actions a
+       WHERE a.connection_id = p_connection_id
+         AND a.kind = p_kind
+         AND a.status = 'sent'
+         AND a.completed_at IS NULL
+         AND a.claimed_at >= v_since
+      UNION ALL
+      SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+        FROM public.channel_actions a
+       WHERE a.connection_id = p_connection_id
+         AND a.kind = p_kind
+         AND a.status = 'sent'
+         AND a.completed_at IS NULL
+         AND a.claimed_at IS NULL
+         AND a.created_at >= v_since
+    ) s;
   v_daily_left := greatest(0, v_limit - greatest(v_counter, v_sent_today) - v_inflight);
   IF p_kind <> 'linkedin_connect' THEN
     RETURN v_daily_left;
@@ -563,8 +604,10 @@ $$;
 --
 -- Caps count recorded sends, sent rows the counter missed, and actions already
 -- claimed or marked sending. One call never takes more than the room left for
--- that connection and kind. The connection row is locked first, so two claims
--- for the same account cannot both read "room left" and both pass.
+-- that connection and kind, and that room is computed once per distinct
+-- connection and kind rather than once per due row. The connection row is
+-- locked first, so two claims for the same account cannot both read "room
+-- left" and both pass.
 --
 -- 'claimed' means the worker has the row and has not passed the last check
 -- (channel_action_still_sendable), so the message has not been handed to the
@@ -625,7 +668,7 @@ BEGIN
          );
 
   RETURN QUERY
-  WITH due AS (
+  WITH due AS MATERIALIZED (
     SELECT a.id, a.connection_id, a.kind, a.run_after,
            row_number() OVER (
              PARTITION BY a.connection_id, a.kind
@@ -644,10 +687,20 @@ BEGIN
              SELECT 1 FROM public.sequence_enrollments e
               WHERE e.id = a.enrollment_id AND e.status = 'active'))
   ),
+  -- MATERIALIZED so the cap aggregate runs once per pair. Inlined, the
+  -- planner calls it again for every due row.
+  room AS MATERIALIZED (
+    SELECT k.connection_id, k.kind,
+           public.channel_actions_remaining(k.connection_id, k.kind) AS left_n
+      FROM (SELECT DISTINCT connection_id, kind FROM due) k
+  ),
   picked AS (
     SELECT d.id
       FROM due d
-     WHERE d.n <= public.channel_actions_remaining(d.connection_id, d.kind)
+      JOIN room r
+        ON r.connection_id = d.connection_id
+       AND r.kind = d.kind
+     WHERE d.n <= r.left_n
      ORDER BY d.run_after, d.id
      LIMIT greatest(1, least(coalesce(p_limit, 10), 50))
   )
@@ -756,15 +809,18 @@ BEGIN
      AND status = 'scheduled';
   GET DIAGNOSTICS v_count = ROW_COUNT;
 
-  -- 'claimed' and 'sending' are cancelled too. still_sendable refuses a row
-  -- that is no longer held by this worker, so a reply stops the send when the
-  -- worker has not yet dispatched it.
+  -- 'claimed' is cancelled too: the send has not started, and still_sendable
+  -- refuses a row this worker no longer holds. 'sending' is left alone. That
+  -- last check already passed, so the message may have gone out. Cancelling it
+  -- would report a sent message as cancelled, drop it from the cap, and
+  -- discard the worker's later completion. The worker records the send, or
+  -- the stale sweep fails the row for a person to confirm.
   UPDATE public.channel_actions
      SET status = 'cancelled',
          error_message = left(coalesce(p_reason, 'Sequence stopped'), 500),
          completed_at = now()
    WHERE enrollment_id = p_enrollment_id
-     AND status IN ('queued', 'draft', 'claimed', 'sending');
+     AND status IN ('queued', 'draft', 'claimed');
   GET DIAGNOSTICS v_channel = ROW_COUNT;
 
   RETURN v_count + v_channel;

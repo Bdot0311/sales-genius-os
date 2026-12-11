@@ -294,6 +294,135 @@ describe("claim_channel_actions stays inside the cap", () => {
       expect(held.n).toBe(4);
     });
   });
+
+  it("computes the cap once per connection and kind, from the cap index", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql);
+      await queue(sql, account, 10, "linkedin_connect");
+      await queue(sql, account, 8, "linkedin_dm");
+      // Another tenant's history must not have to be walked to price this claim.
+      const other = await seedLinkedIn(sql, { warmupOld: true });
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, completed_at
+        )
+        SELECT ${other.user}::uuid, ${other.lead}::uuid, ${other.connectionId}::uuid,
+               'linkedin_connect', 'manual', 'sent', now() - interval '30 days'
+          FROM generate_series(1, 50)`;
+
+      await sql.unsafe(`
+        ALTER FUNCTION public.channel_actions_remaining(uuid, text)
+          RENAME TO channel_actions_remaining_impl;
+        CREATE TABLE public.cap_calls (n integer NOT NULL DEFAULT 0);
+        INSERT INTO public.cap_calls (n) VALUES (0);
+        CREATE FUNCTION public.channel_actions_remaining(p_connection_id uuid, p_kind text)
+        RETURNS integer
+        LANGUAGE plpgsql
+        AS $wrap$
+        BEGIN
+          UPDATE public.cap_calls SET n = n + 1;
+          RETURN public.channel_actions_remaining_impl(p_connection_id, p_kind);
+        END
+        $wrap$;
+      `);
+
+      const rows = await claim(sql, account.worker);
+      const byKind = rows.reduce<Record<string, number>>((acc, row) => {
+        acc[row.kind] = (acc[row.kind] ?? 0) + 1;
+        return acc;
+      }, {});
+      expect(byKind).toEqual({ linkedin_connect: 4, linkedin_dm: 8 });
+      const [calls] = await sql<{ n: number }[]>`SELECT n FROM public.cap_calls`;
+      expect(calls.n).toBe(2);
+
+      const planRows = await sql.begin(async (tx) => {
+        await tx`SET LOCAL enable_seqscan = off`;
+        return tx<{ "QUERY PLAN": string }[]>`
+          EXPLAIN
+          SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+            FROM public.channel_actions a
+           WHERE a.connection_id = ${account.connectionId}::uuid
+             AND a.kind = 'linkedin_connect'
+             AND a.status = 'sent'
+             AND a.completed_at >= now() - interval '8 days'
+          UNION ALL
+          SELECT a.status, a.completed_at, a.claimed_at, a.created_at
+            FROM public.channel_actions a
+           WHERE a.connection_id = ${account.connectionId}::uuid
+             AND a.kind = 'linkedin_connect'
+             AND a.status IN ('claimed', 'sending')`;
+      });
+      const plan = planRows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("channel_actions_cap_idx");
+      expect(plan).not.toContain("Seq Scan");
+    });
+  });
+
+  it("still counts an old in-flight row, and not a send from outside this week", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql, { warmupOld: true, limits: { linkedin_connect: 4 } });
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, claimed_at, claimed_by
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_connect', 'manual', 'claimed', now() - interval '30 days', 'old-worker'
+        )`;
+      const [withInflight] = await sql<{ n: number }[]>`
+        SELECT public.channel_actions_remaining(${account.connectionId}::uuid, 'linkedin_connect') AS n`;
+      expect(withInflight.n).toBe(3);
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, completed_at
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_connect', 'manual', 'sent', now() - interval '30 days'
+        )`;
+      const [withOldSend] = await sql<{ n: number }[]>`
+        SELECT public.channel_actions_remaining(${account.connectionId}::uuid, 'linkedin_connect') AS n`;
+      expect(withOldSend.n).toBe(3);
+    });
+  });
+});
+
+describe("stopping a sequence leaves a send already in flight", () => {
+  it("cancels queued rows and still lets the worker record the sending one", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql, { warmupOld: true, limits: { linkedin_connect: 2 } });
+      const [enrollment] = await sql<{ id: string }[]>`
+        INSERT INTO public.sequence_enrollments (status) VALUES ('active') RETURNING id`;
+      const [sending] = await sql<{ id: string }[]>`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, enrollment_id, kind, source, status, claimed_by, claimed_at
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          ${enrollment.id}::uuid, 'linkedin_connect', 'sequence', 'sending', ${account.worker}, now()
+        ) RETURNING id`;
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, enrollment_id, kind, source, status
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          ${enrollment.id}::uuid, 'linkedin_connect', 'sequence', 'queued'
+        )`;
+
+      await sql`SELECT public.cancel_queued_sequence_mail(${enrollment.id}::uuid, 'reply')`;
+      const states = await sql<{ status: string }[]>`
+        SELECT status FROM public.channel_actions WHERE enrollment_id = ${enrollment.id}::uuid ORDER BY status`;
+      expect(states.map((row) => row.status)).toEqual(["cancelled", "sending"]);
+
+      const recorded = await sql<{ id: string }[]>`
+        UPDATE public.channel_actions
+           SET status = 'sent', completed_at = now()
+         WHERE id = ${sending.id}::uuid
+           AND status = 'sending'
+        RETURNING id`;
+      expect(recorded).toHaveLength(1);
+      const [left] = await sql<{ n: number }[]>`
+        SELECT public.channel_actions_remaining(${account.connectionId}::uuid, 'linkedin_connect') AS n`;
+      expect(left.n).toBe(1);
+    });
+  });
 });
 
 describe("a claim that may already have been sent is not put back on the queue", () => {
