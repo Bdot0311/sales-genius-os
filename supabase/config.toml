@@ -157,6 +157,11 @@ project_id = "ghgfjnepvxvxrncmskys"
     # The Channel Gateway signs every call with HMAC (CHANNEL_GATEWAY_SECRET),
     # not a JWT. The handler refuses anything unsigned or older than 5 minutes.
     verify_jwt = false
+  [functions.channel-gateway-db]
+    # The gateway's only way into the database, signed with HMAC
+    # (CHANNEL_GATEWAY_SECRET) instead of a JWT, so the gateway never needs the
+    # service role key. Refuses anything unsigned or older than 5 minutes.
+    verify_jwt = false
   [functions.dispatch-agent-events]
     # pg_cron (trigger_agent_events) signs with the internal job key. The
     # handler still requires that key or the service role.

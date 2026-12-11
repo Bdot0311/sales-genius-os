@@ -1,39 +1,67 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { decodeKek, open, rowToSealed, seal, sealedToRow } from "./crypto.ts";
 import type { ActionTarget, Channel, ChannelActionRecord, ConnectionRecord, ProxySettings } from "./adapters/types.ts";
 import type { GatewayConfig } from "./config.ts";
 import { log } from "./log.ts";
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } from "./signing.ts";
 import { normalizeDigits, slugFrom } from "./targets.ts";
+
+type SealedRow = { key_version: number; wrapped_dek: string; ciphertext: string; iv: string; auth_tag: string };
 
 /**
  * The gateway's database access: the lease and claim RPCs, its own session
  * and proxy rows, and the lookups a send needs. Messages and results are
  * never written here; they go to channel-events-ingest as events.
+ *
+ * Every call goes through the channel-gateway-db function, signed with the
+ * gateway secret, so the gateway never holds the service role key. Session
+ * and proxy rows travel sealed and are opened here with CHANNEL_KEK.
  */
 export class Db {
-  readonly client: SupabaseClient;
   private readonly kek: Uint8Array;
 
   constructor(private readonly cfg: GatewayConfig) {
-    this.client = createClient(cfg.supabaseUrl, cfg.serviceRoleKey, { auth: { persistSession: false } });
     this.kek = decodeKek(cfg.kekBase64);
   }
 
-  async lease(channel: Channel, max: number, connectionId?: string): Promise<ConnectionRecord[]> {
-    const { data, error } = await this.client.rpc("lease_channel_connections", {
-      p_worker_id: this.cfg.workerId,
-      p_pool: this.cfg.workerPool,
-      p_channel: channel,
-      p_max: max,
-      p_ttl_seconds: this.cfg.leaseTtlSeconds,
-      p_connection_id: connectionId ?? null,
+  private async call<T>(op: string, args: Record<string, unknown>): Promise<T> {
+    const body = JSON.stringify({ op, args: { worker_id: this.cfg.workerId, ...args } });
+    const { timestamp, signature } = sign(this.cfg.gatewaySecret, body);
+    const res = await fetch(this.cfg.dbUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [SIGNATURE_HEADER]: signature, [TIMESTAMP_HEADER]: timestamp },
+      body,
+      signal: AbortSignal.timeout(20_000),
     });
-    if (error) throw new Error(`lease: ${error.message}`);
-    return (data ?? []) as ConnectionRecord[];
+    let payload: { data?: unknown; error?: string } = {};
+    try {
+      payload = await res.json();
+    } catch {
+      // fall through to the status check
+    }
+    if (!res.ok) throw new Error(payload.error ?? `channel-gateway-db ${op} returned ${res.status}`);
+    return payload.data as T;
+  }
+
+  async lease(channel: Channel, max: number, connectionId?: string): Promise<ConnectionRecord[]> {
+    try {
+      return (await this.call<ConnectionRecord[] | null>("lease", {
+        pool: this.cfg.workerPool,
+        channel,
+        max,
+        ttl_seconds: this.cfg.leaseTtlSeconds,
+        connection_id: connectionId ?? null,
+      })) ?? [];
+    } catch (e) {
+      throw new Error(`lease: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async release(connectionId: string): Promise<void> {
-    await this.client.rpc("release_channel_connection", { p_connection_id: connectionId, p_worker_id: this.cfg.workerId });
+    try {
+      await this.call("release", { connection_id: connectionId });
+    } catch (e) {
+      log.warn("release failed", { connection: connectionId, error: e });
+    }
   }
 
   /**
@@ -43,13 +71,11 @@ export class Db {
    * from any leased connection.
    */
   async claimFor(connectionIds: readonly string[]): Promise<ChannelActionRecord[]> {
-    const { data, error } = await this.client.rpc("claim_channel_actions_for_connections", {
-      p_worker_id: this.cfg.workerId,
-      p_connection_ids: [...connectionIds],
-      p_limit: connectionIds.length,
-    });
-    if (error) throw new Error(`claim: ${error.message}`);
-    return (data ?? []) as ChannelActionRecord[];
+    try {
+      return (await this.call<ChannelActionRecord[] | null>("claim_for", { connection_ids: [...connectionIds] })) ?? [];
+    } catch (e) {
+      throw new Error(`claim: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /**
@@ -57,80 +83,80 @@ export class Db {
    * are already 'sending' are left alone: the send may have started.
    */
   async releaseAction(actionId: string): Promise<boolean> {
-    const { data, error } = await this.client.rpc("release_channel_action", {
-      p_action_id: actionId,
-      p_worker_id: this.cfg.workerId,
-    });
-    if (error) {
-      log.warn("release action failed", { action: actionId, error: error.message });
+    try {
+      return (await this.call<boolean>("release_action", { action_id: actionId })) === true;
+    } catch (e) {
+      log.warn("release action failed", { action: actionId, error: e instanceof Error ? e.message : String(e) });
       return false;
     }
-    return data === true;
   }
 
   /** D6: the last check, after the jitter and right before the send. */
   async stillSendable(actionId: string): Promise<{ ok: boolean; reason?: string }> {
-    const { data, error } = await this.client.rpc("channel_action_still_sendable", {
-      p_action_id: actionId,
-      p_worker_id: this.cfg.workerId,
-    });
-    if (error) return { ok: false, reason: `check failed: ${error.message}` };
-    return data as { ok: boolean; reason?: string };
+    try {
+      return await this.call<{ ok: boolean; reason?: string }>("still_sendable", { action_id: actionId });
+    } catch (e) {
+      return { ok: false, reason: `check failed: ${e instanceof Error ? e.message : String(e)}` };
+    }
   }
 
   /** A claimed action that must not go out: skipped with the reason, never sent. */
   async skip(actionId: string, reason: string): Promise<void> {
-    await this.client.from("channel_actions")
-      .update({ status: "skipped", completed_at: new Date().toISOString(), error_message: reason.slice(0, 300) })
-      .eq("id", actionId)
-      .eq("claimed_by", this.cfg.workerId)
-      .in("status", ["claimed", "sending"]);
+    try {
+      await this.call("skip", { action_id: actionId, reason: reason.slice(0, 300) });
+    } catch (e) {
+      log.warn("skip failed", { action: actionId, error: e });
+    }
   }
 
   async loadSession(connectionId: string): Promise<string | null> {
-    const { data, error } = await this.client.from("channel_sessions")
-      .select("key_version, wrapped_dek, ciphertext, iv, auth_tag").eq("connection_id", connectionId).maybeSingle();
-    if (error) throw new Error(`session read: ${error.message}`);
-    if (!data) return null;
-    return await open(rowToSealed(data), this.kek, connectionId);
+    let row: SealedRow | null;
+    try {
+      row = await this.call<SealedRow | null>("load_session", { connection_id: connectionId });
+    } catch (e) {
+      throw new Error(`session read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!row) return null;
+    return await open(rowToSealed(row), this.kek, connectionId);
   }
 
   async saveSession(connectionId: string, plaintext: string): Promise<void> {
-    // Disconnect deletes the session; a late flush must not write it back.
-    const { data: conn } = await this.client.from("channel_connections").select("status").eq("id", connectionId).maybeSingle();
-    if (!conn || conn.status === "disconnected") return;
     const sealed = await seal(plaintext, this.kek, this.cfg.kekVersion, connectionId);
-    const { error } = await this.client.from("channel_sessions")
-      .upsert({ connection_id: connectionId, ...sealedToRow(sealed), updated_at: new Date().toISOString() });
-    if (error) throw new Error(`session write: ${error.message}`);
+    try {
+      // The function skips the write if the connection was disconnected.
+      await this.call("save_session", { connection_id: connectionId, sealed: sealedToRow(sealed) });
+    } catch (e) {
+      throw new Error(`session write: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async loadProxy(proxyId: string | null): Promise<ProxySettings | null> {
     if (!proxyId) return null;
-    const { data, error } = await this.client.from("channel_proxies")
-      .select("key_version, wrapped_dek, ciphertext, iv, auth_tag").eq("id", proxyId).maybeSingle();
-    if (error) throw new Error(`proxy read: ${error.message}`);
-    if (!data) return null;
-    return JSON.parse(await open(rowToSealed(data), this.kek, proxyId)) as ProxySettings;
+    let row: SealedRow | null;
+    try {
+      row = await this.call<SealedRow | null>("load_proxy", { proxy_id: proxyId });
+    } catch (e) {
+      throw new Error(`proxy read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!row) return null;
+    return JSON.parse(await open(rowToSealed(row), this.kek, proxyId)) as ProxySettings;
   }
 
   async connection(connectionId: string): Promise<ConnectionRecord | null> {
-    const { data } = await this.client.from("channel_connections")
-      .select("id, user_id, channel, provider, status, sign_in_method, external_account_id, display_name, proxy_id, timezone, worker_id")
-      .eq("id", connectionId).maybeSingle();
-    return (data as ConnectionRecord | null) ?? null;
+    try {
+      return (await this.call<ConnectionRecord | null>("connection", { connection_id: connectionId })) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** The lead's WhatsApp number or LinkedIn profile for a send. */
   async target(action: ChannelActionRecord): Promise<ActionTarget> {
     const channel: Channel = action.kind === "whatsapp_message" ? "whatsapp" : "linkedin";
-    const [{ data: identity }, { data: lead }] = await Promise.all([
-      this.client.from("lead_channel_identities").select("external_id, linkedin_slug")
-        .eq("user_id", action.user_id).eq("lead_id", action.lead_id).eq("channel", channel)
-        .order("created_at", { ascending: true }).limit(1).maybeSingle(),
-      this.client.from("leads").select("contact_phone, country, linkedin_url")
-        .eq("id", action.lead_id).eq("user_id", action.user_id).maybeSingle(),
-    ]);
+    const { identity, lead } = await this.call<{
+      identity: { external_id: string | null; linkedin_slug: string | null } | null;
+      lead: { contact_phone: string | null; country: string | null; linkedin_url: string | null } | null;
+    }>("target", { user_id: action.user_id, lead_id: action.lead_id, channel });
     if (channel === "whatsapp") {
       const digits = identity?.external_id && /^\d{8,15}$/.test(identity.external_id)
         ? identity.external_id
