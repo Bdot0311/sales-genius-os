@@ -3,6 +3,8 @@ import listLeadsTool from "./tools/list-leads";
 import searchLeadsTool from "./tools/search-leads";
 import listSequencesTool from "./tools/list-sequences";
 import listRecentRepliesTool from "./tools/list-recent-replies";
+import listChannelAccountsTool from "./tools/list-channel-accounts";
+import listChannelMessagesTool from "./tools/list-channel-messages";
 import listRecentSentEmailsTool from "./tools/list-recent-sent-emails";
 import createLeadTool from "./tools/create-lead";
 import updateLeadTool from "./tools/update-lead";
@@ -62,6 +64,8 @@ export default defineMcp({
     searchLeadsTool,
     listSequencesTool,
     listRecentRepliesTool,
+    listChannelAccountsTool,
+    listChannelMessagesTool,
     listRecentSentEmailsTool,
     listDealsTool,
     listIcpProfilesTool,
