@@ -2520,6 +2520,427 @@ export type Database = {
         }
         Relationships: []
       }
+      channel_actions: {
+        Row: {
+          approval_id: string | null
+          attempts: number
+          body_text: string | null
+          claimed_at: string | null
+          claimed_by: string | null
+          completed_at: string | null
+          connection_id: string
+          created_at: string
+          demo_seed: boolean
+          enrollment_id: string | null
+          error_message: string | null
+          external_message_id: string | null
+          id: string
+          kind: string
+          lead_id: string
+          run_after: string
+          sequence_id: string | null
+          sequence_step: number | null
+          source: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          approval_id?: string | null
+          attempts?: number
+          body_text?: string | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          completed_at?: string | null
+          connection_id: string
+          created_at?: string
+          demo_seed?: boolean
+          enrollment_id?: string | null
+          error_message?: string | null
+          external_message_id?: string | null
+          id?: string
+          kind: string
+          lead_id: string
+          run_after?: string
+          sequence_id?: string | null
+          sequence_step?: number | null
+          source: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          approval_id?: string | null
+          attempts?: number
+          body_text?: string | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          completed_at?: string | null
+          connection_id?: string
+          created_at?: string
+          demo_seed?: boolean
+          enrollment_id?: string | null
+          error_message?: string | null
+          external_message_id?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string
+          run_after?: string
+          sequence_id?: string | null
+          sequence_step?: number | null
+          source?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_actions_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "channel_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_actions_enrollment_id_fkey"
+            columns: ["enrollment_id"]
+            isOneToOne: false
+            referencedRelation: "sequence_enrollments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_actions_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_actions_sequence_id_fkey"
+            columns: ["sequence_id"]
+            isOneToOne: false
+            referencedRelation: "email_sequences"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      channel_connections: {
+        Row: {
+          channel: string
+          connected_by: string | null
+          counters: NonNullable<Json>
+          counters_date: string | null
+          created_at: string
+          daily_limits: NonNullable<Json>
+          demo_seed: boolean
+          display_name: string | null
+          external_account_id: string | null
+          id: string
+          last_heartbeat_at: string | null
+          lease_expires_at: string | null
+          provider: string
+          proxy_id: string | null
+          proxy_source: string | null
+          qr_expires_at: string | null
+          qr_payload: string | null
+          risk_accepted_at: string | null
+          risk_terms_version: string | null
+          sign_in_method: string | null
+          status: string
+          status_detail: string | null
+          timezone: string
+          updated_at: string
+          user_id: string
+          verification_expires_at: string | null
+          verification_kind: string | null
+          warmup_started_at: string | null
+          weekly_invites: number
+          weekly_invites_week: string | null
+          worker_id: string | null
+          worker_pool: string
+          working_hours: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          connected_by?: string | null
+          counters?: NonNullable<Json>
+          counters_date?: string | null
+          created_at?: string
+          daily_limits?: NonNullable<Json>
+          demo_seed?: boolean
+          display_name?: string | null
+          external_account_id?: string | null
+          id?: string
+          last_heartbeat_at?: string | null
+          lease_expires_at?: string | null
+          provider: string
+          proxy_id?: string | null
+          proxy_source?: string | null
+          qr_expires_at?: string | null
+          qr_payload?: string | null
+          risk_accepted_at?: string | null
+          risk_terms_version?: string | null
+          sign_in_method?: string | null
+          status?: string
+          status_detail?: string | null
+          timezone?: string
+          updated_at?: string
+          user_id: string
+          verification_expires_at?: string | null
+          verification_kind?: string | null
+          warmup_started_at?: string | null
+          weekly_invites?: number
+          weekly_invites_week?: string | null
+          worker_id?: string | null
+          worker_pool?: string
+          working_hours?: NonNullable<Json>
+        }
+        Update: {
+          channel?: string
+          connected_by?: string | null
+          counters?: NonNullable<Json>
+          counters_date?: string | null
+          created_at?: string
+          daily_limits?: NonNullable<Json>
+          demo_seed?: boolean
+          display_name?: string | null
+          external_account_id?: string | null
+          id?: string
+          last_heartbeat_at?: string | null
+          lease_expires_at?: string | null
+          provider?: string
+          proxy_id?: string | null
+          proxy_source?: string | null
+          qr_expires_at?: string | null
+          qr_payload?: string | null
+          risk_accepted_at?: string | null
+          risk_terms_version?: string | null
+          sign_in_method?: string | null
+          status?: string
+          status_detail?: string | null
+          timezone?: string
+          updated_at?: string
+          user_id?: string
+          verification_expires_at?: string | null
+          verification_kind?: string | null
+          warmup_started_at?: string | null
+          weekly_invites?: number
+          weekly_invites_week?: string | null
+          worker_id?: string | null
+          worker_pool?: string
+          working_hours?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_connections_proxy_id_fkey"
+            columns: ["proxy_id"]
+            isOneToOne: false
+            referencedRelation: "channel_proxies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      channel_messages: {
+        Row: {
+          action_id: string | null
+          attachments: NonNullable<Json>
+          body_text: string | null
+          channel: string
+          classification: string | null
+          connection_id: string
+          created_at: string
+          delivered_at: string | null
+          demo_seed: boolean
+          direction: string
+          external_message_id: string
+          external_thread_id: string | null
+          id: string
+          identity_id: string | null
+          kind: string
+          lead_id: string
+          occurred_at: string
+          read: boolean
+          read_by_lead_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action_id?: string | null
+          attachments?: NonNullable<Json>
+          body_text?: string | null
+          channel: string
+          classification?: string | null
+          connection_id: string
+          created_at?: string
+          delivered_at?: string | null
+          demo_seed?: boolean
+          direction: string
+          external_message_id: string
+          external_thread_id?: string | null
+          id?: string
+          identity_id?: string | null
+          kind?: string
+          lead_id: string
+          occurred_at: string
+          read?: boolean
+          read_by_lead_at?: string | null
+          user_id: string
+        }
+        Update: {
+          action_id?: string | null
+          attachments?: NonNullable<Json>
+          body_text?: string | null
+          channel?: string
+          classification?: string | null
+          connection_id?: string
+          created_at?: string
+          delivered_at?: string | null
+          demo_seed?: boolean
+          direction?: string
+          external_message_id?: string
+          external_thread_id?: string | null
+          id?: string
+          identity_id?: string | null
+          kind?: string
+          lead_id?: string
+          occurred_at?: string
+          read?: boolean
+          read_by_lead_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_messages_action_id_fkey"
+            columns: ["action_id"]
+            isOneToOne: false
+            referencedRelation: "channel_actions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "channel_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_identity_id_fkey"
+            columns: ["identity_id"]
+            isOneToOne: false
+            referencedRelation: "lead_channel_identities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      channel_proxies: {
+        Row: {
+          assigned_connection_id: string | null
+          auth_tag: string
+          ciphertext: string
+          country_code: string
+          created_at: string
+          healthy: boolean
+          host_hint: string | null
+          id: string
+          iv: string
+          key_version: number
+          label: string | null
+          last_checked_at: string | null
+          last_exit_ip: unknown
+          protocol: string
+          source: string
+          sticky_session: string | null
+          user_id: string | null
+          wrapped_dek: string
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_connection_id?: string | null
+          auth_tag: string
+          ciphertext: string
+          country_code: string
+          created_at?: string
+          healthy?: boolean
+          host_hint?: string | null
+          id?: string
+          iv: string
+          key_version: number
+          label?: string | null
+          last_checked_at?: string | null
+          last_exit_ip?: unknown
+          protocol: string
+          source: string
+          sticky_session?: string | null
+          user_id?: string | null
+          wrapped_dek: string
+        }
+        Update: {
+          assigned_connection_id?: string | null
+          auth_tag?: string
+          ciphertext?: string
+          country_code?: string
+          created_at?: string
+          healthy?: boolean
+          host_hint?: string | null
+          id?: string
+          iv?: string
+          key_version?: number
+          label?: string | null
+          last_checked_at?: string | null
+          last_exit_ip?: unknown
+          protocol?: string
+          source?: string
+          sticky_session?: string | null
+          user_id?: string | null
+          wrapped_dek?: string
+        }
+        Relationships: []
+      }
+      channel_sessions: {
+        Row: {
+          auth_tag: string
+          ciphertext: string
+          connection_id: string
+          iv: string
+          key_version: number
+          updated_at: string
+          wrapped_dek: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_tag: string
+          ciphertext: string
+          connection_id: string
+          iv: string
+          key_version: number
+          updated_at?: string
+          wrapped_dek: string
+        }
+        Update: {
+          auth_tag?: string
+          ciphertext?: string
+          connection_id?: string
+          iv?: string
+          key_version?: number
+          updated_at?: string
+          wrapped_dek?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_sessions_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: true
+            referencedRelation: "channel_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       coaching_conversations: {
         Row: {
           created_at: string
@@ -3909,6 +4330,66 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      lead_channel_identities: {
+        Row: {
+          channel: string
+          connection_degree: number | null
+          consent_evidence: string | null
+          consent_recorded_at: string | null
+          consent_recorded_by: string | null
+          consent_source: string | null
+          created_at: string
+          external_id: string
+          id: string
+          lead_id: string
+          linkedin_slug: string | null
+          match_method: string
+          user_id: string
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          connection_degree?: number | null
+          consent_evidence?: string | null
+          consent_recorded_at?: string | null
+          consent_recorded_by?: string | null
+          consent_source?: string | null
+          created_at?: string
+          external_id: string
+          id?: string
+          lead_id: string
+          linkedin_slug?: string | null
+          match_method: string
+          user_id: string
+          verified_at?: string | null
+        }
+        Update: {
+          channel?: string
+          connection_degree?: number | null
+          consent_evidence?: string | null
+          consent_recorded_at?: string | null
+          consent_recorded_by?: string | null
+          consent_source?: string | null
+          created_at?: string
+          external_id?: string
+          id?: string
+          lead_id?: string
+          linkedin_slug?: string | null
+          match_method?: string
+          user_id?: string
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_channel_identities_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       lead_decision_events: {
         Row: {
@@ -6714,6 +7195,8 @@ export type Database = {
         Row: {
           body_template: string
           branch_config: Json | null
+          channel: string
+          channel_config: NonNullable<Json>
           created_at: string
           delay_days: number
           delay_hours: number
@@ -6732,6 +7215,8 @@ export type Database = {
         Insert: {
           body_template: string
           branch_config?: Json | null
+          channel?: string
+          channel_config?: NonNullable<Json>
           created_at?: string
           delay_days?: number
           delay_hours?: number
@@ -6749,6 +7234,8 @@ export type Database = {
         Update: {
           body_template?: string
           branch_config?: Json | null
+          channel?: string
+          channel_config?: NonNullable<Json>
           created_at?: string
           delay_days?: number
           delay_hours?: number
@@ -8704,6 +9191,24 @@ export type Database = {
       }
     }
     Views: {
+      lead_conversation_events: {
+        Row: {
+          body_text: string | null
+          channel: string | null
+          direction: string | null
+          kind: string | null
+          lead_id: string | null
+          occurred_at: string | null
+          read: boolean | null
+          source_id: string | null
+          source_table: string | null
+          subject: string | null
+          thread_key: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       reply_labels_resolved: {
         Row: {
           classifier_version: string | null
@@ -9393,6 +9898,40 @@ export type Database = {
         }
         Returns: string
       }
+      channel_action_has_consent: {
+        Args: {
+          p_kind: string
+          p_lead_id: string
+          p_source: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
+      channel_action_limit: {
+        Args: { p_connection_id: string; p_kind: string }
+        Returns: number
+      }
+      channel_action_still_sendable: {
+        Args: { p_action_id: string; p_worker_id: string }
+        Returns: Json
+      }
+      channel_actions_remaining: {
+        Args: { p_connection_id: string; p_kind: string }
+        Returns: number
+      }
+      channel_connection_limit: { Args: { p_owner: string }; Returns: number }
+      channel_record_action: {
+        Args: { p_connection_id: string; p_kind: string }
+        Returns: undefined
+      }
+      channel_under_cap: {
+        Args: { p_connection_id: string; p_kind: string }
+        Returns: boolean
+      }
+      channel_within_hours: {
+        Args: { p_connection_id: string }
+        Returns: boolean
+      }
       check_ai_gateway_usage_alert: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -9517,6 +10056,38 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "bulk_run_items"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_channel_actions: {
+        Args: { p_limit?: number; p_worker_id: string }
+        Returns: {
+          approval_id: string | null
+          attempts: number
+          body_text: string | null
+          claimed_at: string | null
+          claimed_by: string | null
+          completed_at: string | null
+          connection_id: string
+          created_at: string
+          demo_seed: boolean
+          enrollment_id: string | null
+          error_message: string | null
+          external_message_id: string | null
+          id: string
+          kind: string
+          lead_id: string
+          run_after: string
+          sequence_id: string | null
+          sequence_step: number | null
+          source: string
+          status: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "channel_actions"
           isOneToOne: false
           isSetofReturn: true
         }
