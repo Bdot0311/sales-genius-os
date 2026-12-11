@@ -153,13 +153,19 @@ async function seedLinkedIn(
   return { user, worker, lead, connectionId: conn.id };
 }
 
+let queuedBodies = 0;
+
 async function queue(sql: Pg, account: Account, n: number, kind = "linkedin_connect") {
   // Distinct bodies: in-flight manual sends of the same text are unique, and
-  // these rows exist to fill a cap, not to be the same message twice.
+  // these rows exist to fill a cap, not to be the same message twice. The
+  // offset keeps a second queue() in the same test off the bodies the first
+  // one left claimed or sending.
+  const start = queuedBodies;
+  queuedBodies += n;
   await sql`
     INSERT INTO public.channel_actions (user_id, lead_id, connection_id, kind, source, status, run_after, body_text)
     SELECT ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
-           ${kind}, 'manual', 'queued', now(), g::text
+           ${kind}, 'manual', 'queued', now(), (g + ${start})::text
       FROM generate_series(1, ${n}) AS g`;
 }
 
