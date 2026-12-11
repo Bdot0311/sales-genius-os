@@ -37,6 +37,8 @@ interface SEOHeadProps {
    * `title`, so every page that does not care is unaffected.
    */
   socialTitle?: string;
+  /** og:description and twitter:description, when social should differ. Defaults to `description`. */
+  socialDescription?: string;
   ogType?: 'website' | 'article' | 'product';
   noIndex?: boolean;
   keywords?: string;
@@ -60,6 +62,7 @@ export const SEOHead = ({
   canonicalUrl,
   ogImage = DEFAULT_OG_IMAGE,
   socialTitle,
+  socialDescription,
   ogType = "website",
   noIndex = false,
   keywords = "sales automation, AI sales, lead generation, CRM, sales intelligence, email automation, sales coaching, SaaS sales, B2B sales, sales pipeline, AI lead scoring, sales productivity, outreach automation",
@@ -88,6 +91,7 @@ export const SEOHead = ({
   
   // Truncate description to 160 chars
   const safeDescription = truncateText(description, 160);
+  const safeSocialDescription = socialDescription ? truncateText(socialDescription, 160) : safeDescription;
   
   // Generate canonical URL from current path if not provided
   const fullCanonicalUrl = canonicalUrl || getCanonicalUrl(location.pathname);
@@ -208,7 +212,7 @@ export const SEOHead = ({
     meta('property', 'og:type', ogType);
     meta('property', 'og:url', fullCanonicalUrl);
     meta('property', 'og:title', fullSocialTitle);
-    meta('property', 'og:description', safeDescription);
+    meta('property', 'og:description', safeSocialDescription);
     meta('property', 'og:image', versionedOgImage);
     meta('property', 'og:image:secure_url', versionedOgImage);
     meta('property', 'og:image:type', 'image/png');
@@ -222,7 +226,7 @@ export const SEOHead = ({
     meta('name', 'twitter:site', '@buildwitbrandon');
     meta('name', 'twitter:creator', '@buildwitbrandon');
     meta('name', 'twitter:title', fullSocialTitle);
-    meta('name', 'twitter:description', safeDescription);
+    meta('name', 'twitter:description', safeSocialDescription);
     meta('name', 'twitter:image', versionedOgImage);
 
     if (readingTime) {
