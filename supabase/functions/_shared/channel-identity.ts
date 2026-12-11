@@ -123,12 +123,12 @@ export function autoCreatedLead(channel: IdentityChannel, ownerId: string, sende
   // leads.contact_name and company_name are NOT NULL: fall back to what the
   // sender is known by, and leave the company blank for the owner to fill.
   const name = (sender.display_name ?? "").trim().slice(0, 200)
-    || (channel === "whatsapp" ? `+${sender.phone_e164 ?? sender.external_id}` : "LinkedIn contact");
+    || (channel === "whatsapp" ? `+${String(sender.phone_e164 ?? sender.external_id).replace(/^\+/, "")}` : "LinkedIn contact");
   return {
     user_id: ownerId,
     contact_name: name,
     company_name: "",
-    contact_phone: channel === "whatsapp" ? `+${sender.phone_e164 ?? sender.external_id}` : null,
+    contact_phone: channel === "whatsapp" ? `+${String(sender.phone_e164 ?? sender.external_id).replace(/^\+/, "")}` : null,
     linkedin_url: channel === "linkedin" ? (sender.profile_url ?? null) : null,
     source: channel === "whatsapp" ? "whatsapp_inbound" : "linkedin_inbound",
     pipeline_stage: "new",
