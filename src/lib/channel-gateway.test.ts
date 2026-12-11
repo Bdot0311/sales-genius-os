@@ -160,12 +160,12 @@ describe("LinkedIn pages", () => {
   });
 });
 
-describe("migration 0148 leases", () => {
-  const sql = read("drizzle/migrations/0148_channel_gateway_leases.sql");
+describe("migration 0149 leases", () => {
+  const sql = read("drizzle/migrations/0149_channel_gateway_leases.sql");
   const journal = JSON.parse(read("drizzle/migrations/meta/_journal.json")) as { entries: { idx: number; tag: string }[] };
 
   it("is in the journal", () => {
-    expect(journal.entries.some((e) => e.tag === "0148_channel_gateway_leases")).toBe(true);
+    expect(journal.entries.some((e) => e.tag === "0149_channel_gateway_leases")).toBe(true);
   });
 
   it("is service-role only and takes a sign-in in progress only by id", () => {
