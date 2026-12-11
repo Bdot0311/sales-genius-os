@@ -1,3 +1,9 @@
+# GitHub update deployment — December 11, 2026
+
+- [x] Reviewed merges #540–#543 through 7c5def04 since c1320ac3. No new migrations: live 0153–0156 hashes and timestamps match the journal.
+- [x] Redeployed agent-chat, channel-connect, channel-events-ingest, channel-send, dispatch-agent-events, find-signal-leads, process-agent-jobs, process-sequence-step and workspace-action for mission, shared channel and mixed-sequence changes.
+- [ ] Regenerate and deploy the MCP service for the two new read-only channel tools; run focused regressions and live endpoint verification. No missions, agent turns, searches, messages or emails will be triggered.
+
 # Channel gateway settings and GitHub updates — December 11, 2026
 
 - [x] Saved CHANNEL_GATEWAY_URL and securely collected CHANNEL_GATEWAY_SECRET, CHANNEL_KEK and CHANNEL_KEK_VERSION.
