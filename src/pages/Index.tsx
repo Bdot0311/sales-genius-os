@@ -152,10 +152,10 @@ const Index = () => {
   return (
     <>
       <SEOHead
-        title="AI Sales Team for B2B Outbound, Leads to Replies | OutReign"
-        socialTitle="The output of a sales team. Headcount of one."
-        socialDescription="Find buyers, verify emails, and let AI agents write the outreach and work the replies. Start free with 100 lead searches."
-        description="Find your buyers in plain English, get verified emails, and let AI agents write the outreach and answer replies from your Gmail. Start free, no card needed."
+        title="Book More B2B Meetings Without Hiring SDRs | OutReign"
+        socialTitle="More meetings on the calendar. No SDR hire."
+        socialDescription="OutReign finds your buyers, verifies every email, writes the first touch and follows up for you. Start free, no card needed."
+        description="OutReign finds the right buyers, verifies every email, writes the first touch and follows up for you. The output of a sales team with a headcount of one."
         keywords="B2B outbound platform, B2B lead generation, lead discovery, outbound email software, ICP scoring, SMTP verified emails, plain English lead search, B2B prospecting, AI email drafting, email enrichment, outbound sales automation, find B2B leads, lead scoring software, B2B email outreach"
       />
       <SoftwareApplicationSchema />

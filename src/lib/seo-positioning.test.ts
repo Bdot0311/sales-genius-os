@@ -19,7 +19,7 @@ describe("how OutReign describes itself", () => {
   });
 
   it("puts the terms buyers search in the homepage title, the same in every copy", () => {
-    const title = "AI Sales Team for B2B Outbound, Leads to Replies | OutReign";
+    const title = "Book More B2B Meetings Without Hiring SDRs | OutReign";
     expect(title.length).toBeLessThanOrEqual(60);
     expect(readFileSync("src/pages/Index.tsx", "utf8")).toContain(`title="${title}"`);
     expect(readFileSync("vite-plugin-seo-routes.ts", "utf8")).toContain(`title: "${title}"`);
