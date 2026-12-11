@@ -28,7 +28,8 @@ const CUTOVER = "20261017";
 const PENDING = [
   "agent_mission_leads_used_today",
   "apply_reply_to_sequence",
-  "cancel_queued_sequence_mail",
+  // cancel_queued_sequence_mail is installed by 0145, which also cancels
+  // queued channel actions.
   "claim_agent_mission_lead",
   "claim_agent_mission_send",
   "claim_warmup_sends",

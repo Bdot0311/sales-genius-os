@@ -1016,6 +1016,13 @@
       "when": 1796934445689,
       "tag": "0144_warmup_pool_own_mailbox_only",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796934446689,
+      "tag": "0145_multichannel_foundation",
+      "breakpoints": true
     }
   ]
 }
