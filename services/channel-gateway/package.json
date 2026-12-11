@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Runs WhatsApp (Baileys) and LinkedIn (Playwright) sessions for Outreign. See MULTICHANNEL_SPEC.md.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node --import tsx src/index.ts",
     "dev": "node --watch --import tsx src/index.ts",
@@ -19,11 +21,13 @@
     "https-proxy-agent": "^7.0.6",
     "pino": "^9.5.0",
     "playwright": "1.49.1",
+    "qrcode": "^1.5.4",
     "socks-proxy-agent": "^8.0.5",
     "tsx": "^4.19.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.5",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }

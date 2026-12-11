@@ -12,6 +12,7 @@ import type {
   ActionResult, ActionTarget, AdapterContext, ChannelActionRecord, ChannelAdapter, SignInInput,
 } from "../adapters/types.ts";
 import { debounce, type Debounced, reconnectDelayMs, sleep, typingDelayMs } from "../timing.ts";
+import QRCode from "qrcode";
 import { log, quietBaileysLogger } from "../log.ts";
 import { proxyAgent } from "../proxy.ts";
 import { isDirectChat, jidDigits } from "./jid.ts";
@@ -150,7 +151,14 @@ export class BaileysAdapter implements ChannelAdapter {
     sock.ev.on("connection.update", (u) => {
       const id = this.ctx.conn.id;
       if (u.qr && !pairingPhone) {
-        this.ctx.emit({ type: "session_status", connection_id: id, status: "awaiting_qr", qr_payload: u.qr });
+        // The app shows this as an image, so it is drawn here as a small PNG
+        // data URL. The raw string is the fallback if drawing ever fails.
+        const raw = u.qr;
+        QRCode.toDataURL(raw, { margin: 1, width: 264, errorCorrectionLevel: "L" })
+          .catch(() => raw)
+          .then((qr_payload) => {
+            this.ctx.emit({ type: "session_status", connection_id: id, status: "awaiting_qr", qr_payload });
+          });
       }
       if (u.connection === "open") {
         this.open = true;

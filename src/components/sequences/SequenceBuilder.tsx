@@ -29,6 +29,18 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SequenceStepCard } from "./SequenceStepCard";
+import { Switch } from "@/components/ui/switch";
+import {
+  STEP_CHANNELS,
+  STEP_CHANNEL_LABEL,
+  accountChannelFor,
+  maxLengthFor,
+  stepChannelOf,
+  stepFormProblem,
+  type StepChannel,
+  type StepChannelConfig,
+} from "@/lib/channels";
+import { useChannelConnections } from "@/hooks/use-channels";
 import { LeadEngagementBadge } from "./LeadEngagementBadge";
 import { UpgradePrompt } from "@/components/dashboard/UpgradePrompt";
 import {
@@ -59,13 +71,28 @@ export function SequenceBuilder() {
   const [editingStep, setEditingStep] = useState<SequenceStep | null>(null);
   
   // Form state for new/edit step
-  const [stepForm, setStepForm] = useState({
+  const [stepForm, setStepForm] = useState<{
+    delay_days: number;
+    delay_hours: number;
+    subject_template: string;
+    body_template: string;
+    trigger_condition: string;
+    channel: StepChannel;
+    channel_config: StepChannelConfig;
+  }>({
     delay_days: 1,
     delay_hours: 0,
     subject_template: "",
     body_template: "",
     trigger_condition: "on_enroll",
+    channel: "email",
+    channel_config: {},
   });
+  const { data: channelAccounts } = useChannelConnections();
+  const stepProblem = stepFormProblem(stepForm);
+  const neededAccount = accountChannelFor(stepForm.channel);
+  const missingAccount = !!neededAccount && !!channelAccounts &&
+    !channelAccounts.connections.some((c) => c.channel === neededAccount && c.status !== "disconnected");
 
   // If the user picked a template on the previous screen, materialize those
   // steps into the DB once — otherwise selecting a template produced an empty
@@ -158,11 +185,13 @@ export function SequenceBuilder() {
       step_number: steps.length + 1,
       delay_days: stepForm.delay_days,
       delay_hours: stepForm.delay_hours,
-      subject_template: stepForm.subject_template,
-      body_template: stepForm.body_template,
+      subject_template: stepForm.channel === "email" ? stepForm.subject_template : "",
+      body_template: stepForm.channel === "linkedin_profile_view" ? "" : stepForm.body_template,
       step_type: stepTypeFor(steps.length + 1),
       trigger_condition: stepForm.trigger_condition,
       is_active: true,
+      channel: stepForm.channel,
+      channel_config: stepForm.channel === "email" ? {} : stepForm.channel_config,
     });
     
     resetStepForm();
@@ -176,9 +205,11 @@ export function SequenceBuilder() {
       id: editingStep.id,
       delay_days: stepForm.delay_days,
       delay_hours: stepForm.delay_hours,
-      subject_template: stepForm.subject_template,
-      body_template: stepForm.body_template,
+      subject_template: stepForm.channel === "email" ? stepForm.subject_template : "",
+      body_template: stepForm.channel === "linkedin_profile_view" ? "" : stepForm.body_template,
       trigger_condition: stepForm.trigger_condition,
+      channel: stepForm.channel,
+      channel_config: stepForm.channel === "email" ? {} : stepForm.channel_config,
     });
     
     resetStepForm();
@@ -192,6 +223,8 @@ export function SequenceBuilder() {
       subject_template: step.subject_template,
       body_template: step.body_template,
       trigger_condition: step.trigger_condition,
+      channel: stepChannelOf(step),
+      channel_config: (step.channel_config ?? {}) as StepChannelConfig,
     });
     setEditingStep(step);
   };
@@ -224,6 +257,8 @@ export function SequenceBuilder() {
       subject_template: "",
       body_template: "",
       trigger_condition: "on_enroll",
+      channel: "email",
+      channel_config: {},
     });
   };
 
@@ -447,6 +482,48 @@ export function SequenceBuilder() {
           </DialogHeader>
           
           <div className="space-y-6 py-4">
+            {/* Channel. Email stays the default; the others send from the
+                WhatsApp or LinkedIn account connected on Deliverability, to
+                the phone number or LinkedIn URL the lead already has. */}
+            <div className="space-y-2">
+              <Label>Channel</Label>
+              <Select
+                value={stepForm.channel}
+                onValueChange={(value) => setStepForm(prev => ({ ...prev, channel: value as StepChannel }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STEP_CHANNELS.map((c) => (
+                    <SelectItem key={c} value={c}>{STEP_CHANNEL_LABEL[c]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {missingAccount ? (
+                <p className="text-xs text-yellow-500">
+                  No {neededAccount === "whatsapp" ? "WhatsApp" : "LinkedIn"} account is connected yet. Connect one on Deliverability, or this step is skipped when it comes due.
+                </p>
+              ) : null}
+              {stepForm.channel === "whatsapp" ? (
+                <p className="text-xs text-muted-foreground">
+                  Only sends to leads with WhatsApp consent recorded on the lead.
+                </p>
+              ) : null}
+              {stepForm.channel !== "email" && stepForm.channel !== "linkedin_profile_view" ? (
+                <label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span>If this step can't reach the lead, send an email instead</span>
+                  <Switch
+                    checked={stepForm.channel_config.fallback_channel === "email"}
+                    onCheckedChange={(v) => setStepForm(prev => ({
+                      ...prev,
+                      channel_config: { ...prev.channel_config, fallback_channel: v ? "email" : undefined },
+                    }))}
+                  />
+                </label>
+              ) : null}
+            </div>
+
             {/* Trigger Condition */}
             <div className="space-y-2">
               <Label>Trigger Condition</Label>
@@ -496,6 +573,7 @@ export function SequenceBuilder() {
             </div>
 
             {/* Subject */}
+            {stepForm.channel === "email" || (stepForm.channel !== "linkedin_profile_view" && stepForm.channel_config.fallback_channel === "email") ? (
             <div className="space-y-2">
               <Label>Email Subject</Label>
               <Input
@@ -528,18 +606,61 @@ export function SequenceBuilder() {
                 }
                 return null;
               })()}
+              {stepForm.channel !== "email" ? (
+                <p className="text-xs text-muted-foreground">Used only for the fallback email.</p>
+              ) : null}
             </div>
+            ) : null}
 
             {/* Body */}
+            {stepForm.channel === "linkedin_profile_view" ? (
+              <p className="text-sm text-muted-foreground">
+                Views the lead's LinkedIn profile. Nothing is written, so there's no message to set.
+              </p>
+            ) : (
             <div className="space-y-2">
-              <Label>Email Body</Label>
-              <Textarea
-                placeholder="Write your email content here..."
-                className="min-h-[200px]"
-                value={stepForm.body_template}
-                onChange={(e) => setStepForm(prev => ({ ...prev, body_template: e.target.value }))}
-              />
+              <div className="flex items-center justify-between">
+                <Label>
+                  {stepForm.channel === "email" ? "Email Body"
+                    : stepForm.channel === "linkedin_connect" ? "Invite note"
+                    : "Message"}
+                </Label>
+                {stepForm.channel !== "email" ? (
+                  <span className={`text-xs tabular-nums ${stepForm.body_template.length > maxLengthFor(stepForm.channel) ? "text-destructive" : "text-muted-foreground"}`}>
+                    {stepForm.body_template.length}/{maxLengthFor(stepForm.channel)}
+                  </span>
+                ) : null}
+              </div>
+              {stepForm.channel === "linkedin_connect" ? (
+                <label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span>Send the invite without a note</span>
+                  <Switch
+                    checked={stepForm.channel_config.send_without_note === true}
+                    onCheckedChange={(v) => setStepForm(prev => ({
+                      ...prev,
+                      channel_config: { ...prev.channel_config, send_without_note: v || undefined },
+                    }))}
+                  />
+                </label>
+              ) : null}
+              {!(stepForm.channel === "linkedin_connect" && stepForm.channel_config.send_without_note) ? (
+                <Textarea
+                  placeholder={stepForm.channel === "email" ? "Write your email content here..." : "Hi {{first_name}}, ..."}
+                  className={stepForm.channel === "email" ? "min-h-[200px]" : "min-h-[120px]"}
+                  value={stepForm.body_template}
+                  onChange={(e) => setStepForm(prev => ({ ...prev, body_template: e.target.value }))}
+                />
+              ) : null}
+              {stepForm.channel !== "email" ? (
+                <p className="text-xs text-muted-foreground">
+                  Use {"{{variable}}"} for personalization, as in email.
+                </p>
+              ) : null}
             </div>
+            )}
+            {stepProblem && (stepForm.body_template || stepForm.subject_template) ? (
+              <p className="text-xs text-destructive">{stepProblem}</p>
+            ) : null}
           </div>
           
           <DialogFooter>
@@ -555,7 +676,7 @@ export function SequenceBuilder() {
             </Button>
             <Button 
               onClick={editingStep ? handleUpdateStep : handleAddStep}
-              disabled={!stepForm.subject_template || !stepForm.body_template}
+              disabled={!!stepProblem}
             >
               <Save className="w-4 h-4 mr-2" />
               {editingStep ? 'Save Changes' : 'Add Step'}

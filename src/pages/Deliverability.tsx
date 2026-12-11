@@ -19,6 +19,7 @@ import { InsightsPanel } from "@/components/deliverability/InsightsPanel";
 import { ConnectionHealthGrid } from "@/components/deliverability/ConnectionHealthGrid";
 import { EventTimeline } from "@/components/deliverability/EventTimeline";
 import { RecoveryLedger } from "@/components/deliverability/RecoveryLedger";
+import { ChannelAccountsPanel } from "@/components/channels/ChannelAccountsPanel";
 import {
   useSendingAccounts,
   useActiveAlerts,
@@ -91,6 +92,17 @@ const Deliverability = () => {
             body="Reputation scoring, domain auth, blacklist monitoring and the spam checker unlock on Growth and above."
             action={<Button size="sm" onClick={() => triggerGate("deliverabilityDashboard")}>See plans</Button>}
           />
+        ) : null}
+        {gated ? (
+          /* Starter includes one WhatsApp and one LinkedIn account, so the
+             accounts stay reachable below the Growth gate. */
+          <section id="channels">
+            <SectionHeading
+              title="WhatsApp and LinkedIn"
+              sub="The accounts your sequences and Inbox send from."
+            />
+            <ChannelAccountsPanel />
+          </section>
         ) : errored ? (
           <EmptyState
             title="Couldn't load deliverability data"
@@ -147,6 +159,16 @@ const Deliverability = () => {
                 sub="Whether each mailbox can send right now. Not a measure of whether mail lands."
               />
               <ConnectionHealthGrid accounts={accounts} />
+            </section>
+
+            {/* WhatsApp and LinkedIn accounts connect here, beside the
+                mailboxes, rather than on a page of their own. */}
+            <section id="channels">
+              <SectionHeading
+                title="WhatsApp and LinkedIn"
+                sub="The accounts your sequences and Inbox send from, with today's sends against each daily limit."
+              />
+              <ChannelAccountsPanel />
             </section>
 
             <section>

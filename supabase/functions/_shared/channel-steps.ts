@@ -230,7 +230,8 @@ export function parseIngestEvent(raw: unknown): { event: IngestEvent } | { error
           connection_id,
           status,
           detail: str(e.detail, 300),
-          qr_payload: str(e.qr_payload, 2000),
+          // A PNG data URL of the QR code (about 3 to 8 KB), or the raw string.
+          qr_payload: str(e.qr_payload, 16000),
           verification_kind: vk ?? null,
           external_account_id: str(e.external_account_id, 300),
           display_name: str(e.display_name, 200),

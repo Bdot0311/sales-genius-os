@@ -24,7 +24,11 @@ import {
   ArrowLeft,
   MailOpen,
   Eye,
+  Linkedin,
+  MessageCircle,
 } from "lucide-react";
+import { CHANNEL_FILTERS, CHANNEL_LABEL, matchesChannelFilter, type Channel, type ChannelFilter } from "@/lib/channels";
+import { useInboxChannelMessages, useMarkChannelMessagesRead, useSendChannelMessage } from "@/hooks/use-channels";
 import { formatDistanceToNow, format } from "date-fns";
 import { Classification, CLASSIFICATION_CONFIG } from "@/lib/reply-classifier";
 import { toast } from "sonner";
@@ -95,6 +99,9 @@ interface Message {
 
 interface Conversation {
   key: string;
+  /** Email threads, or one WhatsApp or LinkedIn chat per lead. */
+  channel: "email" | Channel;
+  channelMessageIds: string[];
   counterpart: string;
   contactName: string | null;
   companyName: string | null;
@@ -246,6 +253,10 @@ const Inbox = () => {
   });
 
   const isLoading = loadingSent || loadingReplies || loadingDrafts;
+  const { data: channelMessages } = useInboxChannelMessages(!inboxGated);
+  const markChannelRead = useMarkChannelMessagesRead();
+  const sendChannel = useSendChannelMessage();
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
 
   /*
    * A correction is a new row, never an edit: analyze-reply updates its own
@@ -333,6 +344,8 @@ const Inbox = () => {
       } else {
         map.set(key, {
           key,
+          channel: "email",
+          channelMessageIds: [],
           counterpart: row.to_email,
           contactName: row.leads?.contact_name ?? null,
           companyName: row.leads?.company_name ?? null,
@@ -379,6 +392,8 @@ const Inbox = () => {
       } else {
         all.push({
           key: `rt:${rt.id}`,
+          channel: "email",
+          channelMessageIds: [],
           counterpart: rt.sender_email,
           contactName: null,
           companyName: null,
@@ -395,16 +410,62 @@ const Inbox = () => {
       }
     }
 
+    // WhatsApp and LinkedIn: one conversation per lead per channel, beside
+    // the email threads, so a reply on any channel lands in the same list.
+    const chat = new Map<string, Conversation>();
+    for (const m of channelMessages ?? []) {
+      const key = `ch:${m.channel}:${m.lead_id}`;
+      let conv = chat.get(key);
+      if (!conv) {
+        const lead = m.leads ?? null;
+        conv = {
+          key,
+          channel: m.channel,
+          channelMessageIds: [],
+          counterpart: (m.channel === "whatsapp" ? lead?.contact_phone : lead?.linkedin_url) || lead?.contact_email || CHANNEL_LABEL[m.channel],
+          contactName: lead?.contact_name ?? null,
+          companyName: lead?.company_name ?? null,
+          subject: `${CHANNEL_LABEL[m.channel]} conversation`,
+          leadId: m.lead_id,
+          gmailThreadId: null,
+          messages: [],
+          lastAt: m.occurred_at,
+          hasReply: false,
+          unread: false,
+          classification: null,
+          replyThreadIds: [],
+        };
+        chat.set(key, conv);
+      }
+      const inbound = m.direction === "inbound";
+      conv.channelMessageIds.push(m.id);
+      conv.messages.push({
+        id: `ch:${m.id}`,
+        direction: inbound ? "in" : "out",
+        from: inbound ? (conv.contactName || conv.counterpart) : "You",
+        body: m.kind === "connection_accepted" ? "Accepted your invite"
+          : m.kind === "connection_request" ? (m.body_text ? `Invite: ${m.body_text}` : "Invite sent")
+          : (m.body_text || "(no text)"),
+        at: m.occurred_at,
+        state: inbound ? undefined : "sent",
+      });
+      if (inbound && m.kind === "message") conv.hasReply = true;
+      if (inbound && m.read === false) conv.unread = true;
+      if (m.occurred_at > conv.lastAt) conv.lastAt = m.occurred_at;
+    }
+    all.push(...chat.values());
+
     for (const c of all) {
       c.messages.sort((a, b) => (a.at < b.at ? -1 : 1));
     }
 
     return all.sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
-  }, [sent, drafts, replyThreads, replyLabels]);
+  }, [sent, drafts, replyThreads, replyLabels, channelMessages]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return conversations.filter((c) => {
+      if (!matchesChannelFilter(channelFilter, c.channel)) return false;
       if (!matchesMailFolder(folder, c)) return false;
       if (!q) return true;
       return (
@@ -415,7 +476,7 @@ const Inbox = () => {
         c.messages.some((m) => m.body.toLowerCase().includes(q))
       );
     });
-  }, [conversations, folder, search]);
+  }, [conversations, folder, search, channelFilter]);
 
   const selected = conversations.find((c) => c.key === selectedKey) || null;
 
@@ -488,6 +549,7 @@ const Inbox = () => {
     setSelectedKey(conv.key);
     setDraftReply("");
     if (conv.unread && conv.replyThreadIds.length) markRead.mutate(conv.replyThreadIds);
+    if (conv.unread && conv.channelMessageIds.length) markChannelRead.mutate(conv.channelMessageIds);
   };
 
   // The folder strip said "All Mail / Unread / Replied / Awaiting Reply /
@@ -496,10 +558,35 @@ const Inbox = () => {
   const counts = useMemo(() => {
     const c = Object.fromEntries(FOLDERS.map(f => [f.value, 0])) as Record<Folder, number>;
     for (const conv of conversations) {
+      if (!matchesChannelFilter(channelFilter, conv.channel)) continue;
       for (const f of FOLDERS) if (matchesMailFolder(f.value, conv)) c[f.value] += 1;
     }
     return c;
-  }, [conversations]);
+  }, [conversations, channelFilter]);
+
+  const sendReplyFor = (conv: Conversation, body: string) => {
+    if (conv.channel === "email") {
+      sendReply.mutate({ conv, body });
+      return;
+    }
+    if (!conv.leadId) return;
+    sendChannel.mutate(
+      {
+        lead_id: conv.leadId,
+        kind: conv.channel === "whatsapp" ? "whatsapp_message" : "linkedin_dm",
+        body,
+        idempotency_key: `${conv.key}:${Date.now()}`,
+      },
+      {
+        onSuccess: () => {
+          setDraftReply("");
+          toast.success("Queued. It goes out at the account's next send slot.");
+        },
+        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't queue that message"),
+      },
+    );
+  };
+  const replyPending = sendReply.isPending || sendChannel.isPending;
 
   const unreadCount = counts.unread;
 
@@ -507,7 +594,7 @@ const Inbox = () => {
     <DashboardLayout>
       <PageHeader
         title="Inbox"
-        description="Every outreach conversation from your connected mailboxes."
+        description="Every outreach conversation from your mailboxes, WhatsApp and LinkedIn."
         actions={
           !inboxGated ? (
             <Button variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
@@ -569,6 +656,28 @@ const Inbox = () => {
                     11px-tall row — the labels ended up behind it. The role is
                     also what makes the arrow keys and a screen reader work,
                     which a div of buttons never did. */}
+                <div
+                  role="tablist"
+                  aria-label="Filter by channel"
+                  className="-mx-1 mt-2 flex flex-wrap gap-0.5 px-1"
+                >
+                  {CHANNEL_FILTERS.map((f) => {
+                    const active = channelFilter === f.value;
+                    return (
+                      <button
+                        key={f.value}
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setChannelFilter(f.value)}
+                        className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[0.6875rem] transition-colors ${
+                          active ? "bg-muted/60 font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <div
                   role="tablist"
                   aria-label="Filter conversations"
@@ -638,6 +747,11 @@ const Inbox = () => {
                             </span>
                           </span>
                           <span className="mt-0.5 flex items-baseline gap-1.5">
+                            {conv.channel === "linkedin" ? (
+                              <Linkedin className="h-3 w-3 shrink-0 translate-y-0.5 text-muted-foreground" />
+                            ) : conv.channel === "whatsapp" ? (
+                              <MessageCircle className="h-3 w-3 shrink-0 translate-y-0.5 text-muted-foreground" />
+                            ) : null}
                             <span className="truncate text-[0.6875rem] text-foreground/70">{conv.subject}</span>
                             {conv.messages.length > 1 ? (
                               <span className="shrink-0 text-[0.625rem] tabular-nums text-muted-foreground/60">
@@ -718,15 +832,21 @@ const Inbox = () => {
                           {m.direction === "out" ? (
                             <Send className="h-3 w-3 shrink-0 translate-y-0.5 text-muted-foreground/60" />
                           ) : (
-                            <Mail className="h-3 w-3 shrink-0 translate-y-0.5 text-primary/70" />
+                            selected.channel === "linkedin" ? (
+                              <Linkedin className="h-3 w-3 shrink-0 translate-y-0.5 text-primary/70" />
+                            ) : selected.channel === "whatsapp" ? (
+                              <MessageCircle className="h-3 w-3 shrink-0 translate-y-0.5 text-primary/70" />
+                            ) : (
+                              <Mail className="h-3 w-3 shrink-0 translate-y-0.5 text-primary/70" />
+                            )
                           )}
                           <span className="text-[0.75rem] font-medium text-foreground">
-                            {m.direction === "out" ? "You" : maybeMask(isDemoMode, "email", m.from)}
+                            {m.direction === "out" ? "You" : selected.channel === "email" ? maybeMask(isDemoMode, "email", m.from) : maybeMask(isDemoMode, "name", m.from)}
                           </span>
                           <span className="text-[0.625rem] tabular-nums text-muted-foreground/70">
                             {format(new Date(m.at), "MMM d, h:mm a")}
                           </span>
-                          {m.direction === "out" ? (
+                          {m.direction === "out" && selected.channel === "email" ? (
                             <span className="inline-flex items-center gap-1 text-[0.625rem] text-muted-foreground/70">
                               {m.opened ? <Eye className="h-3 w-3" /> : <MailOpen className="h-3 w-3" />}
                               {m.state === "sent" ? (m.opened ? "Opened" : "Sent") : <span className="capitalize">{m.state}</span>}
@@ -762,7 +882,9 @@ const Inbox = () => {
                     <Textarea
                       value={draftReply}
                       onChange={(e) => setDraftReply(e.target.value)}
-                      placeholder={`Reply to ${maybeMask(isDemoMode, "email", selected.counterpart)}…`}
+                      placeholder={selected.channel === "email"
+                        ? `Reply to ${maybeMask(isDemoMode, "email", selected.counterpart)}…`
+                        : `Reply on ${CHANNEL_LABEL[selected.channel]}…`}
                       /* Short until there is something to say. A 90px box
                          standing empty under every thread took a tenth of the
                          pane to hold nothing. */
@@ -772,16 +894,18 @@ const Inbox = () => {
                     />
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <p className="text-[0.625rem] text-muted-foreground">
-                        Sends in-thread from your connected mailbox.
+                        {selected.channel === "email"
+                          ? "Sends in-thread from your connected mailbox."
+                          : `Sends from your connected ${CHANNEL_LABEL[selected.channel]} account at its next send slot.`}
                       </p>
                       <Button
                         size="sm"
                         className="h-8"
-                        disabled={!draftReply.trim() || sendReply.isPending}
-                        onClick={() => sendReply.mutate({ conv: selected, body: draftReply })}
+                        disabled={!draftReply.trim() || replyPending}
+                        onClick={() => sendReplyFor(selected, draftReply)}
                       >
                         <Send className="mr-1.5 h-3.5 w-3.5" />
-                        {sendReply.isPending ? "Sending…" : "Send"}
+                        {replyPending ? "Sending…" : "Send"}
                       </Button>
                     </div>
                   </div> : selected.messages.some(m => m.state === "draft") ? (

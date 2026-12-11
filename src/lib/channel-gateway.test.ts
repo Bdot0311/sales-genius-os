@@ -186,7 +186,7 @@ describe("gateway service files", () => {
     const pkg = JSON.parse(read("services/channel-gateway/package.json")) as { dependencies: Record<string, string> };
     expect(Object.keys(pkg.dependencies).sort()).toEqual([
       "@hono/node-server", "@supabase/supabase-js", "@whiskeysockets/baileys", "hono",
-      "https-proxy-agent", "pino", "playwright", "socks-proxy-agent", "tsx",
+      "https-proxy-agent", "pino", "playwright", "qrcode", "socks-proxy-agent", "tsx",
     ]);
   });
 
