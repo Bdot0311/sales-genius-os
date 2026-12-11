@@ -32,6 +32,16 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2.
 import { corsHeaders, requireServiceRole } from "../_shared/internal-auth.ts";
 import { channelReplyTriage, CHANNEL_NOT_INTERESTED_FROM } from "../_shared/channel-steps.ts";
 import {
+  channelReplyMessages,
+  cleanChannelDraft,
+  queueAgentChannelAction,
+  shouldDraftChannelReply,
+  type ThreadLine,
+} from "../_shared/channel-agent.ts";
+import { accountAutonomy } from "../_shared/account-autonomy.ts";
+import { resolveAgentTier } from "../_shared/agent-tier-scope.ts";
+import { AI_FAST, aiFetch } from "../_shared/ai-provider.ts";
+import {
   type AgentBuild,
   DISPATCH_BUDGET_MS,
   agentPauseReason,
@@ -358,7 +368,91 @@ async function handleChannelReply(admin: SupabaseClient, ev: AgentEvent) {
       .in("pipeline_stage", [...CHANNEL_NOT_INTERESTED_FROM]);
     dbOrThrow(stageError, "leads stage");
   }
-  await finish(admin, [ev.id], "done", { channel: msg.channel, label: triage.label });
+  let drafted: Record<string, unknown> = {};
+  if (shouldDraftChannelReply(triage.triage)) {
+    try {
+      drafted = await draftChannelReply(admin, ev, msg as ChannelMsg);
+    } catch (e) {
+      // The label and stage above are already saved; a failed draft is
+      // retried as an event, and a retried draft returns the first one.
+      throw new Error(`channel draft: ${(e as Error).message}`.slice(0, 280));
+    }
+  }
+  await finish(admin, [ev.id], "done", { channel: msg.channel, label: triage.label, ...drafted });
+}
+
+type ChannelMsg = { id: string; user_id: string; lead_id: string; channel: "whatsapp" | "linkedin"; body_text: string | null };
+
+/**
+ * A lead wrote back on WhatsApp or LinkedIn. The reply agent drafts the answer
+ * from the thread; on Full autonomy it goes out after that agent's delay, on
+ * Ask before acting it waits as a draft on the lead's timeline.
+ */
+async function draftChannelReply(admin: SupabaseClient, ev: AgentEvent, msg: ChannelMsg): Promise<Record<string, unknown>> {
+  if (await eventActionExists(admin, ev.user_id, ev.id, "channel_reply_drafted")) return { already_drafted: true };
+  const agent = pickReplyAgent(await loadBuilds(admin, ev.user_id));
+  if (!agent) return { drafted: false, reason: "No agent handles replies." };
+
+  const [{ data: profile, error: profileErr }, tier, { data: cfg }, { data: lead }, { data: thread, error: threadErr }] = await Promise.all([
+    admin.from("profiles").select("agent_autonomy, business_description").eq("id", ev.user_id).maybeSingle(),
+    resolveAgentTier(admin as never, ev.user_id).catch(() => null),
+    admin.from("agent_configs").select("company_context, reply_delay_minutes").eq("id", agent.id).maybeSingle(),
+    admin.from("leads").select("contact_name, company_name").eq("id", msg.lead_id).eq("user_id", ev.user_id).maybeSingle(),
+    admin.from("channel_messages").select("direction, body_text, occurred_at")
+      .eq("user_id", ev.user_id).eq("lead_id", msg.lead_id).eq("channel", msg.channel)
+      .order("occurred_at", { ascending: false }).limit(12),
+  ]);
+  dbOrThrow(threadErr, "channel_messages thread");
+  const autonomous = accountAutonomy({
+    tier,
+    profileAutonomy: (profile as { agent_autonomy?: string } | null)?.agent_autonomy,
+    profileReadFailed: Boolean(profileErr),
+    tierReadFailed: tier == null,
+  }) === "autonomous";
+
+  const kind = msg.channel === "whatsapp" ? "whatsapp_message" as const : "linkedin_dm" as const;
+  const res = await aiFetch("dispatch-agent-events", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: AI_FAST,
+      temperature: 0.4,
+      messages: channelReplyMessages({
+        channel: msg.channel,
+        leadName: (lead as { contact_name?: string } | null)?.contact_name ?? null,
+        company: (lead as { company_name?: string } | null)?.company_name ?? null,
+        senderContext: (cfg as { company_context?: string } | null)?.company_context
+          ?? (profile as { business_description?: string } | null)?.business_description ?? null,
+        thread: [...((thread ?? []) as ThreadLine[])].reverse(),
+      }),
+    }),
+  }, { fn: "dispatch-agent-events", userId: ev.user_id });
+  if (!res.ok) throw new Error(`AI ${res.status}`);
+  const payload = await res.json() as { choices?: { message?: { content?: string } }[] };
+  const text = cleanChannelDraft(payload.choices?.[0]?.message?.content ?? "", kind);
+  if (!text) return { drafted: false, reason: "The draft was not usable." };
+
+  const queued = await queueAgentChannelAction(admin, {
+    userId: ev.user_id,
+    leadId: msg.lead_id,
+    kind,
+    body: text,
+    autonomous,
+    delayMinutes: Number((cfg as { reply_delay_minutes?: number } | null)?.reply_delay_minutes ?? 15),
+  });
+  if ("error" in queued) return { drafted: false, reason: queued.error };
+  const where = msg.channel === "whatsapp" ? "WhatsApp" : "LinkedIn";
+  await recordEventAction(admin, ev.user_id, ev.id, "channel_reply_drafted", {
+    user_id: ev.user_id,
+    agent_config_id: agent.id,
+    action_type: "channel_reply_drafted",
+    status: "completed",
+    description: autonomous
+      ? `Replied on ${where} to ${(lead as { contact_name?: string } | null)?.contact_name ?? "a lead"}. It goes out shortly unless you cancel it on the lead.`
+      : `Drafted a ${where} reply to ${(lead as { contact_name?: string } | null)?.contact_name ?? "a lead"}. Send or cancel it on the lead.`,
+    metadata: { event_id: ev.id, lead_id: msg.lead_id, channel_action_id: queued.action_id, channel: msg.channel },
+  });
+  return { drafted: true, channel_action_id: queued.action_id, status: queued.status };
 }
 
 async function handleAlert(admin: SupabaseClient, ev: AgentEvent) {

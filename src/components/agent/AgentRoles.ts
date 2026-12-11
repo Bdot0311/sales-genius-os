@@ -100,6 +100,8 @@ export const AGENT_TOOL_GROUPS: {
       { name: "list_recent_replies", label: "Read inbound replies" },
       { name: "list_sent_emails", label: "Read sent inbox history" },
       { name: "get_email_thread", label: "Read a full email thread" },
+      { name: "list_channel_messages", label: "Read WhatsApp and LinkedIn messages" },
+      { name: "send_channel_message", label: "Send WhatsApp and LinkedIn messages" },
       { name: "classify_reply", label: "Tag replies and mark read" },
       { name: "list_reply_labels", label: "Read reply outcome labels" },
       { name: "set_reply_label", label: "Correct a reply's outcome label" },
