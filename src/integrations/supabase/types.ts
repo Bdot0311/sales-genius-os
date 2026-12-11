@@ -2535,7 +2535,6 @@ export type Database = {
           error_message: string | null
           external_message_id: string | null
           id: string
-          idempotency_key: string | null
           kind: string
           lead_id: string
           run_after: string
@@ -2560,7 +2559,6 @@ export type Database = {
           error_message?: string | null
           external_message_id?: string | null
           id?: string
-          idempotency_key?: string | null
           kind: string
           lead_id: string
           run_after?: string
@@ -2584,7 +2582,6 @@ export type Database = {
           error_message?: string | null
           external_message_id?: string | null
           id?: string
-          idempotency_key?: string | null
           kind?: string
           lead_id?: string
           run_after?: string
