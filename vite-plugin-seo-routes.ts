@@ -64,12 +64,12 @@ interface RouteMeta {
 const ROUTES: RouteMeta[] = [
   {
     path: "/",
-    title: "AI SDR & Cold Email Software for Small B2B Teams | OutReign",
+    title: "Book More B2B Meetings Without Hiring SDRs | OutReign",
     description:
-      "AI SDR and cold email software for founders and small B2B teams. Get ranked prospects with verified emails, then let AI draft outreach and work the replies.",
-    socialTitle: "Outbound superpowers. Headcount of one.",
+      "OutReign finds the right buyers, verifies every email, writes the first touch and follows up for you. The output of a sales team with a headcount of one.",
+    socialTitle: "More meetings on the calendar. No SDR hire.",
     socialDescription:
-      "Ranked prospects, verified emails, and AI that works your replies.",
+      "OutReign finds your buyers, verifies every email, writes the first touch and follows up for you. Start free, no card needed.",
   },
   {
     path: "/pricing",

@@ -114,6 +114,23 @@ describe("search title and social title are separate", () => {
     expect(pluginSocial).toBe(indexSocial);
   });
 
+  it("the homepage social description agrees across all three copies", () => {
+    // The runtime SEOHead wrote the search description into og:description
+    // while index.html carried the short social one, so a JS client and a
+    // scraper saw different previews.
+    const indexSocial = INDEX.match(/\bsocialDescription="([^"]+)"/)?.[1] ?? "";
+    expect(indexSocial).not.toBe("");
+    for (const prop of ["og:description", "twitter:description"]) {
+      const attr = prop.startsWith("og:") ? "property" : "name";
+      const htmlSocial =
+        HTML.match(new RegExp(`<meta ${attr}="${prop}" content="([^"]+)"`))?.[1] ?? "";
+      expect(htmlSocial, prop).toBe(indexSocial);
+    }
+    const pluginSocial =
+      PLUGIN.match(/path: "\/",[\s\S]{0,900}?socialDescription:\s*"([^"]+)"/)?.[1] ?? "";
+    expect(pluginSocial).toBe(indexSocial);
+  });
+
   it("no page still advertises the old hero", () => {
     expect(INDEX).not.toContain("Your Next 100 B2B Prospects");
     expect(HEAD).not.toContain("Your Next 100 B2B Prospects");
