@@ -622,13 +622,24 @@ serve(async (req) => {
          * owner had curated was ignored by the email that actually went out.
          */
         payoffBank,
-      });
+      }, { allowWeakScore: nextStepNumber > 1 });
       subject = personalized.subject;
       body = personalized.body;
     } catch (error) {
       const retryAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       await supabase.from("sequence_enrollments").update({ next_action_at: retryAt })
         .eq("id", enrollment.id).eq("user_id", enrollment.user_id);
+      /*
+       * Record why. The dispatcher only logs non-200 answers, so a draft the
+       * checks turned down left no trace anywhere: on Dec 11 seventeen
+       * follow-ups kept retrying every 30 minutes and nobody could see why.
+       */
+      await supabase.from("system_events").insert({
+        event_type: "sequence_step_blocked",
+        severity: "warning",
+        description: `Step ${nextStepNumber} for lead ${lead.id} was not written: ${error instanceof Error ? error.message : "generation failed"}`,
+        metadata: { enrollment_id: enrollment.id, user_id: enrollment.user_id, lead_id: lead.id, step: nextStepNumber, retry_at: retryAt },
+      }).then(() => {}, () => {});
       return new Response(JSON.stringify({ success: false, action: "skipped", reason: "personalization_failed",
         blockers: [error instanceof Error ? error.message : "Research-led generation failed"], retryAt }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } });
