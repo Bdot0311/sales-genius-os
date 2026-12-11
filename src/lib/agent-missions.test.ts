@@ -20,6 +20,7 @@ import {
   scheduleInsideWindow,
   spendExceeded,
   windowKey,
+  missionUsesLeadPipeline,
 } from "../../supabase/functions/_shared/agent-mission-logic";
 import { runMissionItem } from "../../supabase/functions/_shared/agent-mission-runner";
 
@@ -511,5 +512,84 @@ describe("a mission pass", () => {
     };
     await run({ profiles: { message: "permission denied" } });
     await run({ subscriptions: { message: "timeout" } });
+  });
+
+  describe("agent runs", () => {
+    const searchRun = () => {
+      const admin = base();
+      admin.tables.agent_mission_runs[0].cursor = {};
+      admin.tables.agent_configs[0].agent_name = "CRM Auditor";
+      admin.tables.agent_configs[0].allowed_tools = ["find_leads", "list_leads"];
+      admin.tables.agent_missions[0].goal = "Audit the CRM for stale deals";
+      return admin;
+    };
+
+    it("runs the mission's own agent, not the lead search, when the mission has no ICP", async () => {
+      const admin = searchRun();
+      const turns: Record<string, unknown>[] = [];
+      const ended: string[] = [];
+      const searched: string[] = [];
+      const deps = {
+        admin,
+        job,
+        item,
+        invokeFn: async (name: string) => { searched.push(name); return {}; },
+        scheduleDraft: async () => null,
+        mintSession: async () => ({ token: "tok-1" }),
+        endSession: async (t: string) => { ended.push(t); },
+        startAgentTurn: (_t: string, body: Record<string, unknown>) => { turns.push(body); },
+        now: new Date("2026-11-17T15:00:00.000Z"),
+      };
+      expect((await runMissionItem(deps)).action).toBe("continue");
+      expect(searched).toEqual([]);
+      expect(turns).toHaveLength(1);
+      expect(String(turns[0].message)).toContain("Audit the CRM for stale deals");
+      expect(String(turns[0].message)).toContain("Do not send anything");
+      const thread = admin.tables.agent_chat_threads[0];
+      expect(thread.agent_config_id).toBe("agent-1");
+      expect(thread.autonomy).toBe("approval");
+      let cursor = admin.tables.agent_mission_runs[0].cursor as Record<string, unknown>;
+      expect(cursor.phase).toBe("agent_wait");
+
+      // Still working: the run waits and starts no second turn.
+      admin.tables.agent_chat_threads[0].run_status = "running";
+      expect((await runMissionItem({ ...deps, now: new Date("2026-11-17T15:02:00.000Z") })).action).toBe("continue");
+      expect(turns).toHaveLength(1);
+
+      admin.tables.agent_chat_threads[0].run_status = "idle";
+      admin.tables.agent_chat_messages = [{ thread_id: "agent_chat_threads-id", role: "assistant", content: "Checked 40 deals. 6 have had no activity in 30 days.\nNothing needs you." }];
+      expect((await runMissionItem({ ...deps, now: new Date("2026-11-17T15:05:00.000Z") })).action).toBe("done");
+      const run = admin.tables.agent_mission_runs[0] as Record<string, any>;
+      expect(run.status).toBe("completed");
+      expect(run.report.summary).toBe("Ops leaders: Checked 40 deals. 6 have had no activity in 30 days.");
+      expect(run.report.thread_id).toBe("agent_chat_threads-id");
+      expect(ended).toEqual(["tok-1"]);
+      cursor = run.cursor as Record<string, unknown>;
+      expect(cursor.session_token).toBeNull();
+    });
+
+    it("logs a skipped run when the agent cannot start", async () => {
+      const admin = searchRun();
+      const result = await runMissionItem({
+        admin,
+        job,
+        item,
+        invokeFn: async () => ({}),
+        scheduleDraft: async () => null,
+        mintSession: async () => ({ error: "Could not start a session for the agent." }),
+        startAgentTurn: () => { throw new Error("must not start"); },
+        now: new Date("2026-11-17T15:00:00.000Z"),
+      });
+      expect(result.action).toBe("done");
+      expect(admin.tables.agent_mission_runs[0].status).toBe("skipped");
+      expect(admin.tables.agent_mission_runs[0].skip_reason).toBe("Could not start a session for the agent.");
+    });
+
+    it("keeps the lead search for a mission with an ICP and an agent that finds leads", () => {
+      expect(missionUsesLeadPipeline({ icp_profile_id: "icp" }, ["find_leads"])).toBe(true);
+      expect(missionUsesLeadPipeline({ icp_profile_id: "icp" }, null)).toBe(true);
+      expect(missionUsesLeadPipeline({ icp_profile_id: "icp" }, ["list_leads"])).toBe(false);
+      expect(missionUsesLeadPipeline({ icp_profile_id: null }, ["find_leads"])).toBe(false);
+    });
   });
 });

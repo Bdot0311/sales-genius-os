@@ -23,6 +23,9 @@ import {
   remainingLeadSlots,
   missionDraftReady,
   missionReport,
+  missionAgentPrompt,
+  missionAgentReport,
+  missionUsesLeadPipeline,
   missionSendDecision,
   pauseDecision,
   sendHoldDecision,
@@ -34,6 +37,10 @@ import {
   type KnownLead,
   type MissionActor,
 } from "./agent-mission-logic.ts";
+import { endMissionSession, mintMissionSession, startMissionAgentTurn } from "./mission-agent-session.ts";
+
+/** How long a run waits for its agent before logging what it has. */
+const AGENT_RUN_WAIT_MS = 30 * 60_000;
 
 export interface MissionStepResult {
   action: "continue" | "done" | "failed";
@@ -41,7 +48,11 @@ export interface MissionStepResult {
 }
 
 interface Cursor {
-  phase: "search" | "work" | "report";
+  phase: "search" | "work" | "report" | "agent" | "agent_wait";
+  /** Agent runs: the run's own conversation, its session and when it started. */
+  thread_id?: string | null;
+  session_token?: string | null;
+  agent_started_at?: string | null;
   lead_ids: string[];
   index: number;
   leads: number;
@@ -70,7 +81,7 @@ function asCursor(value: unknown): Cursor {
     lead_ids: Array.isArray(raw.lead_ids) ? raw.lead_ids.map(String) : [],
     waiting: Array.isArray(raw.waiting) ? raw.waiting : [],
     skipped: Array.isArray(raw.skipped) ? raw.skipped : [],
-    phase: raw.phase === "work" || raw.phase === "report" ? raw.phase : "search",
+    phase: raw.phase === "work" || raw.phase === "report" || raw.phase === "agent" || raw.phase === "agent_wait" ? raw.phase : "search",
   };
 }
 
@@ -90,6 +101,10 @@ export async function runMissionItem(deps: {
   job: Record<string, any>;
   item: Record<string, any>;
   invokeFn: (name: string, body: unknown) => Promise<any>;
+  /** Agent runs. Tests replace these; production signs in for the run. */
+  mintSession?: (userId: string) => Promise<{ token: string } | { error: string }>;
+  endSession?: (token: string) => Promise<void>;
+  startAgentTurn?: (token: string, body: Record<string, unknown>) => void;
   scheduleDraft: (
     lead: Record<string, unknown>,
     draft: { subject: string | null; body: string | null },
@@ -141,6 +156,10 @@ export async function runMissionItem(deps: {
 
   const stop = async (status: string, reason: string) => {
     const cursor = asCursor(run.cursor);
+    if (cursor.session_token) {
+      await (deps.endSession ?? ((t: string) => endMissionSession(admin, t)))(cursor.session_token);
+      cursor.session_token = null;
+    }
     cursor.skipped.push({ reason, source: "mission guard" });
     const report = missionReport({
       missionName: String(mission.name ?? "Mission"),
@@ -238,6 +257,88 @@ export async function runMissionItem(deps: {
     tierReadFailed: Boolean(subscriptionError),
   }) === "autonomous";
   const mode = sendHold.hold || !canAutopilotMission(actor) ? "approval" : (accountSends ? "autopilot" : "approval");
+
+  // Which work this run does: the lead pipeline, or the mission's own agent
+  // on its own goal. Decided once, on the first pass.
+  const { data: agentRow } = await admin.from("agent_configs").select("agent_name, allowed_tools, enabled").eq("id", mission.agent_config_id).eq("user_id", userId).maybeSingle();
+  const agentName = String((agentRow as { agent_name?: string } | null)?.agent_name ?? "The agent");
+  if (cursor.phase === "search" && !missionUsesLeadPipeline(mission, (agentRow as { allowed_tools?: unknown } | null)?.allowed_tools)) {
+    cursor.phase = "agent";
+  }
+
+  if (cursor.phase === "agent") {
+    if (!agentRow) return stop("skipped", "This mission's agent no longer exists.");
+    if (outOfTime()) return { action: "continue" };
+    const minted = await (deps.mintSession ?? ((id: string) => mintMissionSession(admin, id)))(userId);
+    if ("error" in minted) return stop("skipped", minted.error);
+    const day = new Intl.DateTimeFormat("en-US", { timeZone: String(mission.timezone ?? "UTC"), month: "short", day: "numeric" }).format(now);
+    const { data: thread, error: threadError } = await admin.from("agent_chat_threads").insert({
+      user_id: userId,
+      title: `${String(mission.name ?? "Mission")} run, ${day}`,
+      autonomy: mode === "autopilot" ? "autonomous" : "approval",
+      agent_config_id: mission.agent_config_id,
+    }).select("id").single();
+    if (threadError || !thread) {
+      await (deps.endSession ?? ((t: string) => endMissionSession(admin, t)))(minted.token);
+      return stop("skipped", "Could not open a conversation for this run.");
+    }
+    cursor.thread_id = String((thread as { id: string }).id);
+    cursor.session_token = minted.token;
+    cursor.agent_started_at = now.toISOString();
+    cursor.phase = "agent_wait";
+    // Saved before the turn starts, so a retry never starts a second turn.
+    await saveCursor(admin, runId, userId, cursor);
+    (deps.startAgentTurn ?? startMissionAgentTurn)(minted.token, {
+      message: missionAgentPrompt({
+        missionName: String(mission.name ?? "Mission"),
+        agentName,
+        goal: String(mission.goal ?? ""),
+        mode: mode === "autopilot" ? "autopilot" : "approval",
+      }),
+      threadId: cursor.thread_id,
+      agentId: mission.agent_config_id,
+      timezone: String(mission.timezone ?? "UTC"),
+    });
+    return { action: "continue" };
+  }
+
+  if (cursor.phase === "agent_wait") {
+    const threadId = cursor.thread_id ?? null;
+    const startedAt = cursor.agent_started_at ? Date.parse(cursor.agent_started_at) : now.getTime();
+    const timedOut = now.getTime() - startedAt > AGENT_RUN_WAIT_MS;
+    const { data: thread } = threadId
+      ? await admin.from("agent_chat_threads").select("run_status").eq("id", threadId).eq("user_id", userId).maybeSingle()
+      : { data: null };
+    const { data: replies } = threadId
+      ? await admin.from("agent_chat_messages").select("content, created_at").eq("thread_id", threadId).eq("role", "assistant").order("created_at", { ascending: false }).limit(1)
+      : { data: [] };
+    const last = ((replies ?? []) as { content?: string }[])[0];
+    const running = (thread as { run_status?: string } | null)?.run_status === "running";
+    if (!timedOut && (running || !last)) return { action: "continue" };
+    const report = missionAgentReport({
+      missionName: String(mission.name ?? "Mission"),
+      agentName,
+      reply: last?.content ?? null,
+      threadId,
+      problem: !last
+        ? "The agent did not reply within 30 minutes."
+        : running
+          ? "The agent was still working after 30 minutes; this is its latest update."
+          : null,
+    });
+    if (cursor.session_token) {
+      await (deps.endSession ?? ((t: string) => endMissionSession(admin, t)))(cursor.session_token);
+    }
+    cursor.session_token = null;
+    cursor.phase = "report";
+    await saveCursor(admin, runId, userId, cursor, {
+      status: last ? "completed" : "failed",
+      report,
+      finished_at: now.toISOString(),
+    });
+    await deliverDigest(admin, userId, missionId, runId, report.summary, 0, deps.notify, deps.sendDigest);
+    return { action: "done" };
+  }
 
   if (cursor.phase === "search") {
     if (outOfTime()) return { action: "continue" };
