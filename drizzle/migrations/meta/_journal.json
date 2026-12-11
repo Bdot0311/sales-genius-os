@@ -1037,6 +1037,13 @@
       "when": 1796962000000,
       "tag": "0147_channel_send_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796966954479,
+      "tag": "0148_apply_channel_send_idempotency",
+      "breakpoints": true
     }
   ]
 }
