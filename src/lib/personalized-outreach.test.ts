@@ -26,6 +26,15 @@ describe("research-led bulk outreach", () => {
       await expect(personalizedOutreach(async () => ({ data }), { lead: { id: "one" } })).rejects.toThrow();
     }
   });
+  it("lets an automatic follow-up through on a low score alone, never past a failed check", async () => {
+    const weak = { email: "Subject: hi\n\nbody", quality_status: "clear", quality_weak: true, evidence_id: "e", rubric: { overall: 52 } };
+    await expect(personalizedOutreach(async () => ({ data: weak }), { lead: { id: "one" } })).rejects.toThrow(/52\/100/);
+    await expect(personalizedOutreach(async () => ({ data: weak }), { lead: { id: "one" } }, { allowWeakScore: true }))
+      .resolves.toEqual({ subject: "hi", body: "body" });
+    const flagged = { ...weak, quality_status: "needs_review", quality_findings: [{ rule: "placeholder" }] };
+    await expect(personalizedOutreach(async () => ({ data: flagged }), { lead: { id: "one" } }, { allowWeakScore: true }))
+      .rejects.toThrow(/placeholder/);
+  });
   it("shows the generator's own reason, not a generic failure", async () => {
     // The fault this replaces: the browser read .email off a refusal and threw
     // "undefined is not an object", which was shown in place of the sentence
