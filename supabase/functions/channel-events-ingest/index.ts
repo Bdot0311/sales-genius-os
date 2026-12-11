@@ -20,6 +20,7 @@ import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyGatewaySignature } from "../_shared/channel-gateway.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
 import {
+  ACCEPTED_DM_DELAY_MINUTES,
   applySessionStatus,
   channelReplyTriage,
   CHANNEL_REPLIED_FROM,
@@ -126,7 +127,8 @@ async function handleMessage(admin: Admin, conn: Connection, e: Extract<IngestEv
 
   if (e.message_kind === "connection_accepted") {
     await admin.from("lead_channel_identities").update({ connection_degree: 1 }).eq("id", resolved.identity_id);
-    return { lead_id: resolved.lead_id, accepted: true };
+    const advanced = await bringForwardLinkedinDm(admin, conn.user_id, resolved.lead_id);
+    return { lead_id: resolved.lead_id, accepted: true, dm_brought_forward: advanced };
   }
 
   if (triage && triage.triage !== "ooo") {
@@ -367,3 +369,35 @@ serve(async (req) => {
   // 500 asks the gateway to retry the whole batch; duplicates are ignored.
   return json({ results }, failed ? 500 : 200);
 });
+
+/**
+ * The invite was accepted: a sequence whose next step is a LinkedIn DM was
+ * waiting on exactly this (linkedinDmGate), so bring that step forward to a
+ * few minutes from now instead of the next twelve-hour recheck. Only steps
+ * that were due later move; one already due runs on the next tick anyway.
+ * A failure here is logged and does not fail the ingest: the recheck still
+ * sends the DM, just later.
+ */
+async function bringForwardLinkedinDm(admin: Admin, userId: string, leadId: string): Promise<number> {
+  try {
+    const { data: enrollments, error } = await admin.from("sequence_enrollments")
+      .select("id, sequence_id, current_step, next_action_at")
+      .eq("user_id", userId).eq("lead_id", leadId).eq("status", "active");
+    if (error || !enrollments?.length) return 0;
+    const soon = new Date(Date.now() + ACCEPTED_DM_DELAY_MINUTES * 60_000).toISOString();
+    let moved = 0;
+    for (const en of enrollments as { id: string; sequence_id: string; current_step: number; next_action_at: string | null }[]) {
+      if (en.next_action_at && en.next_action_at <= soon) continue;
+      const { data: step } = await admin.from("sequence_steps").select("channel")
+        .eq("sequence_id", en.sequence_id).eq("step_number", Number(en.current_step) + 1).eq("is_active", true).maybeSingle();
+      if (step?.channel !== "linkedin_dm") continue;
+      const { error: updErr } = await admin.from("sequence_enrollments").update({ next_action_at: soon })
+        .eq("id", en.id).eq("user_id", userId).eq("current_step", en.current_step);
+      if (!updErr) moved++;
+    }
+    return moved;
+  } catch (err) {
+    console.error("[channel-events-ingest] bring forward DM:", err instanceof Error ? err.message : "unknown");
+    return 0;
+  }
+}

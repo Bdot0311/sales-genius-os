@@ -26,6 +26,7 @@ export const TIER_BLOCKED_TOOLS: Record<AgentTierId, string[]> = {
     "verify_email",
     "send_drafts",
     "send_outreach",
+    "send_channel_message",
     "schedule_drafts",
     "cancel_scheduled_email",
     "draft_sequence",

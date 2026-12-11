@@ -8,6 +8,7 @@
 
 import { LOW_CONFIDENCE, OUTCOME_LABELS, isOutcomeLabel } from "./reply-labels.ts";
 import { toSignalFacts, type SignalEventRow } from "./signal-facts.ts";
+import { AGENT_CHANNEL_KINDS, queueAgentChannelAction, type AgentChannelKind } from "./channel-agent.ts";
 import { allowedActions, clampDailyCap } from "./visitor-automation.ts";
 import { featureEnabled, VISITOR_FLAG } from "./visitor-identity.ts";
 import {
@@ -130,6 +131,18 @@ export const OUTBOUND_TOOL_DEFS = [
   fn("set_agent_mission_status", "Pause, resume or stop a standing mission.", {
     mission_id: str, status: { type: "string", enum: ["active", "paused", "stopped"] }, reason: str,
   }),
+  /*
+   * WhatsApp and LinkedIn (multichannel part 5). Read a lead's messages on
+   * those channels, and queue one message there with the same checks as a
+   * manual send. On Ask before acting the message is a draft the owner sends
+   * from the lead; on Full autonomy it is queued for the gateway.
+   */
+  fn("list_channel_messages", "Read a lead's WhatsApp and LinkedIn conversation, oldest first, with any message still waiting to send.", {
+    lead_id: str, channel: { type: "string", enum: ["whatsapp", "linkedin"] }, limit: num,
+  }, ["lead_id"]),
+  fn("send_channel_message", "Send one WhatsApp message, LinkedIn DM or LinkedIn invite (with an optional note of up to 300 characters) to a lead. Needs a connected account on that channel; a first WhatsApp message needs the lead's consent. Follows the account agent mode: a draft on Ask before acting, queued on Full autonomy.", {
+    lead_id: str, kind: { type: "string", enum: AGENT_CHANNEL_KINDS }, body: str,
+  }, ["lead_id", "kind"]),
 ];
 
 export const OUTBOUND_TOOL_NAMES = OUTBOUND_TOOL_DEFS.map((t) => t.function.name);
@@ -178,6 +191,8 @@ export async function runOutboundTool(
     userId: string;
     toolEvents: ToolEvent[];
     edge?: { url: string; serviceKey: string };
+    /** The account agent mode. Absent means ask first: channel sends become drafts. */
+    autonomous?: boolean;
   },
 ): Promise<Record<string, unknown> | undefined> {
   if (!OUTBOUND_TOOL_NAMES.includes(name)) return undefined;
@@ -214,6 +229,43 @@ export async function runOutboundTool(
       return list("icp_profiles", ["id", ...ICP_FIELDS, "updated_at"].join(", "), "Read ICP profiles", "icp_profiles");
     case "update_icp_profile":
       return updateOwned("icp_profiles", args.icp_id, pick(args, ICP_FIELDS), "Updated ICP");
+
+    case "list_channel_messages": {
+      const leadId = String(args.lead_id ?? "");
+      const limit = Math.min(Math.max(Number(args.limit) || 30, 1), 100);
+      let q = admin.from("channel_messages")
+        .select("channel, direction, kind, body_text, classification, occurred_at")
+        .eq("user_id", userId).eq("lead_id", leadId)
+        .order("occurred_at", { ascending: false }).limit(limit);
+      if (args.channel === "whatsapp" || args.channel === "linkedin") q = q.eq("channel", args.channel);
+      const { data, error } = await q;
+      if (error) return done("Read WhatsApp and LinkedIn messages", error);
+      const { data: pending } = await admin.from("channel_actions")
+        .select("id, kind, body_text, status, run_after, source")
+        .eq("user_id", userId).eq("lead_id", leadId).in("status", ["draft", "queued", "claimed", "sending"])
+        .order("created_at", { ascending: false }).limit(10);
+      const rows = [...(data ?? [])].reverse();
+      return done("Read WhatsApp and LinkedIn messages", null, `${rows.length}`, { messages: rows, pending: pending ?? [] });
+    }
+
+    case "send_channel_message": {
+      const kind = String(args.kind ?? "") as AgentChannelKind;
+      if (!AGENT_CHANNEL_KINDS.includes(kind)) return { error: "kind must be whatsapp_message, linkedin_dm or linkedin_connect" };
+      const res = await queueAgentChannelAction(admin, {
+        userId,
+        leadId: String(args.lead_id ?? ""),
+        kind,
+        body: String(args.body ?? ""),
+        autonomous: ctx.autonomous === true,
+      });
+      const label = kind === "whatsapp_message" ? "WhatsApp message" : kind === "linkedin_dm" ? "LinkedIn DM" : "LinkedIn invite";
+      if ("error" in res) return done(`Queue ${label}`, { message: res.error });
+      return done(res.status === "draft" ? `Drafted ${label}` : `Queued ${label}`, null, res.duplicate ? "already queued" : "", {
+        action_id: res.action_id,
+        status: res.status,
+        note: res.status === "draft" ? "Waiting on the lead for the owner to send or cancel." : "The gateway sends it shortly; the owner can cancel it on the lead until then.",
+      });
+    }
 
     case "list_signals": {
       /*

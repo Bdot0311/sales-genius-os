@@ -145,6 +145,9 @@ export const ICP_TOOLS = ["list_icp_profiles", "update_icp_profile", "apply_won_
  */
 export const SIGNAL_TOOLS = ["list_signals", "refresh_signals"];
 
+/** WhatsApp and LinkedIn: read a lead's conversation and send one message there. */
+export const CHANNEL_TOOLS = ["list_channel_messages", "send_channel_message"];
+
 /** Standing missions. Read the schedule, and edit or pause it. */
 export const MISSION_TOOLS = [
   "list_agent_missions",
@@ -208,6 +211,7 @@ export const ALL_AGENT_TOOLS = [
     ...CRM_TOOLS,
     ...ICP_TOOLS,
     ...SIGNAL_TOOLS,
+    ...CHANNEL_TOOLS,
     ...VISITOR_TOOLS,
     ...MISSION_TOOLS,
     ...CAMPAIGN_TOOLS,
@@ -239,8 +243,9 @@ const ROLE_TOOLS: Record<Exclude<AgentRole, "custom">, string[]> = {
     "list_sending_accounts",
     "list_deliverability_alerts",
     ...MISSION_TOOLS,
+    ...CHANNEL_TOOLS,
   ],
-  replies: [...CORE_TOOLS, ...REPLY_TOOLS, ...INBOX_TOOLS, "list_objections", "list_sequence_enrollments", "update_enrollment"],
+  replies: [...CORE_TOOLS, ...REPLY_TOOLS, ...INBOX_TOOLS, ...CHANNEL_TOOLS, "list_objections", "list_sequence_enrollments", "update_enrollment"],
 };
 
 
@@ -407,6 +412,8 @@ export const TOOL_CATALOG: Record<string, string> = {
   list_icp_profiles: "Read the ICP definitions.",
   list_signals: "Read a lead's detected buying signals with dates and sources.",
   refresh_signals: "Re-read a lead's public job board for new hiring signals (free).",
+  list_channel_messages: "Read a lead's WhatsApp and LinkedIn conversation.",
+  send_channel_message: "Send a WhatsApp message, LinkedIn DM or invite to a lead (a draft unless Full autonomy is on).",
   update_icp_profile: "Edit ICP targeting: industries, titles, seniority, geos, size, pains, signals, exclusions.",
   list_sequence_enrollments: "See which leads are in which sequence and their next send.",
   update_enrollment: "Pause, resume or stop one lead's sequence.",
@@ -463,6 +470,7 @@ const TOOL_PREREQUISITES: Record<string, string[]> = {
   run_full_agent: ["get_agent_status"],
   update_icp_profile: ["list_icp_profiles"],
   refresh_signals: ["list_signals"],
+  send_channel_message: ["list_channel_messages", "get_lead"],
   update_enrollment: ["list_sequence_enrollments"],
   update_sequence_status: ["list_sequences"],
   list_sequence_enrollments: ["list_sequences"],

@@ -585,3 +585,44 @@ export function sentMessageExternalId(actionId: string, externalMessageId: strin
   const id = externalMessageId?.trim();
   return id ? id : `action:${actionId}`;
 }
+
+// ---------------------------------------------------------------------------
+// LinkedIn DMs wait for the invite (part 5).
+//
+// LinkedIn only delivers a message to a first-degree connection. A sequence
+// of "invite, then DM two days later" sent the DM whether or not the invite
+// had been accepted, and the gateway failed it. The DM step now waits while a
+// recent invite is still open, and the acceptance itself brings the DM
+// forward (channel-events-ingest). An invite that sits for three weeks is
+// treated as declined: the step is skipped, with the email fallback if set.
+// ---------------------------------------------------------------------------
+
+export const INVITE_WAIT_DAYS = 21;
+export const INVITE_RECHECK_HOURS = 12;
+/** A short pause after an acceptance, so the DM does not land the same second. */
+export const ACCEPTED_DM_DELAY_MINUTES = 10;
+
+export type LinkedinDmGate =
+  | { action: "send" }
+  | { action: "wait"; retryAt: string }
+  | { action: "skip"; reason: string };
+
+export function linkedinDmGate(input: {
+  /** lead_channel_identities.connection_degree; 1 means connected. */
+  degree: number | null | undefined;
+  /** The newest linkedin_connect action for this lead and account, if any. */
+  invite: { status: string; created_at: string; completed_at?: string | null } | null;
+  now?: Date;
+}): LinkedinDmGate {
+  const now = input.now ?? new Date();
+  if (input.degree === 1) return { action: "send" };
+  const invite = input.invite;
+  // No invite from this account: nothing to wait for. They may already be
+  // connected, and the gateway reports it if not.
+  if (!invite || ["failed", "cancelled", "skipped"].includes(invite.status)) return { action: "send" };
+  const since = new Date(invite.completed_at ?? invite.created_at).getTime();
+  if (Number.isFinite(since) && now.getTime() - since > INVITE_WAIT_DAYS * 86_400_000) {
+    return { action: "skip", reason: `The LinkedIn invite wasn't accepted within ${INVITE_WAIT_DAYS} days` };
+  }
+  return { action: "wait", retryAt: new Date(now.getTime() + INVITE_RECHECK_HOURS * 3_600_000).toISOString() };
+}

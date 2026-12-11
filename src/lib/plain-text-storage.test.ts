@@ -50,6 +50,8 @@ function bodyTextWrites(): Array<{ file: string; line: string; code: string }> {
       continue;
     }
     for (const line of code.split("\n")) {
+      // A type annotation (`body_text: string | null`) declares a field and stores nothing.
+      if (/\bbody_text:\s*string\b/.test(line)) continue;
       if (/\bbody_text:\s*\S/.test(line)) out.push({ file: path, line: line.trim(), code });
     }
   }

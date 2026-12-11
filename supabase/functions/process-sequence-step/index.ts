@@ -14,7 +14,7 @@ import {
   systemFollowupDecision,
 } from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
-import { planChannelStep } from "../_shared/channel-steps.ts";
+import { linkedinDmGate, planChannelStep } from "../_shared/channel-steps.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -430,6 +430,32 @@ serve(async (req) => {
           }
           if (consent !== true) skipReason = 'No WhatsApp consent on file';
         }
+      }
+
+      // A LinkedIn DM waits while this account's invite is still open.
+      if (!skipReason && connectionId && channelPlan.kind === 'action' && channelPlan.actionKind === 'linkedin_dm') {
+        const [{ data: identity, error: identityError }, { data: invite, error: inviteError }] = await Promise.all([
+          supabase.from('lead_channel_identities').select('connection_degree')
+            .eq('user_id', enrollment.user_id).eq('lead_id', enrollment.lead_id).eq('channel', 'linkedin')
+            .order('connection_degree', { ascending: true, nullsFirst: false }).limit(1).maybeSingle(),
+          supabase.from('channel_actions').select('status, created_at, completed_at')
+            .eq('user_id', enrollment.user_id).eq('lead_id', enrollment.lead_id)
+            .eq('connection_id', connectionId).eq('kind', 'linkedin_connect')
+            .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+        ]);
+        if (identityError || inviteError) {
+          const retryAt = new Date(Date.now() + READ_FAILURE_RETRY_MS).toISOString();
+          await supabase.from('sequence_enrollments').update({ next_action_at: retryAt })
+            .eq('id', enrollmentId).eq('user_id', enrollment.user_id);
+          return respond({ action: 'skipped', reason: 'invite_check_failed', retryAt });
+        }
+        const gate = linkedinDmGate({ degree: identity?.connection_degree ?? null, invite: invite ?? null });
+        if (gate.action === 'wait') {
+          await supabase.from('sequence_enrollments').update({ next_action_at: gate.retryAt })
+            .eq('id', enrollmentId).eq('user_id', enrollment.user_id);
+          return respond({ action: 'waiting_for_invite', retryAt: gate.retryAt });
+        }
+        if (gate.action === 'skip') skipReason = gate.reason;
       }
 
       if (skipReason) {

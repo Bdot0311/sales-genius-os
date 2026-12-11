@@ -39,7 +39,9 @@ Deno.serve(async req => {
     if (limitError) return json({ error: "Usage check unavailable" }, 503);
     if (!allowed) return json({ error: "Workspace action rate limit reached" }, 429);
     const result = await runOutboundTool(body.action, checked.args, {
-      admin: db, userId: caller.user.id, toolEvents: [],
+      // A person reviewed and confirmed this exact action above, so a channel
+      // message goes out as they confirmed it rather than as a second draft.
+      admin: db, userId: caller.user.id, toolEvents: [], autonomous: body.confirmed === true,
       edge: { url: Deno.env.get("SUPABASE_URL") ?? "", serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "" },
     });
     return json(result ?? { error: "Unsupported action" });
