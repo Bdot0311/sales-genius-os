@@ -4,7 +4,10 @@ import type { Session } from "@supabase/supabase-js";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
-import { ChannelAccountsPanel } from "@/components/channels/ChannelAccountsPanel";
+import { ChannelAccountList } from "@/components/channels/ChannelAccountsPanel";
+import { ConnectChannelDialog } from "@/components/channels/ConnectChannelDialog";
+import { useChannelConnections } from "@/hooks/use-channels";
+import type { Channel } from "@/lib/channels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +28,8 @@ import {
   Settings,
   AlertCircle,
   CheckCircle2,
+  Linkedin,
+  MessageCircle,
 } from "lucide-react";
 
 interface Integration {
@@ -35,6 +40,8 @@ interface Integration {
   icon: any;
   color: string;
   oauthProvider?: boolean; // true = uses OAuth sign-in flow
+  /** WhatsApp or LinkedIn: connected through the channel gateway, not OAuth or a form. */
+  channel?: Channel;
   fields?: Array<{ name: string; label: string; type: string; placeholder: string }>;
 }
 
@@ -155,6 +162,24 @@ const integrations: Integration[] = [
     ],
   },
   {
+    id: "whatsapp",
+    name: "WhatsApp",
+    category: "Communication",
+    description: "Send WhatsApp messages from your sequences and answer them in the Inbox",
+    icon: MessageCircle,
+    color: "bg-green-600",
+    channel: "whatsapp",
+  },
+  {
+    id: "linkedin",
+    name: "LinkedIn",
+    category: "Communication",
+    description: "Add profile views, invites and messages to your sequences and answer them in the Inbox",
+    icon: Linkedin,
+    color: "bg-sky-700",
+    channel: "linkedin",
+  },
+  {
     id: "zapier",
     name: "Zapier",
     category: "Automation",
@@ -203,6 +228,16 @@ const DashboardIntegrations = () => {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [loading, setLoading] = useState(true);
   const [authSession, setAuthSession] = useState<Session | null>(null);
+
+  const channelConnections = useChannelConnections();
+  const [connectingChannel, setConnectingChannel] = useState<Channel | null>(null);
+  const channelAccounts = (channel: Channel) =>
+    (channelConnections.data?.connections ?? []).filter((c) => c.channel === channel);
+  /* A WhatsApp or LinkedIn row counts as connected once it has an account. */
+  const isConnectedRow = (integration: Integration) =>
+    integration.channel
+      ? channelAccounts(integration.channel).length > 0
+      : connectedIntegrations.has(integration.id);
 
   const categories = ["All", "Scheduling", "Email", "CRM", "Automation", "Communication"];
 
@@ -619,13 +654,6 @@ const DashboardIntegrations = () => {
           })}
         </div>
 
-        {/* WhatsApp and LinkedIn are connected here, with the other tools.
-            Deliverability only shows how each account is sending. */}
-        {selectedCategory === "All" || selectedCategory === "Communication" ? (
-          <section id="channels" className="scroll-mt-20">
-            <ChannelAccountsPanel mode="manage" />
-          </section>
-        ) : null}
 
         {/*
           Connected first, then the rest.
@@ -640,8 +668,8 @@ const DashboardIntegrations = () => {
           its label.
         */}
         {[
-          { key: "connected", label: "Connected", rows: filteredIntegrations.filter((i) => connectedIntegrations.has(i.id)) },
-          { key: "available", label: "Available", rows: filteredIntegrations.filter((i) => !connectedIntegrations.has(i.id)) },
+          { key: "connected", label: "Connected", rows: filteredIntegrations.filter((i) => isConnectedRow(i)) },
+          { key: "available", label: "Available", rows: filteredIntegrations.filter((i) => !isConnectedRow(i)) },
         ]
           .filter((group) => group.rows.length > 0)
           .map((group) => (
@@ -650,7 +678,8 @@ const DashboardIntegrations = () => {
               <div>
                 {group.rows.map((integration) => {
                   const Icon = integration.icon;
-                  const isConnected = connectedIntegrations.has(integration.id);
+                  const isConnected = isConnectedRow(integration);
+                  const channelRows = integration.channel ? channelAccounts(integration.channel) : [];
                   const status = integrationStatus.get(integration.id);
                   const isOAuth = integration.oauthProvider;
                   const accounts = connectedAccounts.get(integration.id) || [];
@@ -658,7 +687,9 @@ const DashboardIntegrations = () => {
                   return (
                     <div
                       key={integration.id}
-                      className="border-b border-border/30 px-4 py-3.5 last:border-b-0 sm:px-5"
+                      /* Deliverability links to /integrations#channels. */
+                      id={integration.id === "whatsapp" ? "channels" : undefined}
+                      className="scroll-mt-20 border-b border-border/30 px-4 py-3.5 last:border-b-0 sm:px-5"
                     >
                       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
                         {/* The brand mark at the size a list item needs, and it
@@ -696,7 +727,14 @@ const DashboardIntegrations = () => {
                             </ul>
                           )}
 
-                          {!isOAuth && isConnected && status && (
+                          {integration.channel && (
+                            <ChannelAccountList
+                              connections={channelRows}
+                              onReconnect={(ch) => setConnectingChannel(ch)}
+                            />
+                          )}
+
+                          {!isOAuth && !integration.channel && isConnected && status && (
                             <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.625rem]">
                               {status.error ? (
                                 <span className="inline-flex items-center gap-1.5 text-destructive">
@@ -717,7 +755,15 @@ const DashboardIntegrations = () => {
                         </div>
 
                         <div className="flex shrink-0 gap-1.5">
-                          {isOAuth ? (
+                          {integration.channel ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setConnectingChannel(integration.channel!)}
+                            >
+                              {channelRows.length > 0 ? "Add account" : "Connect"}
+                            </Button>
+                          ) : isOAuth ? (
                             <Button variant="outline" size="sm" onClick={() => handleConnect(integration)}>
                               {accounts.length > 0
                                 ? integration.id === "google"
@@ -755,6 +801,14 @@ const DashboardIntegrations = () => {
               </div>
             </Panel>
           ))}
+
+        {connectingChannel ? (
+          <ConnectChannelDialog
+            channel={connectingChannel}
+            open={!!connectingChannel}
+            onOpenChange={(o) => { if (!o) setConnectingChannel(null); }}
+          />
+        ) : null}
 
         {filteredIntegrations.length === 0 && (
           <EmptyState
