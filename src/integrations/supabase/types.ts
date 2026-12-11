@@ -10096,6 +10096,43 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      claim_channel_actions_for_connections: {
+        Args: {
+          p_connection_ids?: string[]
+          p_limit?: number
+          p_worker_id: string
+        }
+        Returns: {
+          approval_id: string | null
+          attempts: number
+          body_text: string | null
+          claimed_at: string | null
+          claimed_by: string | null
+          completed_at: string | null
+          connection_id: string
+          created_at: string
+          demo_seed: boolean
+          enrollment_id: string | null
+          error_message: string | null
+          external_message_id: string | null
+          id: string
+          idempotency_key: string | null
+          kind: string
+          lead_id: string
+          run_after: string
+          sequence_id: string | null
+          sequence_step: number | null
+          source: string
+          status: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "channel_actions"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_due_scheduled_emails: {
         Args: { p_limit?: number }
         Returns: {
@@ -10529,6 +10566,57 @@ export type Database = {
           user_id: string
         }[]
       }
+      lease_channel_connections: {
+        Args: {
+          p_channel: string
+          p_connection_id?: string
+          p_max: number
+          p_pool: string
+          p_ttl_seconds?: number
+          p_worker_id: string
+        }
+        Returns: {
+          channel: string
+          connected_by: string | null
+          counters: NonNullable<Json>
+          counters_date: string | null
+          created_at: string
+          daily_limits: NonNullable<Json>
+          demo_seed: boolean
+          display_name: string | null
+          external_account_id: string | null
+          id: string
+          last_heartbeat_at: string | null
+          lease_expires_at: string | null
+          provider: string
+          proxy_id: string | null
+          proxy_source: string | null
+          qr_expires_at: string | null
+          qr_payload: string | null
+          risk_accepted_at: string | null
+          risk_terms_version: string | null
+          sign_in_method: string | null
+          status: string
+          status_detail: string | null
+          timezone: string
+          updated_at: string
+          user_id: string
+          verification_expires_at: string | null
+          verification_kind: string | null
+          warmup_started_at: string | null
+          weekly_invites: number
+          weekly_invites_week: string | null
+          worker_id: string | null
+          worker_pool: string
+          working_hours: NonNullable<Json>
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "channel_connections"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       list_agent_tool_receipts: {
         Args: { p_run_id: string; p_user_id: string }
         Returns: {
@@ -10697,6 +10785,14 @@ export type Database = {
       release_bulk_run_lease: {
         Args: { p_run: string; p_token: string }
         Returns: undefined
+      }
+      release_channel_action: {
+        Args: { p_action_id: string; p_worker_id: string }
+        Returns: boolean
+      }
+      release_channel_connection: {
+        Args: { p_connection_id: string; p_worker_id: string }
+        Returns: boolean
       }
       release_inbox_sync_sweep: {
         Args: Record<PropertyKey, never>
