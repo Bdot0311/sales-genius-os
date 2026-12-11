@@ -7475,6 +7475,25 @@ export type Database = {
         }
         Relationships: []
       }
+      signup_human_passes: {
+        Row: {
+          created_at: string
+          email: string
+          expires_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: string
+          expires_at: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          expires_at?: string
+        }
+        Relationships: []
+      }
       site_visits: {
         Row: {
           created_at: string

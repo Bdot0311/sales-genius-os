@@ -1079,6 +1079,13 @@
       "when": 1797016000000,
       "tag": "0153_signup_requires_human_pass",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797016004715,
+      "tag": "0154_track_signup_human_pass",
+      "breakpoints": true
     }
   ]
 }
