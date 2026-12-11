@@ -171,12 +171,19 @@ export function isIntentionalMailboxPause(reason: string | null | undefined): bo
 export const REPLY_USERS_PER_INVOCATION = 4;
 export const DISPATCH_BUDGET_MS = 90_000;
 export const AGENT_RUN_TIMEOUT_MS = 60_000;
+/** The most agent-run may get when the dispatch has time to spare. */
+export const AGENT_RUN_MAX_TIMEOUT_MS = 80_000;
 export const RELEASE_BUFFER_MS = 5_000;
 
-/** Milliseconds to allow agent-run, or null when starting one would run past the deadline. */
+/**
+ * Milliseconds to allow agent-run, or null when starting one would run past
+ * the deadline. A reply run that researches the lead and drafts can take more
+ * than a minute, and every abort at 60s counted as a failed try, so give it
+ * whatever the dispatch can spare, up to 80s.
+ */
 export function replyRunTimeoutMs(timeLeftMs: number): number | null {
   if (timeLeftMs < AGENT_RUN_TIMEOUT_MS + RELEASE_BUFFER_MS) return null;
-  return AGENT_RUN_TIMEOUT_MS;
+  return Math.min(AGENT_RUN_MAX_TIMEOUT_MS, timeLeftMs - RELEASE_BUFFER_MS);
 }
 
 export function hasTimeForQuickWork(timeLeftMs: number): boolean {
@@ -214,4 +221,25 @@ export function retryAt(attempts: number, now = new Date()): string | null {
   if (attempts >= 3) return null;
   const minutes = attempts <= 1 ? 5 : 20;
   return new Date(now.getTime() + minutes * 60_000).toISOString();
+}
+
+/**
+ * A timeout is not a refusal: agent-run was slow, or busy, and the reply is
+ * still owed. Three tries in 25 minutes gave up on a reply for good (Dec 10,
+ * "agent-run unreachable: Signal timed out" three times). Timeouts get six
+ * tries spread over about ten hours. A retried run is safe: the durable reply
+ * step is keyed by the sent email, so a run that did finish is not repeated.
+ */
+export const TIMEOUT_RETRY_MINUTES = [5, 20, 60, 180, 360] as const;
+
+export function retryAtAfterTimeout(attempts: number, now = new Date()): string | null {
+  const n = Number.isFinite(attempts) ? Math.max(1, Math.trunc(attempts)) : 1;
+  const minutes = TIMEOUT_RETRY_MINUTES[n - 1];
+  if (minutes == null) return null;
+  return new Date(now.getTime() + minutes * 60_000).toISOString();
+}
+
+/** True when an error message is a fetch timeout rather than an error agent-run returned. */
+export function isTimeoutError(message: string): boolean {
+  return /timed out|timeout|aborted/i.test(message);
 }

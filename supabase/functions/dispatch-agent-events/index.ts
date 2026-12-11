@@ -41,6 +41,7 @@ import {
   bounceStopsLead,
   exactEmailIlikePattern,
   hasTimeForQuickWork,
+  isTimeoutError,
   onDomain,
   partitionReplyUsers,
   pausedMailboxIds,
@@ -48,6 +49,7 @@ import {
   pickReplyAgent,
   replyRunTimeoutMs,
   retryAt,
+  retryAtAfterTimeout,
   sameEmail,
 } from "../_shared/agent-events.ts";
 
@@ -91,9 +93,9 @@ async function finish(
 }
 
 /** Put events back for a later try, or fail them once out of tries. */
-async function retryLater(admin: SupabaseClient, events: AgentEvent[], error: string) {
+async function retryLater(admin: SupabaseClient, events: AgentEvent[], error: string, timedOut = false) {
   for (const ev of events) {
-    const at = retryAt(ev.attempts);
+    const at = timedOut ? retryAtAfterTimeout(ev.attempts) : retryAt(ev.attempts);
     const paused = pausedMailboxIds(ev.result);
     const result = paused.length ? { error, paused_mailbox_ids: paused } : { error };
     if (at) {
@@ -191,7 +193,8 @@ async function handleReplies(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    await retryLater(admin, events, `agent-run unreachable: ${(e as Error).message}`.slice(0, 300));
+    const message = (e as Error).message;
+    await retryLater(admin, events, `agent-run unreachable: ${message}`.slice(0, 300), isTimeoutError(message) || (e as Error).name === "TimeoutError");
     return;
   }
   const payload = await res.json().catch(() => ({})) as Record<string, unknown>;
