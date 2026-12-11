@@ -15,11 +15,11 @@ function required(name: string): string {
 export interface GatewayConfig {
   port: number;
   supabaseUrl: string;
-  serviceRoleKey: string;
   gatewaySecret: string;
   kekBase64: string;
   kekVersion: number;
   ingestUrl: string;
+  dbUrl: string;
   workerId: string;
   workerPool: string;
   maxLinkedInContexts: number;
@@ -33,11 +33,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   return {
     port: num(env.PORT, 8080),
     supabaseUrl,
-    serviceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
     gatewaySecret: required("CHANNEL_GATEWAY_SECRET"),
     kekBase64: required("CHANNEL_KEK"),
     kekVersion: num(env.CHANNEL_KEK_VERSION, 1),
     ingestUrl: env.CHANNEL_INGEST_URL || `${supabaseUrl}/functions/v1/channel-events-ingest`,
+    // All database access goes through this signed function; no service role key here.
+    dbUrl: env.CHANNEL_DB_URL || `${supabaseUrl}/functions/v1/channel-gateway-db`,
     // Railway gives each replica its own id; the hostname is the fallback.
     workerId: env.RAILWAY_REPLICA_ID || env.WORKER_ID || hostname(),
     workerPool: env.WORKER_POOL || "shared",

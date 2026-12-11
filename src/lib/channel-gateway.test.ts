@@ -204,10 +204,15 @@ describe("gateway service files", () => {
   });
 
   it("claims only the idle connections it names, and can hand a claim back", () => {
-    const db = read("services/channel-gateway/src/db.ts");
-    expect(db).toMatch(/rpc\("claim_channel_actions_for_connections"/);
-    expect(db).not.toMatch(/rpc\("claim_channel_actions"/);
-    expect(db).toMatch(/rpc\("release_channel_action"/);
+    // The gateway reaches the database only through channel-gateway-db.
+    const db = read("supabase/functions/channel-gateway-db/index.ts");
+    expect(db).toMatch(/"claim_channel_actions_for_connections"/);
+    expect(db).not.toMatch(/"claim_channel_actions"/);
+    expect(db).toMatch(/"release_channel_action"/);
+    const gw = read("services/channel-gateway/src/db.ts");
+    expect(gw).toMatch(/call<ChannelActionRecord\[\] \| null>\("claim_for"/);
+    expect(gw).toMatch(/"release_action"/);
+    expect(gw).not.toMatch(/createClient|serviceRoleKey/);
     const sup = read("services/channel-gateway/src/supervisor.ts");
     expect(sup).toMatch(/this\.held\.get\(h\.conn\.id\) !== h/);
     expect(sup).toMatch(/releaseAction\(/);
