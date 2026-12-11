@@ -1,6 +1,30 @@
 // Verifies a Cloudflare Turnstile token server-side.
-// Public endpoint (called before an account exists), but it only ever answers
-// "is this token valid" — it holds no user data and grants no access on its own.
+// Public endpoint (called before an account exists). When the token is good and
+// an email is given, it writes a short-lived pass for that address; the
+// database refuses an email sign-up without one (guard_bot_signup, 0152), so a
+// script posting straight to the auth API can't open an account.
+import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+
+const PASS_MINUTES = 15;
+
+async function grantPass(email: string): Promise<boolean> {
+  const e = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return false;
+  const db = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    { auth: { persistSession: false } },
+  );
+  const { error } = await db.from("signup_human_passes").upsert({
+    email: e,
+    expires_at: new Date(Date.now() + PASS_MINUTES * 60_000).toISOString(),
+  });
+  if (error) {
+    console.error("[VERIFY-TURNSTILE] Could not write sign-up pass:", error.message);
+    return false;
+  }
+  return true;
+}
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -20,14 +44,15 @@ Deno.serve(async (req) => {
   try {
     const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
     if (!secret) {
-      // Fail OPEN when the key isn't configured: a missing secret must not
-      // lock every real user out of signup.
-      console.warn("[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - skipping verification");
-      return json({ success: true, skipped: true });
+      // No secret, no pass: handing out passes unchecked would let any script
+      // through the database guard. Google sign-in still works meanwhile.
+      console.error("[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - no sign-up pass issued");
+      return json({ success: false, reason: "not_configured" });
     }
 
     const body = await req.json().catch(() => ({}));
     const token = typeof body?.token === "string" ? body.token : "";
+    const email = typeof body?.email === "string" ? body.email : "";
     if (!token) {
       return json({ success: false, reason: "missing_token" });
     }
@@ -49,10 +74,10 @@ Deno.serve(async (req) => {
       return json({ success: false, reason: "failed", codes: result["error-codes"] ?? [] });
     }
 
-    return json({ success: true });
+    return json({ success: true, pass: email ? await grantPass(email) : false });
   } catch (error) {
     console.error("[VERIFY-TURNSTILE] Error:", error);
-    // Cloudflare unreachable / transient failure: fail open, same rationale as above.
-    return json({ success: true, skipped: true, error: "verifier_unreachable" });
+    // Cloudflare unreachable / transient failure: no pass, the person can retry.
+    return json({ success: false, reason: "verifier_unreachable" });
   }
 });

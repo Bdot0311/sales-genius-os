@@ -416,11 +416,12 @@ export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
       return;
     }
 
-    if (TURNSTILE_SITE_KEY && !captchaToken && !captchaUnavailable) {
-
+    if (!captchaToken) {
       toast({
         title: "Please complete the verification",
-        description: "Tick the human-verification box below the password field, then try again.",
+        description: captchaUnavailable
+          ? "The human-verification box didn't load. Refresh the page and try again, or continue with Google."
+          : "Tick the human-verification box below the password field, then try again.",
         variant: "destructive",
       });
       return;
@@ -429,27 +430,29 @@ export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
     setLoading(true);
 
     try {
-      // Server-side CAPTCHA check. The verifier fails open if Cloudflare or the
-      // secret is unavailable, so an outage can't block real signups.
-      if (captchaToken) {
-        try {
-          const { data: cData, error: cErr } = await supabase.functions.invoke("verify-turnstile", {
-            body: { token: captchaToken },
-          });
-          if (!cErr && cData && cData.success === false) {
-            setCaptchaToken("");
-            setCaptchaResetKey((k) => k + 1);
-            toast({
-              title: "Verification failed",
-              description: "Please complete the human-verification box again.",
-              variant: "destructive",
-            });
-            setLoading(false);
-            return;
-          }
-        } catch (err) {
-          console.warn("Turnstile verifier unreachable; allowing signup to proceed:", err);
-        }
+      // Server-side CAPTCHA check. A good token earns a short-lived pass for
+      // this email, and the database refuses an email sign-up without one
+      // (guard_bot_signup, 0153), so this step can't be skipped by posting
+      // straight to the auth API.
+      let passed = false;
+      try {
+        const { data: cData, error: cErr } = await supabase.functions.invoke("verify-turnstile", {
+          body: { token: captchaToken, email: email.trim().toLowerCase() },
+        });
+        passed = !cErr && cData?.success === true && cData?.pass === true;
+      } catch (err) {
+        console.warn("Turnstile verifier unreachable:", err);
+      }
+      if (!passed) {
+        setCaptchaToken("");
+        setCaptchaResetKey((k) => k + 1);
+        toast({
+          title: "Verification failed",
+          description: "Please complete the human-verification box again.",
+          variant: "destructive",
+        });
+        setLoading(false);
+        return;
       }
 
       // Capture signup source from URL params or referrer
@@ -523,7 +526,7 @@ export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
         // Supabase surfaces that as a generic "Database error saving new user".
         if (/database error/i.test(error.message)) {
           throw new Error(
-            "We couldn't create an account with that email address. Use a permanent work address, or if several people from your company just signed up, try again in an hour.",
+            "We couldn't create an account with that email address. Complete the human check again, use a permanent work address, or if several people from your company just signed up, try again in an hour.",
           );
         }
         throw error;

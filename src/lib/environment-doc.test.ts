@@ -152,7 +152,7 @@ describe("what the page says happens is what happens", () => {
     for (const line of [
       "[detect-tech-signals] BLOOMBERRY_API_KEY not configured",
       "[search-companies] RAILWAY_LEADS_API_URL not configured",
-      "[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - skipping verification",
+      "[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - no sign-up pass issued",
     ]) {
       expect(DOC).toContain(line);
       expect(EDGE).toContain(line);
@@ -176,9 +176,9 @@ describe("what the page says happens is what happens", () => {
     expect(DOC).toContain("Throws `STRIPE_SECRET_KEY is not set`");
   });
 
-  it("is right that the captcha fails open", () => {
-    expect(EDGE).toContain("Fail OPEN when the key isn't configured");
-    expect(DOC).toContain("Fails open by design");
+  it("is right that sign-up needs the captcha secret", () => {
+    expect(EDGE).toContain("No secret, no pass");
+    expect(DOC).toContain("Required for email sign-up");
   });
 
   it("is right that a verifier with nothing configured never says valid", () => {
