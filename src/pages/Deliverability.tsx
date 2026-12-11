@@ -99,9 +99,9 @@ const Deliverability = () => {
           <section id="channels">
             <SectionHeading
               title="WhatsApp and LinkedIn"
-              sub="The accounts your sequences and Inbox send from."
+              sub="Whether each account can send, and today's sends. Connect accounts in Integrations."
             />
-            <ChannelAccountsPanel />
+            <ChannelAccountsPanel mode="monitor" />
           </section>
         ) : errored ? (
           <EmptyState
@@ -166,9 +166,9 @@ const Deliverability = () => {
             <section id="channels">
               <SectionHeading
                 title="WhatsApp and LinkedIn"
-                sub="The accounts your sequences and Inbox send from, with today's sends against each daily limit."
+                sub="Whether each account can send, with today's sends against each daily limit. Connect accounts in Integrations."
               />
-              <ChannelAccountsPanel />
+              <ChannelAccountsPanel mode="monitor" />
             </section>
 
             <section>

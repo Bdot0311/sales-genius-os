@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,11 +32,16 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /**
- * WhatsApp and LinkedIn accounts, beside the mailboxes on Deliverability.
- * Each row says whether the account can send right now, how much of today's
- * limit it has used, and lets the person pause, resume or disconnect it.
+ * WhatsApp and LinkedIn accounts.
+ *
+ * "manage" (Integrations) is where accounts are connected, reconnected,
+ * paused and disconnected. "monitor" (Deliverability) only shows whether each
+ * account can send and today's sends against its limits, with a link to
+ * Integrations: connecting an account is an integration, not a deliverability
+ * setting.
  */
-export function ChannelAccountsPanel() {
+export function ChannelAccountsPanel({ mode = "manage" }: { mode?: "manage" | "monitor" } = {}) {
+  const monitor = mode === "monitor";
   const { data, isLoading, error } = useChannelConnections();
   const act = useChannelConnectionAction();
   const [connecting, setConnecting] = useState<Channel | null>(null);
@@ -71,7 +77,11 @@ export function ChannelAccountsPanel() {
       <PanelHeader
         title="WhatsApp and LinkedIn"
         meta={`WhatsApp ${header("whatsapp")} · LinkedIn ${header("linkedin")}`}
-        actions={
+        actions={monitor ? (
+          <Button asChild size="sm" variant="outline">
+            <Link to="/integrations#channels">Manage in Integrations</Link>
+          </Button>
+        ) : (
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => setConnecting("whatsapp")}>
               <MessageCircle className="mr-1.5 h-3.5 w-3.5" /> WhatsApp
@@ -80,11 +90,13 @@ export function ChannelAccountsPanel() {
               <Linkedin className="mr-1.5 h-3.5 w-3.5" /> LinkedIn
             </Button>
           </div>
-        }
+        )}
       />
       {rows.length === 0 ? (
         <p className="px-4 py-6 text-center text-xs text-muted-foreground sm:px-5">
-          No accounts yet. Connect one to add WhatsApp or LinkedIn steps to your sequences and reply from the Inbox.
+          {monitor
+            ? "No accounts yet. Connect WhatsApp or LinkedIn in Integrations and their sends show here."
+            : "No accounts yet. Connect one to add WhatsApp or LinkedIn steps to your sequences and reply from the Inbox."}
         </p>
       ) : (
         <div>
@@ -94,6 +106,7 @@ export function ChannelAccountsPanel() {
               conn={c}
               today={today}
               busy={act.isPending}
+              readOnly={monitor}
               onPause={() => run({ action: "pause", connection_id: c.id }, "Paused")}
               onResume={() => run({ action: "resume", connection_id: c.id }, "Resumed")}
               onDisconnect={() => {
@@ -105,7 +118,7 @@ export function ChannelAccountsPanel() {
           ))}
         </div>
       )}
-      {connecting ? (
+      {!monitor && connecting ? (
         <ConnectChannelDialog
           channel={connecting}
           open={!!connecting}
@@ -117,11 +130,12 @@ export function ChannelAccountsPanel() {
 }
 
 function AccountRow({
-  conn, today, busy, onPause, onResume, onDisconnect, onReconnect,
+  conn, today, busy, readOnly, onPause, onResume, onDisconnect, onReconnect,
 }: {
   conn: ChannelConnection;
   today: string;
   busy: boolean;
+  readOnly?: boolean;
   onPause: () => void;
   onResume: () => void;
   onDisconnect: () => void;
@@ -154,7 +168,7 @@ function AccountRow({
       <span className={`rounded-full border px-2 py-0.5 text-[0.625rem] ${TONE_CLASS[tone]}`}>
         {STATUS_LABEL[conn.status]}
       </span>
-      <div className="flex gap-1">
+      {readOnly ? null : <div className="flex gap-1">
         {conn.status === "active" ? (
           <Button size="sm" variant="ghost" className="h-7 px-2" disabled={busy} onClick={onPause} title="Pause">
             <Pause className="h-3.5 w-3.5" />
@@ -171,7 +185,7 @@ function AccountRow({
         <Button size="sm" variant="ghost" className="h-7 px-2 text-muted-foreground" disabled={busy} onClick={onDisconnect} title="Disconnect">
           <Unplug className="h-3.5 w-3.5" />
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }
