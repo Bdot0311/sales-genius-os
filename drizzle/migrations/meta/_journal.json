@@ -1065,6 +1065,13 @@
       "when": 1796970000000,
       "tag": "0151_resume_alert_paused_missions",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796970060000,
+      "tag": "0152_signup_requires_human_pass",
+      "breakpoints": true
     }
   ]
 }

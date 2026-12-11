@@ -295,7 +295,7 @@ each function refuses with 503 rather than half-redeeming when one is absent.
 | `LOVABLE_CRON_SECRET` | `_shared/cron-auth.ts` | Set by Lovable for its scheduled callers. Any function that checks it answers 500 to every scheduled call |
 | `LOVABLE_CRON_SECRET_PREVIOUS` | `_shared/cron-auth.ts` | Optional. The old value during a rotation, still accepted so scheduled calls keep working until they switch over |
 | `CHANGELOG_DRAFT_SECRET` | `_shared/changelog-auth.ts` | Changelog drafting endpoint closed |
-| `TURNSTILE_SECRET_KEY` | `verify-turnstile` | **Fails open by design** — signup captcha is skipped rather than locking everyone out. Deliberate, and logged |
+| `TURNSTILE_SECRET_KEY` | `verify-turnstile` | **Required for email sign-up.** Without it no sign-up pass is issued and the database refuses email sign-ups (0152); Google sign-in still works. Logged |
 
 ---
 
@@ -335,7 +335,7 @@ To audit, read the logs. Every provider that declines to run says so by name:
 [detect-tech-signals] BLOOMBERRY_API_KEY not configured
 [search-companies] RAILWAY_LEADS_API_URL not configured
 [email-verify] reoon returned 401: ...
-[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - skipping verification
+[VERIFY-TURNSTILE] TURNSTILE_SECRET_KEY not set - no sign-up pass issued
 ```
 
 And on a verified address, the source is logged, so you can see which layer
