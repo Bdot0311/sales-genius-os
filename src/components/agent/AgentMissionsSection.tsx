@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { EmptyState, Panel, PanelBody, PanelDescription, PanelHeader, PanelTitle } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +41,7 @@ interface RunRow {
   id: string;
   mission_id: string;
   status: string;
-  report: { summary?: string; steps?: StepEvent[] } | null;
+  report: { summary?: string; steps?: StepEvent[]; thread_id?: string | null } | null;
   leads_found: number;
   drafts_written: number;
   sends_queued: number;
@@ -363,6 +364,11 @@ export function AgentMissionsSection({ agentId }: { agentId: string }) {
                           {openRun === run.id ? (
                             <div className="mt-2">
                               <AgentStepList events={steps} pending={pending} />
+                              {run.report?.thread_id ? (
+                                <Link to={`/dashboard/agent/chat/${run.report.thread_id}`} className="mt-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                                  Open this run's conversation
+                                </Link>
+                              ) : null}
                             </div>
                           ) : null}
                         </div>

@@ -549,3 +549,63 @@ export function missionReport(input: MissionReportInput): { summary: string; ste
 export function spendExceeded(spent: number, cap: number): boolean {
   return Number.isFinite(spent) && Number.isFinite(cap) && spent >= cap;
 }
+
+/**
+ * Which work a mission's run does.
+ *
+ * Every mission used to run the lead search, so an agent whose job was
+ * deliverability, CRM hygiene or replies logged "0 new leads, 0 drafts" every
+ * run and never did its job. Only a mission that targets an ICP, run by an
+ * agent allowed to find leads, runs the lead pipeline. Every other mission runs
+ * its own agent on its own goal. An agent with no tool list may use every tool.
+ */
+export function missionUsesLeadPipeline(
+  mission: { icp_profile_id?: string | null },
+  allowedTools: unknown,
+): boolean {
+  if (!mission.icp_profile_id) return false;
+  if (allowedTools === null || allowedTools === undefined) return true;
+  return Array.isArray(allowedTools) && allowedTools.map(String).includes("find_leads");
+}
+
+/** The message a mission's agent gets for one scheduled run. */
+export function missionAgentPrompt(input: {
+  missionName: string;
+  agentName: string;
+  goal: string;
+  mode: "approval" | "autopilot";
+}): string {
+  const goal = input.goal.trim() || input.missionName;
+  return [
+    `This is a scheduled run of your mission "${input.missionName}".`,
+    `Your goal: ${goal}`,
+    "Do one pass of this goal now with your tools. Work only on this goal.",
+    input.mode === "approval"
+      ? "Do not send anything. Leave every email or message as a draft for approval."
+      : "Follow your usual approval settings for anything you send.",
+    "Finish with a short run log in plain sentences: what you checked, what you found, what you did, and anything that needs the owner.",
+  ].join("\n");
+}
+
+/** The run log for an agent run: the agent's own closing summary. */
+export function missionAgentReport(input: {
+  missionName: string;
+  agentName: string;
+  reply: string | null;
+  threadId: string | null;
+  problem?: string | null;
+}): { summary: string; steps: StepEvent[]; thread_id: string | null } {
+  const reply = (input.reply ?? "").trim();
+  const steps: StepEvent[] = [];
+  if (reply) {
+    steps.push({ name: "mission_agent_run", label: `${input.agentName}'s run`, status: "ok", detail: reply.slice(0, 4000) });
+  }
+  if (input.problem) {
+    steps.push({ name: "mission_skipped", label: "Skipped", status: "error", detail: input.problem });
+  }
+  const first = reply.split(/\n+/).map((l) => l.replace(/^[#*\-\s]+/, "").trim()).find(Boolean) ?? "";
+  const summary = reply
+    ? `${input.missionName}: ${first.length > 220 ? `${first.slice(0, 217)}...` : first}`
+    : `${input.missionName}: ${input.problem ?? "The agent finished without a summary."}`;
+  return { summary, steps, thread_id: input.threadId };
+}
