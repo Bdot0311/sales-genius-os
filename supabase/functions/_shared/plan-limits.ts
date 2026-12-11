@@ -100,3 +100,24 @@ export const DEFAULT_PLAN: PlanId = "free";
 export function getPlanSearchLimits(plan: string | null | undefined): PlanSearchLimits {
   return PLAN_SEARCH_LIMITS[plan as PlanId] ?? PLAN_SEARCH_LIMITS[DEFAULT_PLAN];
 }
+
+/**
+ * WhatsApp / LinkedIn connections a workspace may hold, per channel.
+ *
+ * Explore (plan id `free`) is email only. Mirrored in SQL by
+ * `channel_connection_limit()` in drizzle 0145, which backs channel-connect up
+ * with a trigger; src/lib/multichannel.test.ts keeps the two in step.
+ */
+export const CHANNEL_CONNECTION_LIMITS: Record<PlanId, number> = {
+  free: 0,
+  starter: 1,
+  growth: 3,
+  pro: 3,
+  agency: 10,
+};
+
+/** Connection limit for a plan id; `elite` is legacy pro, unknown plans get Explore's. */
+export function channelConnectionLimit(plan?: string | null): number {
+  if (plan === "elite") return CHANNEL_CONNECTION_LIMITS.pro;
+  return CHANNEL_CONNECTION_LIMITS[(plan ?? "free") as PlanId] ?? CHANNEL_CONNECTION_LIMITS.free;
+}
