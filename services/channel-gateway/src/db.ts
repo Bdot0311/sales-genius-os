@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { decodeKek, open, rowToSealed, seal, sealedToRow } from "./crypto.ts";
 import type { ActionTarget, Channel, ChannelActionRecord, ConnectionRecord, ProxySettings } from "./adapters/types.ts";
 import type { GatewayConfig } from "./config.ts";
+import { log } from "./log.ts";
 import { normalizeDigits, slugFrom } from "./targets.ts";
 
 /**
@@ -35,10 +36,36 @@ export class Db {
     await this.client.rpc("release_channel_connection", { p_connection_id: connectionId, p_worker_id: this.cfg.workerId });
   }
 
-  async claim(limit: number): Promise<ChannelActionRecord[]> {
-    const { data, error } = await this.client.rpc("claim_channel_actions", { p_worker_id: this.cfg.workerId, p_limit: limit });
+  /**
+   * Claim at most one due action for each idle connection. An empty list still
+   * runs the expiry sweep, so a crashed claim is requeued while every account
+   * is busy. Does not call claim_channel_actions: that one fills the limit
+   * from any leased connection.
+   */
+  async claimFor(connectionIds: readonly string[]): Promise<ChannelActionRecord[]> {
+    const { data, error } = await this.client.rpc("claim_channel_actions_for_connections", {
+      p_worker_id: this.cfg.workerId,
+      p_connection_ids: [...connectionIds],
+      p_limit: connectionIds.length,
+    });
     if (error) throw new Error(`claim: ${error.message}`);
     return (data ?? []) as ChannelActionRecord[];
+  }
+
+  /**
+   * Put a claimed row back on the queue without burning an attempt. Rows that
+   * are already 'sending' are left alone: the send may have started.
+   */
+  async releaseAction(actionId: string): Promise<boolean> {
+    const { data, error } = await this.client.rpc("release_channel_action", {
+      p_action_id: actionId,
+      p_worker_id: this.cfg.workerId,
+    });
+    if (error) {
+      log.warn("release action failed", { action: actionId, error: error.message });
+      return false;
+    }
+    return data === true;
   }
 
   /** D6: the last check, after the jitter and right before the send. */

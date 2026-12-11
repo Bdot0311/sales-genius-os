@@ -3,7 +3,8 @@ import type { GatewayConfig } from "./config.ts";
 import { Db } from "./db.ts";
 import { EventSink } from "./events.ts";
 import { log } from "./log.ts";
-import { nextSendAt, randomBetween, SEND_SPACING_MS, sleep } from "./timing.ts";
+import { claimFate, idleClaimConnectionIds, partitionClaims, pendingClaimIds } from "./claims.ts";
+import { nextSendAt, randomBetween, sleep } from "./timing.ts";
 import { BaileysAdapter } from "./whatsapp/baileys.ts";
 import { CHROMIUM_ARGS, PlaywrightAdapter } from "./linkedin/playwright.ts";
 import type {
@@ -12,8 +13,6 @@ import type {
 
 const LEASE_EVERY_MS = 30_000;
 const CLAIM_EVERY_MS = 15_000;
-/** A claim older than this is left to expire and requeue instead of being sent late. */
-const CLAIM_SEND_WINDOW_MS = 12 * 60_000;
 const STOPPING_STATUSES = new Set(["logged_out", "restricted", "error"]);
 
 interface Held {
@@ -21,6 +20,8 @@ interface Held {
   adapter: ChannelAdapter;
   lastSendAt: number | null;
   queue: ChannelActionRecord[];
+  /** Shifted off the queue and not yet handed to the channel. */
+  waiting: ChannelActionRecord | null;
   sending: boolean;
 }
 
@@ -125,7 +126,7 @@ export class Supervisor {
     this.starting.add(conn.id);
     try {
       const adapter = await this.makeAdapter(conn);
-      this.held.set(conn.id, { conn, adapter, lastSendAt: null, queue: [], sending: false });
+      this.held.set(conn.id, { conn, adapter, lastSendAt: null, queue: [], waiting: null, sending: false });
       await adapter.start();
       log.info("resumed", { connection: conn.id, channel: conn.channel });
     } catch (e) {
@@ -149,7 +150,7 @@ export class Supervisor {
       if (!conn) throw new HttpError(409, "Another gateway replica holds this account, or it is not waiting to connect.");
       if (conn.channel !== channel) throw new HttpError(400, "Wrong channel for this account.");
       const adapter = await this.makeAdapter(conn);
-      this.held.set(conn.id, { conn, adapter, lastSendAt: null, queue: [], sending: false });
+      this.held.set(conn.id, { conn, adapter, lastSendAt: null, queue: [], waiting: null, sending: false });
       return await adapter.start(signIn);
     } catch (e) {
       this.held.delete(connectionId);
@@ -174,52 +175,116 @@ export class Supervisor {
 
   private async drop(connectionId: string, reason: string, release: boolean) {
     const h = this.held.get(connectionId);
+    // Delete before releasing, so a drain sleeping on this object sees it is gone.
     this.held.delete(connectionId);
+    const pending = h ? this.detachPending(h) : [];
+    await this.handBack(pending);
     if (h) {
       try { await h.adapter.stop(reason); } catch (e) { log.warn("stop failed", { connection: connectionId, error: e }); }
     }
     if (release) await this.db.release(connectionId).catch(() => undefined);
   }
 
-  /** Claim due actions for accounts that are idle and past their spacing. */
+  /** Claimed rows this Held will not send. Cleared off the object so a stale drain cannot send them. */
+  private detachPending(h: Held): ChannelActionRecord[] {
+    const byId = new Map(h.queue.map((a) => [a.id, a] as const));
+    if (h.waiting) byId.set(h.waiting.id, h.waiting);
+    const ids = pendingClaimIds(h.waiting?.id ?? null, h.queue.map((a) => a.id));
+    h.queue = [];
+    h.waiting = null;
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
+  }
+
+  private async handBack(actions: readonly ChannelActionRecord[]) {
+    for (const action of actions) await this.db.releaseAction(action.id);
+  }
+
+  /**
+   * Claim one due action per idle account. Busy accounts are not in the list,
+   * so a backlog on an account that is sending cannot fill the claim. The
+   * call still runs when nothing is idle, which is what reaps a crashed claim.
+   */
   private async claimTick() {
     if (this.shuttingDown) return;
     const now = Date.now();
-    const idle = [...this.held.values()].filter((h) =>
-      h.adapter.ready && h.conn.status === "active" && !h.sending && !h.queue.length &&
-      (h.lastSendAt == null || now >= h.lastSendAt + SEND_SPACING_MS.min) // the floor; the jitter comes before the send
+    const idleIds = idleClaimConnectionIds(
+      [...this.held.values()].map((h) => ({
+        id: h.conn.id,
+        ready: h.adapter.ready && h.conn.status === "active",
+        busy: h.sending || h.queue.length > 0 || h.waiting != null,
+        lastSendAt: h.lastSendAt,
+      })),
+      now,
     );
-    if (!idle.length) return;
     let actions: ChannelActionRecord[];
     try {
-      actions = await this.db.claim(Math.min(50, idle.length * 2));
+      actions = await this.db.claimFor(idleIds);
     } catch (e) {
       log.error("claim failed", { error: e });
       return;
     }
-    for (const a of actions) {
+    if (this.shuttingDown) {
+      await this.handBack(actions);
+      return;
+    }
+    const { queue, release } = partitionClaims(
+      actions,
+      new Set(idleIds),
+      new Set(this.held.keys()),
+    );
+    await this.handBack(release);
+    for (const a of queue) {
       const h = this.held.get(a.connection_id);
-      if (!h) continue; // our lease lapsed in between; the claim expires and requeues
+      if (!h || h.sending || h.queue.length || h.waiting) {
+        await this.db.releaseAction(a.id);
+        continue;
+      }
       h.queue.push({ ...a, claimed_at: a.claimed_at ?? new Date().toISOString() });
-      if (!h.sending) void this.drain(h);
+      void this.drain(h);
     }
   }
 
   private async drain(h: Held) {
+    if (h.sending) return;
     h.sending = true;
     try {
-      while (h.queue.length && !this.shuttingDown) {
+      while (h.queue.length) {
+        if (this.shuttingDown || this.held.get(h.conn.id) !== h) {
+          await this.handBack(this.detachPending(h));
+          return;
+        }
         const action = h.queue.shift()!;
-        // D6: a human-looking gap since the last send on this account.
-        const due = nextSendAt(h.lastSendAt, Date.now());
-        const wait = Math.max(0, due - Date.now());
-        const claimedAt = Date.parse(action.claimed_at ?? "") || Date.now();
-        if (Date.now() + wait - claimedAt > CLAIM_SEND_WINDOW_MS) {
-          // Too late for this claim: leave it; it goes back to the queue.
+        h.waiting = action;
+        const now = Date.now();
+        const wait = Math.max(0, nextSendAt(h.lastSendAt, now) - now);
+        const claimedAt = Date.parse(action.claimed_at ?? "") || now;
+        if (claimFate({
+          claimedAtMs: claimedAt,
+          now,
+          waitMs: wait,
+          shuttingDown: this.shuttingDown,
+          sameHeld: this.held.get(h.conn.id) === h,
+        }) === "release") {
+          h.waiting = null;
+          await this.db.releaseAction(action.id);
           continue;
         }
         await sleep(wait);
-        if (this.shuttingDown || !this.held.has(h.conn.id)) return;
+        // A drop deletes this object from the map and may put a new Held under
+        // the same connection id. `has` would still be true; identity is not.
+        if (claimFate({
+          claimedAtMs: claimedAt,
+          now: Date.now(),
+          waitMs: 0,
+          shuttingDown: this.shuttingDown,
+          sameHeld: this.held.get(h.conn.id) === h && h.waiting === action,
+        }) === "release") {
+          await this.handBack(this.detachPending(h));
+          return;
+        }
         await this.send(h, action);
       }
     } finally {
@@ -228,11 +293,30 @@ export class Supervisor {
   }
 
   private async send(h: Held, action: ChannelActionRecord) {
+    if (this.shuttingDown || this.held.get(h.conn.id) !== h) {
+      await this.handBack(this.detachPending(h));
+      return;
+    }
     // D6: the last check, after the jitter and right before the send.
     const check = await this.db.stillSendable(action.id);
+    if (h.waiting === action) h.waiting = null;
     if (!check.ok) {
+      // Released back to queued (or already finished) while we were checking.
+      // skip() only matches claimed and sending, and must not run on a row we
+      // just handed back.
+      if (check.reason?.startsWith("Action is ")) {
+        log.info("action no longer claimed", { action: action.id, reason: check.reason });
+        return;
+      }
       await this.db.skip(action.id, check.reason ?? "No longer sendable");
       log.info("action skipped at send time", { action: action.id, reason: check.reason });
+      return;
+    }
+    if (this.shuttingDown || this.held.get(h.conn.id) !== h) {
+      // stillSendable moved the row to 'sending'. That is not put back on the
+      // queue: the sweep fails it for a person to confirm. Do not perform on
+      // an adapter this process has already stopped.
+      log.warn("send aborted after the account was dropped", { action: action.id });
       return;
     }
     const target = await this.db.target(action);
@@ -255,11 +339,15 @@ export class Supervisor {
     await sleep(randomBetween(1500, 5000));
   }
 
-  /** SIGTERM: flush every session within the deadline, then give the leases back. */
+  /** SIGTERM: hand back unsent claims, flush every session, then give the leases back. */
   async shutdown(deadlineMs = 10_000) {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
     for (const t of this.timers) clearInterval(t);
+    const held = [...this.held.values()];
+    await Promise.all(held.map(async (h) => {
+      await this.handBack(this.detachPending(h));
+    }));
     const ids = [...this.held.keys()];
     const work = Promise.allSettled(ids.map(async (id) => {
       const h = this.held.get(id);
