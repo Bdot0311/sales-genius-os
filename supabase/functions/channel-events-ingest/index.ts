@@ -47,6 +47,7 @@ type Connection = {
   status: string;
   status_detail: string | null;
   display_name: string | null;
+  created_at: string;
 };
 
 const MAX_EVENTS = 100;
@@ -54,23 +55,31 @@ const MAX_EVENTS = 100;
 async function loadConnection(admin: Admin, id: string, cache: Map<string, Connection | null>) {
   if (cache.has(id)) return cache.get(id)!;
   const { data } = await admin.from("channel_connections")
-    .select("id, user_id, channel, status, status_detail, display_name").eq("id", id).maybeSingle();
+    .select("id, user_id, channel, status, status_detail, display_name, created_at").eq("id", id).maybeSingle();
   cache.set(id, (data as Connection | null) ?? null);
   return cache.get(id)!;
 }
 
 async function handleMessage(admin: Admin, conn: Connection, e: Extract<IngestEvent, { type: "message" }>) {
   const inbound = e.direction === "inbound";
+  // Seen before (a gateway restart re-reads the inbox): nothing to do, and the
+  // reply must not stop sequences a second time.
+  const { data: seen } = await admin.from("channel_messages").select("id")
+    .eq("connection_id", conn.id).eq("external_message_id", e.external_message_id).maybeSingle();
+  if (seen) return { duplicate: true };
+  // Chat history from before the account was connected is stored for leads
+  // we already have, but it never makes new leads, stops sequences or alerts.
+  const fromHistory = Date.parse(e.occurred_at) < Date.parse(conn.created_at);
   const resolved = await resolveLeadForSender(admin, conn.user_id, conn.channel, e.sender, {
     actionId: e.action_id,
     inboundMessage: inbound && e.message_kind === "message",
     // Only someone who wrote in, or a send from the outbox, becomes a lead. A
     // message the owner typed on their phone to a friend is not stored.
-    createIfMissing: inbound || Boolean(e.action_id),
+    createIfMissing: (inbound && !fromHistory) || Boolean(e.action_id),
   });
   if (!resolved) return { ignored: "not a lead" };
 
-  const isReply = inbound && e.message_kind === "message";
+  const isReply = inbound && e.message_kind === "message" && !fromHistory;
   // Classify the plain text the row stores, so a tag in the gateway body
   // cannot hide or invent an opt-out.
   const plainBody = e.body_text == null ? "" : htmlToPlainText(e.body_text);

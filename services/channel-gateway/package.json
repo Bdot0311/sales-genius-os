@@ -1,0 +1,30 @@
+{
+  "name": "outreign-channel-gateway",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Runs WhatsApp (Baileys) and LinkedIn (Playwright) sessions for Outreign. See MULTICHANNEL_SPEC.md.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --import tsx src/index.ts",
+    "dev": "node --watch --import tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@supabase/supabase-js": "^2.76.1",
+    "@whiskeysockets/baileys": "^6.7.9",
+    "hono": "^4.6.14",
+    "https-proxy-agent": "^7.0.6",
+    "pino": "^9.5.0",
+    "playwright": "1.49.1",
+    "socks-proxy-agent": "^8.0.5",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
