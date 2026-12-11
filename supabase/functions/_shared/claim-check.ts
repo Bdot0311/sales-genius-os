@@ -186,7 +186,7 @@ export const MUTATION_TOOLS = new Set([
   "save_agent_skill", "delete_agent_skill",
   // Outbound
   "send_drafts", "send_outreach", "schedule_drafts", "cancel_scheduled_email",
-  "draft_outreach", "draft_sequence", "delete_drafts",
+  "draft_outreach", "draft_sequence", "delete_drafts", "send_channel_message",
   "enroll_lead_in_sequence", "update_enrollment", "update_sequence_status",
   "save_email_template", "save_campaign_brief", "save_objection",
   // Leads
@@ -213,7 +213,7 @@ export const READ_ONLY_TOOLS = new Set([
   "list_agent_skills",
   "analyse_won_deals", "audit_email", "audit_sequence", "find_lead_issues",
   "get_agent_status", "get_email_thread", "get_lead", "get_outbound_stats",
-  "list_agent_missions", "list_bulk_runs", "list_campaign_briefs", "list_deals",
+  "list_agent_missions", "list_bulk_runs", "list_campaign_briefs", "list_channel_messages", "list_deals",
   "list_deliverability_alerts", "list_drafts", "list_email_templates",
   "list_icp_profiles", "list_leads", "list_mailboxes", "list_objections",
   "list_recent_replies", "list_reply_labels", "list_scheduled_emails",
