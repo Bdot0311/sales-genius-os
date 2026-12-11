@@ -10,6 +10,8 @@ import {
   unsubscribeUrl,
 } from '../_shared/unsubscribe.ts';
 import { injectClickTracking } from "../_shared/click-tracking.ts";
+import { getSignatureHtml } from "../_shared/signature.ts";
+import { plainBodyToHtml } from "../_shared/followup-html.ts";
 import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate.ts";
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
 import { isUuid, replySupersedesQueuedMail } from "../_shared/reply-stop.ts";
@@ -601,7 +603,21 @@ serve(async (req) => {
         }
 
         // Build and send the email
-        const body = email.body_html || email.body_text || "";
+        /*
+         * A row stored as plain text only (the follow-ups process-sequence-step
+         * writes) went out as the HTML body untouched, so its paragraphs ran
+         * together on one line and it carried no signature. Plain text is laid
+         * out as paragraphs here, and a sequence touch gets the same signature
+         * send-email adds to automated sends. A row with body_html was composed
+         * with its signature already and is sent as it is.
+         */
+        let body = email.body_html || "";
+        if (!body && email.body_text) {
+          const signature = email.sequence_id
+            ? await getSignatureHtml(supabase, email.user_id, accessToken)
+            : null;
+          body = plainBodyToHtml(email.body_text, signature);
+        }
 
         // Generate tracking pixel if not already present
         let trackingPixelId = email.tracking_pixel_id;

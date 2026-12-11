@@ -10,7 +10,7 @@ import { notifyDeliverabilityAlert } from "../_shared/notify-events.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.7.1";
 import { dedupeKey } from "../_shared/managed-email.ts";
 import { sendAppEmail } from "../_shared/transactional-email-templates/send-app-email.ts";
-import { bounceSeverity, complaintSeverity } from "../_shared/deliverability-thresholds.ts";
+import { MIN_SENDS_FOR_RATE, bounceSeverity, complaintSeverity } from "../_shared/deliverability-thresholds.ts";
 import { requireServiceRole } from "../_shared/internal-auth.ts";
 
 const corsHeaders = {
@@ -154,7 +154,7 @@ serve(async (req) => {
     // problem is a notification rather than a bad week.
     const { data: snapshots } = await supabase
       .from("reputation_snapshots")
-      .select("user_id, sending_account_id, snapshot_date, bounce_rate, complaint_rate, volume, placement_inbox_rate")
+      .select("user_id, sending_account_id, snapshot_date, bounce_rate, complaint_rate, volume, warmup_volume, placement_inbox_rate")
       .order("snapshot_date", { ascending: false })
       .limit(4000);
 
@@ -174,15 +174,27 @@ serve(async (req) => {
     }
 
     for (const [accountId, row] of latest) {
+      /*
+       * Rates on a handful of sends are noise. The same floor the UI uses.
+       *
+       * `volume` counts warm-up mail too, but bounce_rate and complaint_rate
+       * are taken over outreach sends alone (compute-reputation divides by
+       * `sent`). So a mailbox with 120 warm-up messages and 23 real emails
+       * cleared the floor of 50, and one bounce in those 23 was reported as
+       * "4.3% over the last 30 days" and filed critical, which holds every
+       * automatic follow-up. The floor is applied to what the rate is over.
+       */
       const volume = Number(row.volume) || 0;
-      // Rates on a handful of sends are noise. The same floor the UI uses.
-      if (volume < 50) continue;
+      if (volume < MIN_SENDS_FOR_RATE) continue;
+      const outreachVolume = Math.max(0, volume - (Number(row.warmup_volume) || 0));
+      // Placement below still reads warm-up mail and keeps the overall floor.
+      const ratesMeaningful = outreachVolume >= MIN_SENDS_FOR_RATE;
 
       const userId = String(row.user_id);
       const bounceRate = Number(row.bounce_rate) || 0;      // stored as a percentage
       const complaintRate = Number(row.complaint_rate) || 0;
 
-      if (bounceRate > 2) {
+      if (ratesMeaningful && bounceRate > 2) {
         await ensureAlert({
           user_id: userId,
           sending_account_id: accountId,
@@ -203,7 +215,7 @@ serve(async (req) => {
       // Google and Yahoo publish 0.3% as the line they stop delivering at, and
       // 0.1% as the target. Alerting at the target rather than the line is the
       // difference between a warning and a post-mortem.
-      if (complaintRate >= 0.1) {
+      if (ratesMeaningful && complaintRate >= 0.1) {
         await ensureAlert({
           user_id: userId,
           sending_account_id: accountId,
