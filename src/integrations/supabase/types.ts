@@ -10692,10 +10692,9 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: boolean
       }
-      outcome_company_size_band: {
-        Args: { p_employees: number; p_raw: string }
-        Returns: string
-      }
+      outcome_company_size_band:
+        | { Args: { p_employees: number; p_raw: string }; Returns: string }
+        | { Args: { p_employees: string; p_raw: string }; Returns: string }
       outcome_consent_state: { Args: { p_user_id: string }; Returns: Json }
       outcome_consent_summary: {
         Args: Record<PropertyKey, never>

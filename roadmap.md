@@ -1,3 +1,9 @@
+# Channel gateway settings and GitHub updates — December 11, 2026
+
+- [x] Saved CHANNEL_GATEWAY_URL and securely collected CHANNEL_GATEWAY_SECRET, CHANNEL_KEK and CHANNEL_KEK_VERSION.
+- [x] Applied pending 0155 from merged #538 through managed checkpoint 0156; both live hashes/timestamps match the journal. Verified the text-size dataset helper, zero sent lead emails without snapshots, and updated health coverage for signup_human_passes.
+- [x] Redeployed channel-connect, channel-connections, channel-send, channel-events-ingest, channel-gateway-db, generate-sequence and process-sequence-step (including #537 shared follow-up changes). All seven targeted Deno checks and 97 focused regressions passed. Railway /healthz returned 200 with ok=true; the live channel-connections endpoint correctly refused an unsigned request with 401. No signed-in preview session was available, so matching Railway private values and a real connected-channel flow remain unverified; no customer messages sent. Preview build OK.
+
 # GitHub update deployment — December 11, 2026
 
 - [x] Reviewed merged #536 through 08220c01 since 286dfadf. Applied pending 0153 through managed 0154, adding the human-check table, its service-only grants and the account-creation guard, plus two schema-contract fields. Live table, guard body and history rows verified. Redeployed verify-turnstile, the only changed service. Negative tests pass: a fake token earns no pass and writes no row, and an account cannot be opened without one. Positive test passes: with a live pass the account opens, then the test account and its pass were removed (0 accounts, 0 pass rows left). Preview build OK. The pass-writing path inside the service itself was exercised only through the database-side equivalent, not a real browser human check. No unrelated application or Cloudflare changes.
