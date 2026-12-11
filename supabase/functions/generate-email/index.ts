@@ -897,13 +897,31 @@ serve(async (req) => {
      */
     const ownerClient = internal ? adminClient : supabaseClient;
     const { data: leadData, error: leadError } = await ownerClient
-      .from('leads').select('id, user_id, company_name').eq('id', lead.id).single();
+      .from('leads')
+      .select('id, user_id, company_name, contact_name, contact_email, industry, company_size, job_title, department, seniority, technologies, company_description')
+      .eq('id', lead.id).single();
     if (leadError || !leadData || (!internal && leadData.user_id !== userId)) {
       return new Response(JSON.stringify({ error: 'Lead not found or unauthorized' }), {
         status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
     if (internal) userId = String(leadData.user_id ?? '');
+    /*
+     * The prompt reads the lead's name, company, title and the rest from
+     * `lead`, which is whatever the caller sent. Outreach Studio sends the
+     * whole record; the sequence sender, generate-sequence, bulk send and the
+     * REST API send only `{ id }`. Those drafts were written to "there" at
+     * "your company" with no title or industry: the first automatic follow-up
+     * opened "Hi there," to a lead whose name was on record. A field the
+     * caller left empty is filled from the owned row read just above.
+     */
+    for (const key of ['contact_name', 'contact_email', 'company_name', 'industry', 'company_size', 'job_title',
+      'department', 'seniority', 'technologies', 'company_description'] as const) {
+      const sent = (lead as Record<string, unknown>)[key];
+      const empty = sent == null || (typeof sent === 'string' && !sent.trim()) || (Array.isArray(sent) && sent.length === 0);
+      const stored = (leadData as Record<string, unknown>)[key];
+      if (empty && stored != null) (lead as Record<string, unknown>)[key] = stored;
+    }
     if (!userId) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },

@@ -103,3 +103,59 @@ export function systemFollowupDecision(input: {
   }
   return { action: "continue" };
 }
+
+/** A follow-up that failed the repeat check is written again the next day. */
+export const REPEATED_COPY_RETRY_MS = 24 * HOUR_MS;
+
+/** Sentences shorter than this are greetings, sign-offs or filler, not copy. */
+const MIN_REPEAT_WORDS = 6;
+
+function normalizeForRepeat(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[‘’“”]/g, "'")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Reasons a written follow-up must not go out as it stands.
+ *
+ * The first automatic follow-up to reach a prospect (Dec 9) opened "Hi there"
+ * to a lead whose name was on record, and its first sentence was the first
+ * touch's opening line, word for word. Each touch is written fresh at send
+ * time, so a follow-up that comes back in the first-touch shape is held and
+ * written again rather than sent: someone who read the first email reads the
+ * same sentence twice and knows a machine sent it.
+ *
+ * `priorBodies` is every earlier email to this lead, newest first or not.
+ */
+export function followupCopyBlockers(input: {
+  body: string;
+  priorBodies: Array<string | null | undefined>;
+  contactName?: string | null;
+}): string[] {
+  const blockers: string[] = [];
+  const lines = String(input.body ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const firstName = String(input.contactName ?? "").trim().split(/\s+/)[0] ?? "";
+  if (firstName && lines[0] && /^(hi|hello|hey|dear)\s+there\b/i.test(lines[0])) {
+    blockers.push(`The follow-up greets the lead as "there" although their name (${firstName}) is on the lead.`);
+  }
+
+  const priors = input.priorBodies.map((b) => normalizeForRepeat(String(b ?? ""))).filter(Boolean);
+  if (priors.length) {
+    const sentences = lines
+      .flatMap((line) => line.split(/(?<=[.!?]["')\]]?)\s+/))
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const sentence of sentences) {
+      const norm = normalizeForRepeat(sentence);
+      if (norm.split(" ").length < MIN_REPEAT_WORDS) continue;
+      if (priors.some((prior) => prior.includes(norm))) {
+        blockers.push(`The follow-up repeats a sentence from an earlier email to this lead: "${sentence.slice(0, 90)}"`);
+        break;
+      }
+    }
+  }
+  return blockers;
+}

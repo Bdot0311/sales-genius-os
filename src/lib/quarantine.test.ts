@@ -157,7 +157,11 @@ describe("the alert scan covers what silently goes wrong", () => {
   });
 
   it("does not alert on a rate computed from a handful of sends", () => {
-    expect(SRC).toMatch(/if \(volume < 50\) continue/);
+    expect(SRC).toMatch(/if \(volume < MIN_SENDS_FOR_RATE\) continue/);
+    // Bounce and complaint rates are over outreach sends, so warm-up mail
+    // must not count toward their floor.
+    expect(SRC).toMatch(/const ratesMeaningful = outreachVolume >= MIN_SENDS_FOR_RATE/);
+    expect(SRC).toMatch(/if \(ratesMeaningful && bounceRate > 2\)/);
   });
 
   it("does not nag about a mailbox the user paused themselves", () => {

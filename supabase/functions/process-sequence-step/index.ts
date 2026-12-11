@@ -6,7 +6,13 @@ import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { proofFromLead, queuedCopyBlockers } from "../_shared/template-send-gate.ts";
 import { bodyViolations, evaluateStoredSnapshots, releaseBinding } from "../_shared/evidence-contract.ts";
 import { isUuid, replySupersedesQueuedMail } from "../_shared/reply-stop.ts";
-import { offerForSequenceStep, systemFollowupDecision } from "../_shared/sequence-step-guards.ts";
+import {
+  READ_FAILURE_RETRY_MS,
+  REPEATED_COPY_RETRY_MS,
+  followupCopyBlockers,
+  offerForSequenceStep,
+  systemFollowupDecision,
+} from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 
 const corsHeaders = {
@@ -513,6 +519,48 @@ serve(async (req) => {
       }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    /*
+     * A follow-up must read as a follow-up. Every earlier email to this lead
+     * is compared, not only the newest: the first auto follow-up repeated the
+     * first touch's opening line after a hand-written follow-up had gone in
+     * between. A failed read holds rather than sends, like the reads above.
+     */
+    if (nextStepNumber > 1) {
+      const { data: priorRows, error: priorErr } = await supabase
+        .from('sent_emails')
+        .select('body_text')
+        .eq('user_id', enrollment.user_id)
+        .eq('lead_id', enrollment.lead_id)
+        .not('sent_at', 'is', null)
+        .order('sent_at', { ascending: false })
+        .limit(20);
+      const repeatBlockers = priorErr
+        ? ['The earlier emails to this lead could not be read, so the follow-up was not checked against them.']
+        : followupCopyBlockers({
+            body: htmlToPlainText(body),
+            priorBodies: (priorRows ?? []).map((row: { body_text?: string | null }) => row.body_text),
+            contactName: lead?.contact_name,
+          });
+      if (repeatBlockers.length > 0) {
+        const retryAt = new Date(Date.now() + (priorErr ? READ_FAILURE_RETRY_MS : REPEATED_COPY_RETRY_MS)).toISOString();
+        await supabase
+          .from('sequence_enrollments')
+          .update({ next_action_at: retryAt })
+          .eq('id', enrollmentId)
+          .eq('user_id', enrollment.user_id);
+        console.warn(`[process-sequence-step] ${enrollmentId} follow-up held: ${repeatBlockers.join('; ')}`);
+        return new Response(JSON.stringify({
+          success: false,
+          action: 'skipped',
+          reason: priorErr ? 'prior_mail_check_failed' : 'repeats_earlier_email',
+          blockers: repeatBlockers.slice(0, 3),
+          retryAt,
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     /*
