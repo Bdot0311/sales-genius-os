@@ -2,7 +2,7 @@
 
 - [x] Reviewed merges #540–#543 through 7c5def04 since c1320ac3. No new migrations: live 0153–0156 hashes and timestamps match the journal.
 - [x] Redeployed agent-chat, channel-connect, channel-events-ingest, channel-send, dispatch-agent-events, find-signal-leads, process-agent-jobs, process-sequence-step and workspace-action for mission, shared channel and mixed-sequence changes.
-- [ ] Regenerate and deploy the MCP service for the two new read-only channel tools; run focused regressions and live endpoint verification. No missions, agent turns, searches, messages or emails will be triggered.
+- [x] Regenerated the MCP service with list_channel_accounts and list_channel_messages; it deploys automatically with publication. All nine directly/transitively affected services reject invalid credentials as expected, 74 focused regressions and nine Deno 2.9.8 checks passed. No missions, agent turns, searches, messages or emails were triggered; authenticated MCP tool calls and real mission/channel activity remain unexercised.
 
 # Channel gateway settings and GitHub updates — December 11, 2026
 
