@@ -22,12 +22,16 @@ export async function mintMissionSession(admin: any, userId: string): Promise<Mi
   const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email });
   const tokenHash = link?.properties?.hashed_token;
   if (linkError || !tokenHash) return { error: "Could not start a session for the agent." };
-  // Loaded here so tests that never sign in do not need the Deno import.
-  const { createClient } = await import("npm:@supabase/supabase-js@^2.76.1");
-  const pub = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: verified, error: verifyError } = await pub.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
-  const token = verified?.session?.access_token;
-  if (verifyError || !token) return { error: "Could not start a session for the agent." };
+  // Exchanged over the Auth API directly (as support-access-session does), so
+  // this file needs no supabase-js import and stays inside the app's typecheck.
+  const res = await fetch(`${url}/auth/v1/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: anon, Authorization: `Bearer ${anon}` },
+    body: JSON.stringify({ type: "magiclink", token_hash: tokenHash }),
+  }).catch(() => null);
+  const verified = res && res.ok ? ((await res.json().catch(() => null)) as { access_token?: unknown } | null) : null;
+  const token = typeof verified?.access_token === "string" ? verified.access_token : "";
+  if (!token) return { error: "Could not start a session for the agent." };
   return { token };
 }
 
