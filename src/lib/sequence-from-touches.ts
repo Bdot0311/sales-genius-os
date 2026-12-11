@@ -20,6 +20,9 @@ export interface Touch {
   channel?: "email" | "linkedin_profile_view" | "linkedin_connect";
 }
 
+/** Plain JSON flags for a channel step (a jsonb column), e.g. { send_without_note: true }. */
+export type ChannelConfig = { [key: string]: string | number | boolean };
+
 export interface SequenceStepRow {
   step_number: number;
   delay_days: number;
@@ -29,7 +32,7 @@ export interface SequenceStepRow {
   step_type: "initial" | "follow_up";
   trigger_condition: "on_enroll" | "on_delay";
   channel?: string;
-  channel_config?: Record<string, unknown>;
+  channel_config?: ChannelConfig;
 }
 
 /**
@@ -59,6 +62,9 @@ export function stepsFromTouches(touches: Touch[]): SequenceStepRow[] {
   return touches.map((touch, i) => {
     const next = touches[i + 1];
     const gap = next ? Math.max(0, Math.round(next.day - touch.day)) : 0;
+    // An invite from the builder goes without a note: the emails carry
+    // the message, and a note would need copy the preview never showed.
+    const channelConfig: ChannelConfig = touch.channel === "linkedin_connect" ? { send_without_note: true } : {};
     return {
       step_number: i + 1,
       delay_days: gap,
@@ -71,9 +77,7 @@ export function stepsFromTouches(touches: Touch[]): SequenceStepRow[] {
       ...(touch.channel && touch.channel !== "email"
         ? {
           channel: touch.channel,
-          // An invite from the builder goes without a note: the emails carry
-          // the message, and a note would need copy the preview never showed.
-          channel_config: touch.channel === "linkedin_connect" ? { send_without_note: true } : {},
+          channel_config: channelConfig,
         }
         : {}),
     };
