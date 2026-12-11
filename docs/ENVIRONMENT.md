@@ -295,7 +295,7 @@ each function refuses with 503 rather than half-redeeming when one is absent.
 | `LOVABLE_CRON_SECRET` | `_shared/cron-auth.ts` | Set by Lovable for its scheduled callers. Any function that checks it answers 500 to every scheduled call |
 | `LOVABLE_CRON_SECRET_PREVIOUS` | `_shared/cron-auth.ts` | Optional. The old value during a rotation, still accepted so scheduled calls keep working until they switch over |
 | `CHANGELOG_DRAFT_SECRET` | `_shared/changelog-auth.ts` | Changelog drafting endpoint closed |
-| `TURNSTILE_SECRET_KEY` | `verify-turnstile` | **Required for email sign-up.** Without it no sign-up pass is issued and the database refuses email sign-ups (0152); Google sign-in still works. Logged |
+| `TURNSTILE_SECRET_KEY` | `verify-turnstile` | **Required for email sign-up.** Without it no sign-up pass is issued and the database refuses email sign-ups (0153); Google sign-in still works. Logged |
 
 ---
 

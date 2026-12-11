@@ -432,7 +432,7 @@ export const AuthForm = ({ onSuccess, onModeChange }: AuthFormProps) => {
     try {
       // Server-side CAPTCHA check. A good token earns a short-lived pass for
       // this email, and the database refuses an email sign-up without one
-      // (guard_bot_signup, 0152), so this step can't be skipped by posting
+      // (guard_bot_signup, 0153), so this step can't be skipped by posting
       // straight to the auth API.
       let passed = false;
       try {
