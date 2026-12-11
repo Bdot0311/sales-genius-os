@@ -11,6 +11,7 @@ import { IntentScoreBadge } from "./IntentScoreBadge";
 import { LeadIntelligenceSection } from "./LeadIntelligenceSection";
 import type { LeadDecision } from "@/lib/lead-intelligence";
 import { PresenceIndicator } from "@/components/realtime/PresenceIndicator";
+import { LeadChannelTimeline } from "@/components/channels/LeadChannelTimeline";
 import { format } from "date-fns";
 import { useState } from "react";
 
@@ -552,6 +553,11 @@ export const LeadDetailSheet = ({
               </div>
             </>
           )}
+
+          <Separator />
+
+          {/* One timeline for WhatsApp and LinkedIn, in the lead's own panel. */}
+          <LeadChannelTimeline lead={lead} />
 
           <Separator />
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SequenceStep } from "@/hooks/use-sequences";
+import { STEP_CHANNEL_LABEL, stepChannelOf } from "@/lib/channels";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -27,6 +28,7 @@ import {
   GitBranch,
   Linkedin,
   Phone,
+  MessageCircle,
 } from "lucide-react";
 
 interface BranchConfig {
@@ -81,6 +83,7 @@ export function SequenceStepCard({
   sequenceType,
 }: SequenceStepCardProps) {
   const TriggerIcon = triggerIcons[step.trigger_condition] || Clock;
+  const stepChannel = stepChannelOf(step);
   const triggerLabel = triggerLabels[step.trigger_condition] || step.trigger_condition;
 
   const defaultBranch: BranchConfig = {
@@ -147,11 +150,18 @@ export function SequenceStepCard({
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-muted">
-                <Mail className="w-4 h-4" />
+                {stepChannel === "email" ? <Mail className="w-4 h-4" />
+                  : stepChannel === "whatsapp" ? <MessageCircle className="w-4 h-4" />
+                  : <Linkedin className="w-4 h-4" />}
               </div>
               <div>
-                <h3 className="font-medium line-clamp-1">{step.subject_template}</h3>
+                <h3 className="font-medium line-clamp-1">
+                  {stepChannel === "email" ? step.subject_template : (step.body_template || STEP_CHANNEL_LABEL[stepChannel])}
+                </h3>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  {stepChannel !== "email" ? (
+                    <Badge variant="outline" className="text-xs">{STEP_CHANNEL_LABEL[stepChannel]}</Badge>
+                  ) : null}
                   <Badge variant="outline" className="text-xs">
                     <TriggerIcon className="w-3 h-3 mr-1" />
                     {triggerLabel}

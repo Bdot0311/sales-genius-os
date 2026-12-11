@@ -33,6 +33,9 @@ export interface SequenceStep {
   trigger_condition: string;
   is_active: boolean;
   branch_config?: any;
+  /** email, linkedin_connect, linkedin_dm, linkedin_profile_view or whatsapp. Older rows read as email. */
+  channel?: string | null;
+  channel_config?: { fallback_channel?: "email"; send_without_note?: boolean } | null;
   created_at: string;
   updated_at: string;
 }
