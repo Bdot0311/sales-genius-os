@@ -129,6 +129,50 @@ export function ChannelAccountsPanel({ mode = "manage" }: { mode?: "manage" | "m
   );
 }
 
+/**
+ * One channel's accounts, listed under its row on Integrations (the way
+ * Google lists its mailboxes). Shown only once an account exists: until
+ * then WhatsApp and LinkedIn are ordinary rows in the Available list.
+ */
+export function ChannelAccountList({
+  connections,
+  onReconnect,
+}: {
+  connections: ChannelConnection[];
+  onReconnect: (channel: Channel) => void;
+}) {
+  const act = useChannelConnectionAction();
+  const today = new Date().toISOString().slice(0, 10);
+  const run = async (input: Parameters<typeof act.mutateAsync>[0], done: string) => {
+    try {
+      await act.mutateAsync(input);
+      toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "That didn't go through");
+    }
+  };
+  if (connections.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-md border border-border/30">
+      {connections.map((c) => (
+        <AccountRow
+          key={c.id}
+          conn={c}
+          today={today}
+          busy={act.isPending}
+          onPause={() => run({ action: "pause", connection_id: c.id }, "Paused")}
+          onResume={() => run({ action: "resume", connection_id: c.id }, "Resumed")}
+          onDisconnect={() => {
+            if (!window.confirm(`Disconnect ${c.display_name || CHANNEL_LABEL[c.channel]}? Its queued sends are cancelled.`)) return;
+            run({ action: "disconnect", connection_id: c.id }, "Disconnected");
+          }}
+          onReconnect={() => onReconnect(c.channel)}
+        />
+      ))}
+    </div>
+  );
+}
+
 function AccountRow({
   conn, today, busy, readOnly, onPause, onResume, onDisconnect, onReconnect,
 }: {
