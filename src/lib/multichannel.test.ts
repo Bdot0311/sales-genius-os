@@ -87,7 +87,7 @@ describe("multichannel migration", () => {
     const fn = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.cancel_queued_sequence_mail"));
     const body = fn.slice(0, fn.indexOf("$$;"));
     expect(body).toMatch(/UPDATE public\.sent_emails/);
-    expect(body).toMatch(/UPDATE public\.channel_actions[\s\S]*status IN \('queued', 'draft', 'claimed'\)/);
+    expect(body).toMatch(/UPDATE public\.channel_actions[\s\S]*status IN \('queued', 'draft', 'claimed', 'sending'\)/);
   });
 
   it("gates sequence WhatsApp on consent but lets inbox replies through (D1)", () => {
@@ -118,6 +118,33 @@ describe("multichannel migration", () => {
   it("adds a new agent event kind instead of reusing reply_received", () => {
     expect(MIGRATION).toMatch(/'channel_reply_received'\)\)/);
     expect(MIGRATION).toMatch(/VALUES \(NEW\.user_id, 'channel_reply_received', NEW\.id/);
+  });
+
+  it("treats a non-current subscription as free and locks the owner while counting", () => {
+    const limit = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_connection_limit"));
+    const limitBody = limit.slice(0, limit.indexOf("$$;"));
+    expect(limitBody).toMatch(/account_status/);
+    expect(limitBody).toMatch(/'locked', 'paused', 'cancelled'/);
+    expect(limitBody).toMatch(/'cancelled', 'canceled', 'unpaid', 'incomplete_expired'/);
+    const trigger = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_connections_enforce_limit"));
+    expect(trigger.slice(0, trigger.indexOf("$$;"))).toContain(
+      "pg_advisory_xact_lock(hashtextextended('channel-connections:'",
+    );
+  });
+
+  it("counts claimed and sending rows against the cap, and will not requeue a send that may have happened", () => {
+    const claim = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.claim_channel_actions"));
+    const body = claim.slice(0, claim.indexOf("$$;"));
+    expect(body).toContain("FOR UPDATE");
+    expect(body).toContain("channel_actions_remaining");
+    expect(body).toMatch(/attempts >= 3/);
+    expect(body).toMatch(/status = 'sending'/);
+    expect(body).toMatch(/a\.status = 'sending'/);
+    const last = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_action_still_sendable"));
+    const lastBody = last.slice(0, last.indexOf("$$;"));
+    expect(lastBody).toContain("lease_expires_at");
+    expect(lastBody).toMatch(/c\.worker_id IS DISTINCT FROM p_worker_id/);
+    expect(lastBody).toMatch(/SET status = 'sending'/);
   });
 
   it("never fails Publish over the health allowlist", () => {
@@ -153,6 +180,19 @@ describe("daily caps", () => {
     expect(effectiveDailyLimit("linkedin_connect", undefined, start, at(3))).toBe(9);
     expect(effectiveDailyLimit("linkedin_connect", undefined, start, at(7))).toBe(15);
     expect(effectiveDailyLimit("linkedin_connect", 999, start, at(30))).toBe(25);
+  });
+
+  it("keeps an explicit 0 at 0, and only floors a positive allowance up to 1", () => {
+    const start = new Date("2026-12-01T00:00:00Z");
+    const later = new Date(start.getTime() + 30 * 86_400_000);
+    expect(effectiveDailyLimit("linkedin_connect", 0, start, start)).toBe(0);
+    expect(effectiveDailyLimit("whatsapp_message", 0, start, later)).toBe(0);
+    expect(effectiveDailyLimit("linkedin_dm", 1, start, start)).toBe(1);
+    const fn = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.channel_action_limit"));
+    const body = fn.slice(0, fn.indexOf("$$;"));
+    expect(body).toMatch(/IF v_wanted <= 0 THEN/);
+    expect(body).toMatch(/RETURN 0;/);
+    expect(body).toMatch(/greatest\(1, floor\(v_wanted \* v_ramp\)\)/);
   });
 });
 

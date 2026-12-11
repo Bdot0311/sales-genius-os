@@ -32,10 +32,21 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  SELECT CASE coalesce((SELECT s.plan FROM public.subscriptions s
-                         WHERE s.user_id = p_owner
-                         ORDER BY s.updated_at DESC NULLS LAST
-                         LIMIT 1), 'free')
+  -- A cancelled, locked or unpaid subscription is Explore, same rule as
+  -- custom_skill_limit's caller in 0143. plan is an enum on the live
+  -- database, so it is cast to text before the CASE.
+  SELECT CASE coalesce((
+           SELECT CASE
+                    WHEN coalesce(s.account_status, '') IN ('locked', 'paused', 'cancelled')
+                      OR coalesce(s.status, '') IN ('cancelled', 'canceled', 'unpaid', 'incomplete_expired')
+                    THEN 'free'
+                    ELSE coalesce(s.plan::text, 'free')
+                  END
+             FROM public.subscriptions s
+            WHERE s.user_id = p_owner
+            ORDER BY s.updated_at DESC NULLS LAST
+            LIMIT 1
+         ), 'free')
            WHEN 'starter' THEN 1
            WHEN 'growth'  THEN 3
            WHEN 'pro'     THEN 3
@@ -146,6 +157,9 @@ BEGIN
   IF TG_OP = 'UPDATE' AND OLD.status <> 'disconnected' THEN
     RETURN NEW;
   END IF;
+  -- Two inserts that both read the count before either row exists would
+  -- otherwise both pass. Held until commit, like the custom-skill trigger.
+  PERFORM pg_advisory_xact_lock(hashtextextended('channel-connections:' || NEW.user_id::text, 0));
   v_limit := public.channel_connection_limit(NEW.user_id);
   SELECT count(*) INTO v_count
     FROM public.channel_connections c
@@ -261,7 +275,7 @@ CREATE TABLE IF NOT EXISTS public.channel_actions (
   source text NOT NULL CHECK (source IN ('sequence', 'agent', 'manual', 'inbox_reply')),
   approval_id uuid,
   status text NOT NULL DEFAULT 'queued' CHECK (status IN
-    ('draft', 'queued', 'claimed', 'sent', 'failed', 'cancelled', 'skipped')),
+    ('draft', 'queued', 'claimed', 'sending', 'sent', 'failed', 'cancelled', 'skipped')),
   run_after timestamptz NOT NULL DEFAULT now(),
   claimed_at timestamptz,
   claimed_by text,
@@ -277,7 +291,7 @@ CREATE INDEX IF NOT EXISTS channel_actions_due_idx ON public.channel_actions (co
   WHERE status = 'queued';
 CREATE INDEX IF NOT EXISTS channel_actions_lead_idx ON public.channel_actions (lead_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS channel_actions_enrollment_idx ON public.channel_actions (enrollment_id)
-  WHERE status IN ('queued', 'draft', 'claimed');
+  WHERE status IN ('queued', 'draft', 'claimed', 'sending');
 
 -- ---------------------------------------------------------------------------
 -- Messages: the normalized inbox for WhatsApp and LinkedIn.
@@ -387,14 +401,24 @@ BEGIN
   ) AS t(k, d, m) WHERE k = p_kind;
   IF v_default IS NULL THEN RETURN 0; END IF;
   v_wanted := least(v_max, greatest(0, coalesce((c.daily_limits ->> p_kind)::integer, v_default)));
+  -- An explicit 0 is a closed day. The floor of 1 applies only to a positive
+  -- allowance, so warm-up cannot round that down to nothing.
+  IF v_wanted <= 0 THEN
+    RETURN 0;
+  END IF;
   -- Warm-up: 30% on day one, +10% a day, full after a week.
   v_ramp := least(1.0, 0.3 + 0.1 * greatest(0, extract(day FROM now() - coalesce(c.warmup_started_at, now()))));
   RETURN greatest(1, floor(v_wanted * v_ramp))::integer;
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.channel_under_cap(p_connection_id uuid, p_kind text)
-RETURNS boolean
+-- How many more actions of this kind this connection may start right now.
+-- Recorded sends live in the daily/weekly counters. Sent rows the counter
+-- missed still count, and so does anything already claimed or marked sending:
+-- those have not been recorded yet, but they will go out (or may already
+-- have). Queued rows do not count; the claim takes at most this many of them.
+CREATE OR REPLACE FUNCTION public.channel_actions_remaining(p_connection_id uuid, p_kind text)
+RETURNS integer
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -402,24 +426,57 @@ SET search_path = public
 AS $$
 DECLARE
   c public.channel_connections%ROWTYPE;
+  v_tz text;
   v_today date;
-  v_used integer;
+  v_week date;
+  v_limit integer;
+  v_counter integer;
+  v_sent_today integer;
+  v_inflight integer;
+  v_daily_left integer;
+  v_week_counter integer;
+  v_sent_week integer;
+  v_week_left integer;
 BEGIN
   SELECT * INTO c FROM public.channel_connections WHERE id = p_connection_id;
-  IF NOT FOUND THEN RETURN false; END IF;
-  v_today := (now() AT TIME ZONE c.timezone)::date;
-  v_used := CASE WHEN c.counters_date = v_today THEN coalesce((c.counters ->> p_kind)::integer, 0) ELSE 0 END;
-  IF v_used >= public.channel_action_limit(p_connection_id, p_kind) THEN
-    RETURN false;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  v_tz := c.timezone;
+  v_limit := public.channel_action_limit(p_connection_id, p_kind);
+  v_today := (now() AT TIME ZONE v_tz)::date;
+  v_week := date_trunc('week', now() AT TIME ZONE v_tz)::date;
+  v_counter := CASE WHEN c.counters_date = v_today
+                    THEN coalesce((c.counters ->> p_kind)::integer, 0) ELSE 0 END;
+  SELECT (count(*) FILTER (
+           WHERE a.status = 'sent'
+             AND (coalesce(a.completed_at, a.claimed_at, a.created_at) AT TIME ZONE v_tz)::date = v_today
+         ))::integer,
+         (count(*) FILTER (WHERE a.status IN ('claimed', 'sending')))::integer,
+         (count(*) FILTER (
+           WHERE a.status = 'sent'
+             AND date_trunc('week', (coalesce(a.completed_at, a.claimed_at, a.created_at) AT TIME ZONE v_tz))::date = v_week
+         ))::integer
+    INTO v_sent_today, v_inflight, v_sent_week
+    FROM public.channel_actions a
+   WHERE a.connection_id = p_connection_id
+     AND a.kind = p_kind;
+  v_daily_left := greatest(0, v_limit - greatest(v_counter, v_sent_today) - v_inflight);
+  IF p_kind <> 'linkedin_connect' THEN
+    RETURN v_daily_left;
   END IF;
-  -- LinkedIn's own weekly invitation ceiling.
-  IF p_kind = 'linkedin_connect'
-     AND c.weekly_invites_week = date_trunc('week', now() AT TIME ZONE c.timezone)::date
-     AND c.weekly_invites >= 100 THEN
-    RETURN false;
-  END IF;
-  RETURN true;
+  v_week_counter := CASE WHEN c.weekly_invites_week = v_week THEN c.weekly_invites ELSE 0 END;
+  v_week_left := greatest(0, 100 - greatest(v_week_counter, v_sent_week) - v_inflight);
+  RETURN least(v_daily_left, v_week_left);
 END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.channel_under_cap(p_connection_id uuid, p_kind text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.channel_actions_remaining(p_connection_id, p_kind) > 0;
 $$;
 
 CREATE OR REPLACE FUNCTION public.channel_within_hours(p_connection_id uuid)
@@ -503,6 +560,20 @@ $$;
 -- ---------------------------------------------------------------------------
 -- The gateway's claim. Only actions on connections this worker leases, due,
 -- inside working hours, under caps, with consent, on a still-active enrollment.
+--
+-- Caps count recorded sends, sent rows the counter missed, and actions already
+-- claimed or marked sending. One call never takes more than the room left for
+-- that connection and kind. The connection row is locked first, so two claims
+-- for the same account cannot both read "room left" and both pass.
+--
+-- 'claimed' means the worker has the row and has not passed the last check
+-- (channel_action_still_sendable), so the message has not been handed to the
+-- channel. A claimed row older than 15 minutes goes back to queued, up to
+-- three claims; the third expiry fails it. 'sending' means that last check
+-- already passed and the send may have happened. It is never put back on the
+-- queue: a sending row older than 15 minutes is failed for a person to confirm.
+-- The sweep covers connections this worker currently leases, which is also how
+-- the next lease holder reaps the previous worker's leftovers.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.claim_channel_actions(p_worker_id text, p_limit integer DEFAULT 10)
 RETURNS SETOF public.channel_actions
@@ -515,15 +586,51 @@ BEGIN
     RAISE EXCEPTION 'claim_channel_actions is internal';
   END IF;
 
-  -- Claims left behind by a crashed worker go back in the queue.
-  UPDATE public.channel_actions
-     SET status = 'queued', claimed_at = NULL, claimed_by = NULL
-   WHERE status = 'claimed'
-     AND claimed_at < now() - interval '15 minutes';
+  PERFORM 1
+    FROM public.channel_connections c
+   WHERE c.worker_id = p_worker_id
+     AND c.status = 'active'
+     AND c.lease_expires_at > now()
+   ORDER BY c.id
+     FOR UPDATE;
+
+  UPDATE public.channel_actions a
+     SET status = CASE WHEN a.attempts >= 3 THEN 'failed' ELSE 'queued' END,
+         claimed_at = CASE WHEN a.attempts >= 3 THEN a.claimed_at ELSE NULL END,
+         claimed_by = CASE WHEN a.attempts >= 3 THEN a.claimed_by ELSE NULL END,
+         completed_at = CASE WHEN a.attempts >= 3 THEN now() ELSE a.completed_at END,
+         error_message = CASE WHEN a.attempts >= 3
+              THEN 'Claim expired 3 times before the send started'
+              ELSE a.error_message END
+   WHERE a.status = 'claimed'
+     AND a.claimed_at < now() - interval '15 minutes'
+     AND a.connection_id IN (
+           SELECT c.id FROM public.channel_connections c
+            WHERE c.worker_id = p_worker_id
+              AND c.status = 'active'
+              AND c.lease_expires_at > now()
+         );
+
+  UPDATE public.channel_actions a
+     SET status = 'failed',
+         completed_at = now(),
+         error_message = 'Marked sending but the worker did not finish; confirm whether it went out before queueing it again'
+   WHERE a.status = 'sending'
+     AND a.claimed_at < now() - interval '15 minutes'
+     AND a.connection_id IN (
+           SELECT c.id FROM public.channel_connections c
+            WHERE c.worker_id = p_worker_id
+              AND c.status = 'active'
+              AND c.lease_expires_at > now()
+         );
 
   RETURN QUERY
   WITH due AS (
-    SELECT a.id
+    SELECT a.id, a.connection_id, a.kind, a.run_after,
+           row_number() OVER (
+             PARTITION BY a.connection_id, a.kind
+             ORDER BY a.run_after, a.id
+           ) AS n
       FROM public.channel_actions a
       JOIN public.channel_connections c ON c.id = a.connection_id
      WHERE a.status = 'queued'
@@ -532,48 +639,59 @@ BEGIN
        AND c.worker_id = p_worker_id
        AND c.lease_expires_at > now()
        AND public.channel_within_hours(c.id)
-       AND public.channel_under_cap(c.id, a.kind)
        AND public.channel_action_has_consent(a.user_id, a.lead_id, a.kind, a.source)
        AND (a.enrollment_id IS NULL OR EXISTS (
              SELECT 1 FROM public.sequence_enrollments e
               WHERE e.id = a.enrollment_id AND e.status = 'active'))
-     ORDER BY a.run_after
+  ),
+  picked AS (
+    SELECT d.id
+      FROM due d
+     WHERE d.n <= public.channel_actions_remaining(d.connection_id, d.kind)
+     ORDER BY d.run_after, d.id
      LIMIT greatest(1, least(coalesce(p_limit, 10), 50))
-     FOR UPDATE OF a SKIP LOCKED
   )
   UPDATE public.channel_actions a
      SET status = 'claimed', claimed_at = now(), claimed_by = p_worker_id, attempts = a.attempts + 1
-    FROM due
-   WHERE a.id = due.id
+    FROM picked
+   WHERE a.id = picked.id
+     AND a.status = 'queued'
   RETURNING a.*;
 END;
 $$;
 
 -- D6: the last check, after the human-delay jitter and right before sending.
+-- Returning ok moves a claimed row to 'sending' and starts the 15-minute
+-- review clock. 'sending' is not requeued: the worker may already have handed
+-- the message to the channel. A second call by the same worker, still holding
+-- the lease, is the same decision and does not extend that clock.
 CREATE OR REPLACE FUNCTION public.channel_action_still_sendable(p_action_id uuid, p_worker_id text)
 RETURNS jsonb
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
   a public.channel_actions%ROWTYPE;
-  v_conn_status text;
+  c public.channel_connections%ROWTYPE;
 BEGIN
   IF auth.role() <> 'service_role' THEN
     RAISE EXCEPTION 'channel_action_still_sendable is internal';
   END IF;
-  SELECT * INTO a FROM public.channel_actions WHERE id = p_action_id;
+  SELECT * INTO a FROM public.channel_actions WHERE id = p_action_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'Action no longer exists');
   END IF;
-  IF a.status <> 'claimed' OR a.claimed_by IS DISTINCT FROM p_worker_id THEN
+  IF a.status NOT IN ('claimed', 'sending') OR a.claimed_by IS DISTINCT FROM p_worker_id THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'Action is ' || a.status);
   END IF;
-  SELECT status INTO v_conn_status FROM public.channel_connections WHERE id = a.connection_id;
-  IF v_conn_status IS DISTINCT FROM 'active' THEN
-    RETURN jsonb_build_object('ok', false, 'reason', 'Connection is ' || coalesce(v_conn_status, 'gone'));
+  SELECT * INTO c FROM public.channel_connections WHERE id = a.connection_id;
+  IF NOT FOUND OR c.status IS DISTINCT FROM 'active' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'Connection is ' || coalesce(c.status, 'gone'));
+  END IF;
+  IF c.worker_id IS DISTINCT FROM p_worker_id OR c.lease_expires_at IS NULL OR c.lease_expires_at <= now() THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'Connection lease is not held by this worker');
   END IF;
   IF a.enrollment_id IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM public.sequence_enrollments e WHERE e.id = a.enrollment_id AND e.status = 'active') THEN
@@ -582,11 +700,17 @@ BEGIN
   IF NOT public.channel_action_has_consent(a.user_id, a.lead_id, a.kind, a.source) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'No WhatsApp consent on file');
   END IF;
+  IF a.status = 'claimed' THEN
+    UPDATE public.channel_actions
+       SET status = 'sending', claimed_at = now()
+     WHERE id = a.id;
+  END IF;
   RETURN jsonb_build_object('ok', true);
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.channel_action_limit(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.channel_actions_remaining(uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.channel_under_cap(uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.channel_within_hours(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.channel_record_action(uuid, text) FROM PUBLIC, anon, authenticated;
@@ -594,6 +718,7 @@ REVOKE ALL ON FUNCTION public.channel_action_has_consent(uuid, uuid, text, text)
 REVOKE ALL ON FUNCTION public.claim_channel_actions(text, integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.channel_action_still_sendable(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.channel_action_limit(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.channel_actions_remaining(uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.channel_under_cap(uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.channel_within_hours(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.channel_record_action(uuid, text) TO service_role;
@@ -631,14 +756,15 @@ BEGIN
      AND status = 'scheduled';
   GET DIAGNOSTICS v_count = ROW_COUNT;
 
-  -- 'claimed' is cancelled too; the gateway's last check
-  -- (channel_action_still_sendable) refuses to send it.
+  -- 'claimed' and 'sending' are cancelled too. still_sendable refuses a row
+  -- that is no longer held by this worker, so a reply stops the send when the
+  -- worker has not yet dispatched it.
   UPDATE public.channel_actions
      SET status = 'cancelled',
          error_message = left(coalesce(p_reason, 'Sequence stopped'), 500),
          completed_at = now()
    WHERE enrollment_id = p_enrollment_id
-     AND status IN ('queued', 'draft', 'claimed');
+     AND status IN ('queued', 'draft', 'claimed', 'sending');
   GET DIAGNOSTICS v_channel = ROW_COUNT;
 
   RETURN v_count + v_channel;
@@ -742,6 +868,6 @@ INSERT INTO public.schema_contract (table_name, column_name, note) VALUES
 ('channel_connections', 'worker_pool', 'Gateway pool that may lease this connection; shared unless Agency is given a dedicated pool'),
 ('lead_channel_identities', 'consent_source', 'WhatsApp only: inbound_first, form_opt_in or manual_approval. NULL blocks sequence WhatsApp steps (D1)'),
 ('channel_actions', 'source', 'sequence, agent, manual or inbox_reply; inbox_reply and manual skip the WhatsApp consent gate'),
-('channel_actions', 'status', 'draft, queued, claimed, sent, failed, cancelled or skipped'),
+('channel_actions', 'status', 'draft, queued, claimed, sending, sent, failed, cancelled or skipped. sending is the last check before a send and is never requeued'),
 ('channel_messages', 'lead_id', 'Always set: ingest resolves or creates the lead before inserting')
 ON CONFLICT (table_name, column_name) DO NOTHING;

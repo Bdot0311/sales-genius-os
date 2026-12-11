@@ -48,6 +48,9 @@ export function clampDailyLimits(input: unknown): Partial<Record<ChannelActionKi
 /**
  * Today's effective cap with warm-up: 30% on the first day, +10% a day, full
  * after a week. Same arithmetic as channel_action_limit() in SQL.
+ *
+ * An explicit 0 stays 0. The minimum of 1 applies only when the wanted limit
+ * is positive, so warm-up cannot round a real allowance down to nothing.
  */
 export function effectiveDailyLimit(
   kind: ChannelActionKind,
@@ -57,6 +60,7 @@ export function effectiveDailyLimit(
 ): number {
   const { default: def, max } = CHANNEL_ACTION_LIMITS[kind];
   const target = Math.min(max, Math.max(0, wanted ?? def));
+  if (target <= 0) return 0;
   const days = warmupStartedAt
     ? Math.max(0, Math.floor((now.getTime() - warmupStartedAt.getTime()) / 86_400_000))
     : 0;
