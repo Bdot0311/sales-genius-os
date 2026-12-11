@@ -11,6 +11,11 @@ import { isDirectChat, jidDigits } from "../../services/channel-gateway/src/what
 import { parseStored, slugOf, verdictFromUrl } from "../../services/channel-gateway/src/linkedin/verdict.ts";
 import { normalizeDigits, slugFrom } from "../../services/channel-gateway/src/targets.ts";
 import { decodeKek, open, seal } from "../../services/channel-gateway/src/crypto.ts";
+import {
+  CLAIM_SEND_WINDOW_MS, claimFate, idleClaimConnectionIds, partitionClaims, pendingClaimIds,
+} from "../../services/channel-gateway/src/claims.ts";
+import { parseJsonBody } from "../../services/channel-gateway/src/body.ts";
+import { ownSendActionId, rememberOwnSend } from "../../services/channel-gateway/src/whatsapp/own-send.ts";
 import * as edgeCrypto from "../../supabase/functions/_shared/channel-crypto.ts";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
@@ -196,5 +201,160 @@ describe("gateway service files", () => {
 
   it("flushes sessions on SIGTERM", () => {
     expect(read("services/channel-gateway/src/index.ts")).toMatch(/SIGTERM[\s\S]*supervisor\.shutdown\(10_000\)/);
+  });
+
+  it("claims only the idle connections it names, and can hand a claim back", () => {
+    const db = read("services/channel-gateway/src/db.ts");
+    expect(db).toMatch(/rpc\("claim_channel_actions_for_connections"/);
+    expect(db).not.toMatch(/rpc\("claim_channel_actions"/);
+    expect(db).toMatch(/rpc\("release_channel_action"/);
+    const sup = read("services/channel-gateway/src/supervisor.ts");
+    expect(sup).toMatch(/this\.held\.get\(h\.conn\.id\) !== h/);
+    expect(sup).toMatch(/releaseAction\(/);
+    expect(sup).not.toMatch(/leave it; it goes back to the queue/);
+  });
+
+  it("returns 400 for a signed body that is not JSON", () => {
+    expect(parseJsonBody("{")).toEqual({ ok: false, status: 400, error: "Body is not JSON" });
+    expect(parseJsonBody("")).toEqual({ ok: true, value: {} });
+    expect(parseJsonBody('{"connection_id":"x"}')).toEqual({ ok: true, value: { connection_id: "x" } });
+    const index = read("services/channel-gateway/src/index.ts");
+    expect(index).toMatch(/parseJsonBody\(body\)/);
+    expect(index).not.toMatch(/JSON\.parse\(body\)/);
+  });
+});
+
+describe("who gets a claim", () => {
+  const now = 1_000_000;
+
+  it("gives busy accounts nothing, and at most one action to each idle account", () => {
+    const accounts = [
+      { id: "idle-a", ready: true, busy: false, lastSendAt: null },
+      { id: "idle-b", ready: true, busy: false, lastSendAt: now - SEND_SPACING_MS.min },
+      { id: "sending", ready: true, busy: true, lastSendAt: now - 3_600_000 },
+      { id: "has-queue", ready: true, busy: true, lastSendAt: null },
+      { id: "spacing", ready: true, busy: false, lastSendAt: now - 60_000 },
+      { id: "offline", ready: false, busy: false, lastSendAt: null },
+    ];
+    const idle = idleClaimConnectionIds(accounts, now);
+    expect(idle).toEqual(["idle-a", "idle-b"]);
+
+    const backlog = Array.from({ length: 10 }, (_, i) => ({ id: `busy-${i}`, connection_id: "sending" }));
+    const actions = [
+      ...backlog,
+      { id: "a1", connection_id: "idle-a" },
+      { id: "a2", connection_id: "idle-a" },
+      { id: "b1", connection_id: "idle-b" },
+      { id: "gone", connection_id: "not-held" },
+    ];
+    const { queue, release } = partitionClaims(actions, new Set(idle), new Set(["idle-a", "idle-b", "sending"]));
+    expect(queue.map((a) => a.id)).toEqual(["a1", "b1"]);
+    expect(release.map((a) => a.id)).toEqual([...backlog.map((a) => a.id), "a2", "gone"]);
+  });
+
+  it("releases a claim that would start after the send window, or whose session was replaced", () => {
+    expect(claimFate({
+      claimedAtMs: 0,
+      now: 0,
+      waitMs: CLAIM_SEND_WINDOW_MS,
+      shuttingDown: false,
+      sameHeld: true,
+    })).toBe("send");
+    expect(claimFate({
+      claimedAtMs: 0,
+      now: 0,
+      waitMs: CLAIM_SEND_WINDOW_MS + 1,
+      shuttingDown: false,
+      sameHeld: true,
+    })).toBe("release");
+    expect(claimFate({
+      claimedAtMs: 0,
+      now: 1_000,
+      waitMs: 0,
+      shuttingDown: true,
+      sameHeld: true,
+    })).toBe("release");
+
+    const previous = { stopped: true };
+    const replacement = { stopped: false };
+    const held = new Map<string, typeof replacement>([["acct", replacement]]);
+    expect(held.get("acct") === previous).toBe(false);
+    expect(claimFate({
+      claimedAtMs: 0,
+      now: 1_000,
+      waitMs: 0,
+      shuttingDown: false,
+      sameHeld: held.get("acct") === previous,
+    })).toBe("release");
+    expect(claimFate({
+      claimedAtMs: 0,
+      now: 1_000,
+      waitMs: 0,
+      shuttingDown: false,
+      sameHeld: held.get("acct") === replacement,
+    })).toBe("send");
+  });
+
+  it("hands back the queued claim and the one waiting out its spacing", () => {
+    expect(pendingClaimIds("waiting", ["queued"])).toEqual(["queued", "waiting"]);
+    expect(pendingClaimIds("queued", ["queued"])).toEqual(["queued"]);
+    expect(pendingClaimIds(null, [])).toEqual([]);
+  });
+});
+
+describe("WhatsApp own-send echo", () => {
+  const actionId = "8b0a3e0e-6f53-4f59-9c4b-2d7a0e7c1a11";
+
+  it("tags the echo of an id this adapter just sent, and leaves a phone send alone", () => {
+    const sent = new Map<string, string>();
+    rememberOwnSend(sent, "BAE5OWN", actionId);
+    expect(ownSendActionId(sent, true, "BAE5OWN")).toBe(actionId);
+    expect(ownSendActionId(sent, false, "BAE5OWN")).toBeNull();
+    expect(ownSendActionId(sent, true, "PHONE1")).toBeNull();
+    expect(ownSendActionId(sent, null, "BAE5OWN")).toBeNull();
+  });
+
+  it("does not ask Baileys to emit the local append, and ingest fills a missing action id", () => {
+    const adapter = read("services/channel-gateway/src/whatsapp/baileys.ts");
+    expect(adapter).toMatch(/emitOwnEvents: false/);
+    expect(adapter).toMatch(/rememberOwnSend\(this\.ownSends/);
+    expect(adapter).toMatch(/ownSendActionId\(this\.ownSends/);
+    const ingest = read("supabase/functions/channel-events-ingest/index.ts");
+    const upsert = ingest.indexOf('ignoreDuplicates: true');
+    const link = ingest.indexOf('.is("action_id", null)');
+    expect(upsert).toBeGreaterThan(0);
+    expect(link).toBeGreaterThan(upsert);
+  });
+});
+
+describe("migration 0149 releases a claim", () => {
+  const sql = read("drizzle/migrations/0149_release_channel_action.sql");
+  const journal = JSON.parse(read("drizzle/migrations/meta/_journal.json")) as { entries: { idx: number; tag: string }[] };
+
+  it("is in the journal at idx 149 and does not replace the existing claim functions", () => {
+    const entry = journal.entries.find((e) => e.tag === "0149_release_channel_action");
+    expect(entry?.idx).toBe(149);
+    expect(sql).not.toMatch(/FUNCTION public\.claim_channel_actions\(/);
+    expect(sql).not.toMatch(/FUNCTION public\.channel_action_still_sendable\(/);
+    // 0147 owns the idempotency column and indexes. 0148 owns the lease functions.
+    expect(sql).not.toMatch(/idempotency_key/);
+    expect(sql).not.toMatch(/FUNCTION public\.lease_channel_connections/);
+    expect(sql).not.toMatch(/FUNCTION public\.release_channel_connection/);
+  });
+
+  it("is service-role only and never returns a sending row to the queue", () => {
+    const release = sql.slice(sql.indexOf("FUNCTION public.release_channel_action"));
+    const body = release.slice(0, release.indexOf("$$;"));
+    expect(body).toMatch(/auth\.role\(\) <> 'service_role'/);
+    expect(body).toMatch(/status = 'claimed'/);
+    expect(body).toMatch(/claimed_by = p_worker_id/);
+    expect(body).toMatch(/GREATEST\(attempts - 1, 0\)/);
+    expect(body).not.toMatch(/status = 'sending'/);
+    expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.release_channel_action\(uuid, text\) FROM PUBLIC, anon, authenticated/);
+    expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.release_channel_action\(uuid, text\) TO service_role/);
+    const claim = sql.slice(sql.indexOf("FUNCTION public.claim_channel_actions_for_connections"));
+    expect(claim).toMatch(/DISTINCT ON \(connection_id\)/);
+    expect(claim).toMatch(/a\.status = 'sending'/);
+    expect(claim).toMatch(/confirm whether it went out/);
   });
 });

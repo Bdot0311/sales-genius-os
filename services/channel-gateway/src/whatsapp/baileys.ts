@@ -15,6 +15,7 @@ import { debounce, type Debounced, reconnectDelayMs, sleep, typingDelayMs } from
 import { log, quietBaileysLogger } from "../log.ts";
 import { proxyAgent } from "../proxy.ts";
 import { isDirectChat, jidDigits } from "./jid.ts";
+import { ownSendActionId, rememberOwnSend } from "./own-send.ts";
 
 interface StoredState {
   creds: AuthenticationCreds;
@@ -73,6 +74,8 @@ export class BaileysAdapter implements ChannelAdapter {
   private reconnects = 0;
   private open = false;
   private pairing: { resolve: (code: string | null) => void } | null = null;
+  /** external message id -> outbox action id, for fromMe echoes of our own sends. */
+  private readonly ownSends = new Map<string, string>();
 
   constructor(private readonly ctx: AdapterContext, private readonly flushDebounceMs: number) {
     this.state = deserializeState(ctx.session);
@@ -130,6 +133,10 @@ export class BaileysAdapter implements ChannelAdapter {
       browser: ["Outreign", "Chrome", "120.0"],
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      // 6.7.9 defaults this to true, and sendMessage then emits messages.upsert
+      // type 'append' with fromMe. That echo has no action id and lands in the
+      // inbox before the action result, which cannot attach the id afterwards.
+      emitOwnEvents: false,
       agent,
       fetchAgent: agent,
     });
@@ -215,12 +222,14 @@ export class BaileysAdapter implements ChannelAdapter {
     const attachments = attachmentsOf(m.message);
     if (!body && !attachments.length) return; // receipts, reactions, protocol messages
     const ts = Number(m.messageTimestamp ?? 0);
+    const actionId = ownSendActionId(this.ownSends, m.key.fromMe, m.key.id);
     this.ctx.emit({
       type: "message",
       connection_id: this.ctx.conn.id,
       direction: m.key.fromMe ? "outbound" : "inbound",
       external_thread_id: jid,
       external_message_id: m.key.id,
+      ...(actionId ? { action_id: actionId } : {}),
       sender: {
         external_id: digits,
         phone_e164: `+${digits}`,
@@ -248,7 +257,11 @@ export class BaileysAdapter implements ChannelAdapter {
       await sleep(typingDelayMs(text));
       await sock.sendPresenceUpdate("paused", jid).catch(() => undefined);
       const sent = await sock.sendMessage(jid, { text });
-      return { ok: true, external_message_id: sent?.key?.id ?? null, external_thread_id: jid };
+      const externalId = sent?.key?.id ?? null;
+      // Record before yielding. A server echo of this id is tagged with the
+      // action; the local append is suppressed by emitOwnEvents: false.
+      rememberOwnSend(this.ownSends, externalId, action.id);
+      return { ok: true, external_message_id: externalId, external_thread_id: jid };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "Send failed" };
     }

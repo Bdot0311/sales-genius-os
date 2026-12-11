@@ -11,6 +11,7 @@ import { PG_BOOTSTRAP_SQL } from "./test-support/pg-bootstrap";
  */
 const MIGRATION = readFileSync("drizzle/migrations/0145_multichannel_foundation.sql", "utf8");
 const DEDUPE = readFileSync("drizzle/migrations/0147_channel_send_idempotency.sql", "utf8");
+const RELEASE_MIGRATION = readFileSync("drizzle/migrations/0149_release_channel_action.sql", "utf8");
 const PG_URL = process.env.AUDIT_PG_URL ?? "postgresql://audit:audit@127.0.0.1/audit_test";
 type Pg = ReturnType<typeof postgres>;
 let dbCounter = 0;
@@ -665,6 +666,169 @@ describe("connection limits follow the current subscription", () => {
       const [rows] = await sql<{ n: number }[]>`
         SELECT count(*)::int AS n FROM public.channel_connections WHERE user_id = ${user}::uuid`;
       expect(rows.n).toBe(1);
+    });
+  });
+});
+
+describe("release_channel_action", () => {
+  async function withRelease(ctx: { skip: () => void }, run: (sql: Pg) => Promise<void>) {
+    await withPg(ctx, async (sql) => {
+      await sql.unsafe(RELEASE_MIGRATION);
+      await run(sql);
+    });
+  }
+
+  function claimFor(sql: Pg, worker: string, ids: string[], limit = 50) {
+    return sql<{ id: string; connection_id: string; status: string; attempts: number }[]>`
+      SELECT id, connection_id, status, attempts
+        FROM public.claim_channel_actions_for_connections(${worker}, ${sql.array(ids)}::uuid[], ${limit})`;
+  }
+
+  async function shareWorker(sql: Pg, accounts: Account[], worker: string) {
+    for (const account of accounts) {
+      await sql`UPDATE public.channel_connections
+        SET worker_id = ${worker}, lease_expires_at = now() + interval '1 hour', status = 'active'
+        WHERE id = ${account.connectionId}::uuid`;
+      account.worker = worker;
+    }
+  }
+
+  it("is service-role only", async (ctx) => {
+    await withRelease(ctx, async (sql) => {
+      const [authn] = await sql<{ ok: boolean }[]>`
+        SELECT has_function_privilege('authenticated', 'public.release_channel_action(uuid, text)', 'execute') AS ok`;
+      const [anon] = await sql<{ ok: boolean }[]>`
+        SELECT has_function_privilege('anon', 'public.release_channel_action(uuid, text)', 'execute') AS ok`;
+      const [service] = await sql<{ ok: boolean }[]>`
+        SELECT has_function_privilege('service_role', 'public.release_channel_action(uuid, text)', 'execute') AS ok`;
+      expect(authn.ok).toBe(false);
+      expect(anon.ok).toBe(false);
+      expect(service.ok).toBe(true);
+
+      const id = crypto.randomUUID();
+      await expect(sql.begin(async (tx) => {
+        await tx`SET LOCAL ROLE authenticated`;
+        await tx`SELECT public.release_channel_action(${id}::uuid, 'worker')`;
+      })).rejects.toThrow(/permission denied/i);
+
+      await expect(sql.begin(async (tx) => {
+        await tx`SELECT set_config('app.role', 'authenticated', true)`;
+        await tx`SELECT public.release_channel_action(${id}::uuid, 'worker')`;
+      })).rejects.toThrow(/release_channel_action is internal/);
+    });
+  });
+
+  it("returns only this worker's claimed rows to queued, without burning the attempt", async (ctx) => {
+    await withRelease(ctx, async (sql) => {
+      const busy = await seedLinkedIn(sql, { warmupOld: true });
+      const idleA = await seedLinkedIn(sql, { warmupOld: true });
+      const idleB = await seedLinkedIn(sql, { warmupOld: true });
+      const worker = busy.worker;
+      await shareWorker(sql, [busy, idleA, idleB], worker);
+      await queue(sql, busy, 10);
+      await queue(sql, idleA, 4);
+      await queue(sql, idleB, 4);
+
+      const claimed = await claimFor(sql, worker, [idleA.connectionId, idleB.connectionId], 50);
+      expect(claimed).toHaveLength(2);
+      expect(claimed.map((row) => row.attempts)).toEqual([1, 1]);
+      expect(new Set(claimed.map((row) => row.connection_id))).toEqual(new Set([idleA.connectionId, idleB.connectionId]));
+      const [busyLeft] = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM public.channel_actions
+         WHERE connection_id = ${busy.connectionId}::uuid AND status = 'queued'`;
+      expect(busyLeft.n).toBe(10);
+
+      const oneMore = await claimFor(sql, worker, [idleA.connectionId], 50);
+      expect(oneMore).toHaveLength(1);
+      const [releasedExtra] = await sql<{ ok: boolean }[]>`
+        SELECT public.release_channel_action(${oneMore[0].id}::uuid, ${worker}) AS ok`;
+      expect(releasedExtra.ok).toBe(true);
+
+      for (const row of claimed) {
+        const [released] = await sql<{ ok: boolean }[]>`
+          SELECT public.release_channel_action(${row.id}::uuid, ${worker}) AS ok`;
+        expect(released.ok).toBe(true);
+      }
+      const back = await sql<{ status: string; attempts: number; claimed_by: string | null }[]>`
+        SELECT status, attempts, claimed_by FROM public.channel_actions
+         WHERE id = ANY(${sql.array(claimed.map((row) => row.id))}::uuid[])`;
+      expect(back).toHaveLength(2);
+      for (const row of back) expect(row).toEqual({ status: "queued", attempts: 0, claimed_by: null });
+
+      const [one] = await claimFor(sql, worker, [idleA.connectionId], 50);
+      expect(one.attempts).toBe(1);
+      const [otherWorker] = await sql<{ ok: boolean }[]>`
+        SELECT public.release_channel_action(${one.id}::uuid, 'someone-else') AS ok`;
+      expect(otherWorker.ok).toBe(false);
+      const [still] = await sql<{ status: string; attempts: number }[]>`
+        SELECT status, attempts FROM public.channel_actions WHERE id = ${one.id}::uuid`;
+      expect(still).toEqual({ status: "claimed", attempts: 1 });
+
+      const [ours] = await sql<{ ok: boolean }[]>`
+        SELECT public.release_channel_action(${one.id}::uuid, ${worker}) AS ok`;
+      expect(ours.ok).toBe(true);
+    });
+  });
+
+  it("does not release a sending row, and three voluntary releases do not fail the action", async (ctx) => {
+    await withRelease(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql, { warmupOld: true });
+      await queue(sql, account, 1);
+      let id = "";
+      for (let n = 0; n < 3; n++) {
+        const [row] = await claimFor(sql, account.worker, [account.connectionId]);
+        expect(row.attempts).toBe(1);
+        id = row.id;
+        const [released] = await sql<{ ok: boolean }[]>`
+          SELECT public.release_channel_action(${id}::uuid, ${account.worker}) AS ok`;
+        expect(released.ok).toBe(true);
+      }
+      const [queued] = await sql<{ status: string; attempts: number }[]>`
+        SELECT status, attempts FROM public.channel_actions WHERE id = ${id}::uuid`;
+      expect(queued).toEqual({ status: "queued", attempts: 0 });
+
+      const [claimed] = await claimFor(sql, account.worker, [account.connectionId]);
+      const [marked] = await sql<{ result: { ok: boolean } }[]>`
+        SELECT public.channel_action_still_sendable(${claimed.id}::uuid, ${account.worker}) AS result`;
+      expect(marked.result.ok).toBe(true);
+      const [sending] = await sql<{ ok: boolean }[]>`
+        SELECT public.release_channel_action(${claimed.id}::uuid, ${account.worker}) AS ok`;
+      expect(sending.ok).toBe(false);
+      const [row] = await sql<{ status: string; attempts: number }[]>`
+        SELECT status, attempts FROM public.channel_actions WHERE id = ${claimed.id}::uuid`;
+      expect(row).toEqual({ status: "sending", attempts: 1 });
+    });
+  });
+
+  it("still fails a claim that expired three times, and a stale sending row, without requeueing the send", async (ctx) => {
+    await withRelease(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql, { warmupOld: true });
+      await queue(sql, account, 1);
+      let id = "";
+      for (let n = 1; n <= 3; n++) {
+        const [row] = await claimFor(sql, account.worker, [account.connectionId]);
+        expect(row.attempts).toBe(n);
+        id = row.id;
+        await sql`UPDATE public.channel_actions
+          SET claimed_at = now() - interval '16 minutes' WHERE id = ${id}::uuid`;
+      }
+      expect(await claimFor(sql, account.worker, [account.connectionId])).toHaveLength(0);
+      const [failed] = await sql<{ status: string; attempts: number; error_message: string }[]>`
+        SELECT status, attempts, error_message FROM public.channel_actions WHERE id = ${id}::uuid`;
+      expect(failed.status).toBe("failed");
+      expect(failed.attempts).toBe(3);
+      expect(failed.error_message).toContain("before the send started");
+
+      await queue(sql, account, 1);
+      const [claimed] = await claimFor(sql, account.worker, [account.connectionId]);
+      await sql`SELECT public.channel_action_still_sendable(${claimed.id}::uuid, ${account.worker})`;
+      await sql`UPDATE public.channel_actions
+        SET claimed_at = now() - interval '16 minutes' WHERE id = ${claimed.id}::uuid`;
+      expect(await claimFor(sql, account.worker, [])).toHaveLength(0);
+      const [sending] = await sql<{ status: string; error_message: string }[]>`
+        SELECT status, error_message FROM public.channel_actions WHERE id = ${claimed.id}::uuid`;
+      expect(sending.status).toBe("failed");
+      expect(sending.error_message).toContain("confirm whether it went out");
     });
   });
 });

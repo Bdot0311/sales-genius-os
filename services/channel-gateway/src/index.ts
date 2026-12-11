@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { loadConfig } from "./config.ts";
 import { log } from "./log.ts";
+import { parseJsonBody } from "./body.ts";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verify } from "./signing.ts";
 import { HttpError, Supervisor } from "./supervisor.ts";
 import type { SignInInput } from "./adapters/types.ts";
@@ -20,7 +21,9 @@ app.use("*", async (c, next) => {
   if (!verify(cfg.gatewaySecret, body, c.req.header(TIMESTAMP_HEADER), c.req.header(SIGNATURE_HEADER))) {
     return c.json({ error: "Bad signature" }, 401);
   }
-  c.set("body" as never, (body ? JSON.parse(body) : {}) as never);
+  const parsed = parseJsonBody(body);
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  c.set("body" as never, parsed.value as never);
   await next();
 });
 

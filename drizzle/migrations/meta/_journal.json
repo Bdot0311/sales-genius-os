@@ -1044,6 +1044,13 @@
       "when": 1796963000000,
       "tag": "0148_channel_gateway_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1796964000000,
+      "tag": "0149_release_channel_action",
+      "breakpoints": true
     }
   ]
 }

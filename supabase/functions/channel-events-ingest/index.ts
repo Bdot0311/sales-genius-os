@@ -173,6 +173,17 @@ async function writeSentMessage(
   // action `sent` with no conversation row, and the retry took the duplicate
   // path and never wrote it.
   if (error) throw new Error(`channel_messages: ${error.message}`);
+  // A fromMe echo can store this id first, with no action_id. ignoreDuplicates
+  // will not fill that in, so attach the action when the row is still unlinked.
+  // A row this upsert just inserted already has the action, and the match is empty.
+  if (e.external_message_id) {
+    const { error: linkError } = await admin.from("channel_messages")
+      .update({ action_id: action.id })
+      .eq("connection_id", conn.id)
+      .eq("external_message_id", e.external_message_id)
+      .is("action_id", null);
+    if (linkError) throw new Error(`channel_messages action link: ${linkError.message}`);
+  }
 }
 
 async function handleActionResult(admin: Admin, conn: Connection, e: Extract<IngestEvent, { type: "action_result" }>) {
