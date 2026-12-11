@@ -14,6 +14,7 @@ import {
   systemFollowupDecision,
 } from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+import { planChannelStep } from "../_shared/channel-steps.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -359,6 +360,135 @@ serve(async (req) => {
       }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    /*
+     * LinkedIn and WhatsApp steps (MULTICHANNEL_SPEC.md §1.5). The step's
+     * channel column says how it is delivered; step_type stays its role. A
+     * non-email step becomes one channel_actions row that the gateway sends
+     * inside the account's hours and caps, then the sequence moves on exactly
+     * as it does after an email. A step this lead can't receive (no number,
+     * no profile, no WhatsApp consent) is recorded as skipped and either falls
+     * back to email, if the step says so, or moves on.
+     */
+    const channelPlan = planChannelStep(nextStep, enrollment.lead ?? {});
+    if (channelPlan.kind !== 'email') {
+      const advance = async (state: 'contacted' | null) => {
+        const nextActionAt = new Date();
+        nextActionAt.setDate(nextActionAt.getDate() + (nextStep.delay_days || 0));
+        nextActionAt.setHours(nextActionAt.getHours() + (nextStep.delay_hours || 0));
+        await supabase
+          .from('sequence_enrollments')
+          .update({
+            current_step: nextStepNumber,
+            next_action_at: nextActionAt.toISOString(),
+            last_activity_at: new Date().toISOString(),
+            ...(state ? { engagement_state: state } : {}),
+          })
+          .eq('id', enrollmentId)
+          .eq('current_step', enrollment.current_step)
+          .eq('user_id', enrollment.user_id);
+        return nextActionAt.toISOString();
+      };
+      const respond = (body: Record<string, unknown>) =>
+        new Response(JSON.stringify({ success: true, ...body }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+
+      let skipReason: string | null = channelPlan.kind === 'skip' ? channelPlan.reason : null;
+      let fallback = channelPlan.kind === 'skip' ? channelPlan.fallback : null;
+      let connectionId: string | null = null;
+
+      if (channelPlan.kind === 'action') {
+        const config = (nextStep.channel_config ?? {}) as Record<string, unknown>;
+        fallback = config.fallback_channel === 'email' ? 'email' : null;
+        const { data: conn } = await supabase
+          .from('channel_connections')
+          .select('id')
+          .eq('user_id', enrollment.user_id)
+          .eq('channel', channelPlan.channel)
+          .in('status', ['active', 'paused'])
+          .order('status', { ascending: true }) // 'active' sorts before 'paused'
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (!conn) {
+          skipReason = `No ${channelPlan.channel === 'whatsapp' ? 'WhatsApp' : 'LinkedIn'} account is connected`;
+        } else {
+          connectionId = conn.id;
+          const { data: consent, error: consentError } = await supabase.rpc('channel_action_has_consent', {
+            p_user_id: enrollment.user_id,
+            p_lead_id: enrollment.lead_id,
+            p_kind: channelPlan.actionKind,
+            p_source: 'sequence',
+          });
+          if (consentError) {
+            const retryAt = new Date(Date.now() + READ_FAILURE_RETRY_MS).toISOString();
+            await supabase.from('sequence_enrollments').update({ next_action_at: retryAt })
+              .eq('id', enrollmentId).eq('user_id', enrollment.user_id);
+            return respond({ action: 'skipped', reason: 'consent_check_failed', retryAt });
+          }
+          if (consent !== true) skipReason = 'No WhatsApp consent on file';
+        }
+      }
+
+      if (skipReason) {
+        // Recorded where the owner can see it, once per step.
+        if (connectionId && channelPlan.kind === 'action') {
+          await supabase.from('channel_actions').insert({
+            user_id: enrollment.user_id,
+            lead_id: enrollment.lead_id,
+            connection_id: connectionId,
+            enrollment_id: enrollmentId,
+            sequence_id: enrollment.sequence_id,
+            sequence_step: nextStepNumber,
+            kind: channelPlan.actionKind,
+            body_text: channelPlan.body == null ? null : htmlToPlainText(channelPlan.body),
+            source: 'sequence',
+            status: 'skipped',
+            error_message: skipReason,
+            completed_at: new Date().toISOString(),
+          });
+        }
+        if (fallback === 'email' && enrollment.lead?.contact_email) {
+          console.log(`[process-sequence-step] ${enrollmentId} step ${nextStepNumber}: ${skipReason}; sending the email fallback`);
+        } else {
+          const nextActionAt = await advance(null);
+          return respond({ action: 'channel_step_skipped', reason: skipReason, nextStepNumber, nextActionAt });
+        }
+      } else if (channelPlan.kind === 'action' && connectionId) {
+        const { data: action, error: actionError } = await supabase
+          .from('channel_actions')
+          .insert({
+            user_id: enrollment.user_id,
+            lead_id: enrollment.lead_id,
+            connection_id: connectionId,
+            enrollment_id: enrollmentId,
+            sequence_id: enrollment.sequence_id,
+            sequence_step: nextStepNumber,
+            kind: channelPlan.actionKind,
+            body_text: channelPlan.body == null ? null : htmlToPlainText(channelPlan.body),
+            source: 'sequence',
+            status: 'queued',
+            run_after: new Date().toISOString(),
+          })
+          .select('id')
+          .single();
+        if (actionError && actionError.code !== '23505') {
+          console.error('Error queueing channel action:', actionError.message);
+          return new Response(JSON.stringify({ error: 'Failed to queue the channel step' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        const nextActionAt = await advance('contacted');
+        return respond({
+          action: actionError ? 'already_queued' : 'channel_queued',
+          channelActionId: action?.id ?? null,
+          nextStepNumber,
+          nextActionAt,
+        });
+      }
     }
 
     // Cadence is shared; recipient copy never is. Use the same research and

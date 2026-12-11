@@ -259,6 +259,17 @@ each function refuses with 503 rather than half-redeeming when one is absent.
 
 ---
 
+## Multichannel (WhatsApp and LinkedIn)
+
+| Variable | Read by | Missing |
+|---|---|---|
+| `CHANNEL_GATEWAY_URL` | `channel-connect`, `_shared/channel-gateway.ts` | Connecting an account answers `The channel gateway is not set up yet` (503). Base URL of the Channel Gateway service on Railway, no trailing slash |
+| `CHANNEL_GATEWAY_SECRET` | `channel-connect`, `channel-events-ingest`, `_shared/channel-gateway.ts` | Connect answers 503 and ingest refuses every event (401). Shared HMAC key; the gateway holds the same value. Generate with `openssl rand -hex 32` |
+| `CHANNEL_KEK` | `channel-connect`, `_shared/channel-crypto.ts` | A proxy or a pasted `li_at` cookie cannot be saved (`Channel encryption is not set up yet`, 503). Base64 of 32 random bytes (`openssl rand -base64 32`); the gateway holds the same value to decrypt sessions and proxies |
+| `CHANNEL_KEK_VERSION` | `channel-connect` | Defaults to `1`. Raise it when the KEK is rotated |
+
+---
+
 ## Notifications
 
 | Variable | Read by | Missing |

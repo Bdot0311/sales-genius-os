@@ -10,6 +10,7 @@ import { PG_BOOTSTRAP_SQL } from "./test-support/pg-bootstrap";
  * with AUDIT_PG_REQUIRED set. Nothing here connects to production.
  */
 const MIGRATION = readFileSync("drizzle/migrations/0145_multichannel_foundation.sql", "utf8");
+const DEDUPE = readFileSync("drizzle/migrations/0147_channel_send_idempotency.sql", "utf8");
 const PG_URL = process.env.AUDIT_PG_URL ?? "postgresql://audit:audit@127.0.0.1/audit_test";
 type Pg = ReturnType<typeof postgres>;
 let dbCounter = 0;
@@ -111,6 +112,7 @@ async function withPg(ctx: { skip: () => void }, run: (sql: Pg) => Promise<void>
     await sql.unsafe(PG_BOOTSTRAP_SQL);
     await sql.unsafe(SCHEMA);
     await sql.unsafe(MIGRATION);
+    await sql.unsafe(DEDUPE);
     await run(sql);
   } finally {
     if (sql) await sql.end({ timeout: 2 });
@@ -151,12 +153,20 @@ async function seedLinkedIn(
   return { user, worker, lead, connectionId: conn.id };
 }
 
+let queuedBodies = 0;
+
 async function queue(sql: Pg, account: Account, n: number, kind = "linkedin_connect") {
+  // Distinct bodies: in-flight manual sends of the same text are unique, and
+  // these rows exist to fill a cap, not to be the same message twice. The
+  // offset keeps a second queue() in the same test off the bodies the first
+  // one left claimed or sending.
+  const start = queuedBodies;
+  queuedBodies += n;
   await sql`
-    INSERT INTO public.channel_actions (user_id, lead_id, connection_id, kind, source, status, run_after)
+    INSERT INTO public.channel_actions (user_id, lead_id, connection_id, kind, source, status, run_after, body_text)
     SELECT ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
-           ${kind}, 'manual', 'queued', now()
-      FROM generate_series(1, ${n})`;
+           ${kind}, 'manual', 'queued', now(), (g + ${start})::text
+      FROM generate_series(1, ${n}) AS g`;
 }
 
 function claim(sql: Pg, worker: string, limit = 50) {
@@ -526,6 +536,59 @@ describe("daily limit 0 means no actions", () => {
       expect(one.n).toBe(1);
       await queue(sql, small, 4, "linkedin_dm");
       expect(await claim(sql, small.worker)).toHaveLength(1);
+    });
+  });
+});
+
+describe("an in-flight manual send cannot be queued twice", () => {
+  it("rejects the same body and the same idempotency key, and allows a sequence or a finished send", async (ctx) => {
+    await withPg(ctx, async (sql) => {
+      const account = await seedLinkedIn(sql);
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, body_text, idempotency_key
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_dm', 'manual', 'queued', 'Hello', 'click-1'
+        )`;
+
+      const sameBody = sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, body_text
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_dm', 'manual', 'queued', 'Hello'
+        )`;
+      await expect(sameBody).rejects.toMatchObject({ code: "23505" });
+
+      const sameKey = sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, body_text, idempotency_key
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_dm', 'manual', 'queued', 'A different note', 'click-1'
+        )`;
+      await expect(sameKey).rejects.toMatchObject({ code: "23505" });
+
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, body_text
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_dm', 'sequence', 'queued', 'Hello'
+        )`;
+
+      await sql`
+        UPDATE public.channel_actions
+           SET status = 'sent', completed_at = now()
+         WHERE user_id = ${account.user}::uuid AND body_text = 'Hello' AND source = 'manual'`;
+      await sql`
+        INSERT INTO public.channel_actions (
+          user_id, lead_id, connection_id, kind, source, status, body_text
+        ) VALUES (
+          ${account.user}::uuid, ${account.lead}::uuid, ${account.connectionId}::uuid,
+          'linkedin_dm', 'manual', 'queued', 'Hello'
+        )`;
     });
   });
 });

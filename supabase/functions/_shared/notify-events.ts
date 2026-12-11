@@ -254,3 +254,33 @@ export async function notifyInboxSyncStalled(userId: string): Promise<number> {
     urgent: true,
   });
 }
+
+/**
+ * A prospect wrote on WhatsApp or LinkedIn. Same rule as an email reply:
+ * named, deep-linked to the inbox, not tagged so two people replying are two
+ * notifications.
+ */
+export async function notifyChannelReply(
+  userId: string,
+  reply: { channel: "whatsapp" | "linkedin"; name?: string | null; preview?: string | null },
+): Promise<number> {
+  const where = reply.channel === "whatsapp" ? "WhatsApp" : "LinkedIn";
+  return notifyUserPush(userId, {
+    title: `${short(reply.name) || "A lead"} replied on ${where}`,
+    body: short(reply.preview, 100) || "Open the inbox to read it.",
+    url: "/dashboard/inbox",
+  });
+}
+
+/** A WhatsApp or LinkedIn account stopped sending and needs the owner. One per account. */
+export async function notifyChannelAccountProblem(
+  userId: string,
+  problem: { connectionId: string; title: string; detail: string },
+): Promise<number> {
+  return notifyUserPush(userId, {
+    title: short(problem.title, 60),
+    body: short(problem.detail, 120),
+    url: "/dashboard/settings?tab=channels",
+    tag: `channel-${problem.connectionId}`,
+  });
+}

@@ -1,0 +1,393 @@
+// channel-connect: the owner's controls for WhatsApp and LinkedIn accounts
+// (MULTICHANNEL_SPEC.md §3.1, decisions D1-D4).
+//
+// start                 plan limit first (D4), LinkedIn risk acknowledgment
+//                       (D3), BYOP proxy sealed with AES-256-GCM (D2), the
+//                       row, then the gateway's /connect route.
+// submit_verification   the PIN LinkedIn asked for, passed straight on.
+// pause / resume        stop or restart sending on one account.
+// disconnect            stop the session and free the plan slot.
+// set_limits            daily caps (clamped to the hard maximums) and hours.
+// set_consent           record WhatsApp consent for a lead (D1, manual_approval).
+//
+// A LinkedIn password exists only in this request and the gateway call. It is
+// never stored, never logged and never echoed in an error. A pasted li_at
+// cookie is sealed into channel_sessions before the gateway sees it.
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
+import { z } from "npm:zod@3.23.8";
+import { effectivePlan } from "../_shared/paid-access.ts";
+import { channelConnectionLimit } from "../_shared/plan-limits.ts";
+import { clampDailyLimits } from "../_shared/channel-limits.ts";
+import { decodeKek, seal, sealedToRow } from "../_shared/channel-crypto.ts";
+import { CONNECTION_PUBLIC_COLUMNS, callGateway, workspaceOwnerFor } from "../_shared/channel-gateway.ts";
+import {
+  failedStartStatus,
+  gatewayDetailHuman,
+  resumeStatusAfterPause,
+  RISK_TERMS_VERSION,
+  statusSentence,
+  type ConnectionStatus,
+} from "../_shared/channel-steps.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+const Hours = z.object({
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^\d{2}:\d{2}$/),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+});
+
+const Proxy = z.object({
+  protocol: z.enum(["http", "https", "socks5"]),
+  host: z.string().min(1).max(253),
+  port: z.number().int().min(1).max(65535),
+  username: z.string().max(200).optional(),
+  password: z.string().max(500).optional(),
+  country_code: z.string().regex(/^[A-Za-z]{2}$/),
+  label: z.string().max(80).optional(),
+});
+
+const Body = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("start"),
+    channel: z.enum(["whatsapp", "linkedin"]),
+    sign_in_method: z.enum(["qr", "pairing_code", "credentials", "li_at"]),
+    display_name: z.string().max(120).optional(),
+    phone_number: z.string().max(40).optional(),           // pairing code only
+    email: z.string().email().max(320).optional(),         // LinkedIn credentials
+    password: z.string().min(1).max(500).optional(),       // LinkedIn credentials, never stored
+    li_at: z.string().min(20).max(4000).optional(),        // LinkedIn cookie fallback
+    risk_accepted: z.boolean().optional(),
+    risk_terms_version: z.string().max(40).optional(),
+    proxy: Proxy.optional(),
+    timezone: z.string().max(60).optional(),
+    working_hours: Hours.optional(),
+  }),
+  z.object({ action: z.literal("submit_verification"), connection_id: z.string().uuid(), code: z.string().min(4).max(12) }),
+  z.object({ action: z.enum(["pause", "resume", "disconnect"]), connection_id: z.string().uuid() }),
+  z.object({
+    action: z.literal("set_limits"),
+    connection_id: z.string().uuid(),
+    daily_limits: z.record(z.number()).optional(),
+    working_hours: Hours.optional(),
+    timezone: z.string().max(60).optional(),
+  }),
+  z.object({
+    action: z.literal("set_consent"),
+    lead_id: z.string().uuid(),
+    consent: z.boolean(),
+    note: z.string().max(500).optional(),
+  }),
+]);
+
+function validTimezone(tz: string | undefined): string | undefined {
+  if (!tz) return undefined;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    return undefined;
+  }
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false },
+  });
+
+  try {
+    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!token) return json({ error: "Missing authorization header" }, 401);
+    const { data: { user }, error: authError } = await admin.auth.getUser(token);
+    if (authError || !user) return json({ error: "Unauthorized" }, 401);
+
+    const parsed = Body.safeParse(await req.json().catch(() => ({})));
+    if (!parsed.success) {
+      // Field names only: the values may hold a password or a cookie.
+      return json({ error: "Invalid request", fields: Object.keys(parsed.error.flatten().fieldErrors) }, 400);
+    }
+    const b = parsed.data;
+    const ownerId = await workspaceOwnerFor(admin, user.id);
+
+    // A start that never reached a live session must not keep a plan slot, a
+    // sealed li_at cookie, or the BYOP proxy it just saved. `error` still
+    // counts toward the limit; removing the row (or leaving it disconnected)
+    // does not. The caller's error text is what the UI shows.
+    const releaseFailedStart = async (connectionId: string, proxyId: string | null, detail: string) => {
+      await admin.from("channel_sessions").delete().eq("connection_id", connectionId);
+      if (proxyId) {
+        await admin.from("channel_connections").update({ proxy_id: null, proxy_source: null }).eq("id", connectionId);
+        await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("id", proxyId);
+        await admin.from("channel_proxies").delete().eq("id", proxyId);
+      }
+      const { error } = await admin.from("channel_connections").delete().eq("id", connectionId);
+      if (!error) return;
+      await admin.from("channel_connections").update({
+        status: failedStartStatus(),
+        status_detail: detail.slice(0, 300),
+        proxy_id: null,
+        proxy_source: null,
+        qr_payload: null,
+        qr_expires_at: null,
+        worker_id: null,
+        lease_expires_at: null,
+      }).eq("id", connectionId);
+    };
+
+    const ownConnection = async (id: string) => {
+      const { data } = await admin
+        .from("channel_connections")
+        .select("id, channel, status, status_detail, worker_id")
+        .eq("id", id)
+        .eq("user_id", ownerId)
+        .maybeSingle();
+      return data as {
+        id: string;
+        channel: "whatsapp" | "linkedin";
+        status: string;
+        status_detail: string | null;
+        worker_id: string | null;
+      } | null;
+    };
+
+    if (b.action === "start") {
+      // D4 first: a plan with no room never reaches the gateway.
+      const { data: sub } = await admin
+        .from("subscriptions").select("plan, status, account_status").eq("user_id", ownerId).maybeSingle();
+      const plan = effectivePlan(sub as { plan?: string } | null);
+      const limit = channelConnectionLimit(plan);
+      const { count } = await admin
+        .from("channel_connections")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", ownerId)
+        .eq("channel", b.channel)
+        .neq("status", "disconnected")
+        .eq("demo_seed", false);
+      if ((count ?? 0) >= limit) {
+        return json({
+          error: limit === 0
+            ? "Your plan doesn't include WhatsApp or LinkedIn. Upgrade to Starter or higher to connect one."
+            : `Your plan allows ${limit} ${b.channel === "whatsapp" ? "WhatsApp" : "LinkedIn"} account${limit === 1 ? "" : "s"}, and that's in use.`,
+          code: "channel_limit_reached",
+          limit,
+          plan,
+        }, 403);
+      }
+
+      if (b.channel === "whatsapp" && !["qr", "pairing_code"].includes(b.sign_in_method)) {
+        return json({ error: "WhatsApp connects with a QR code or a pairing code" }, 400);
+      }
+      if (b.channel === "whatsapp" && b.sign_in_method === "pairing_code" && !b.phone_number) {
+        return json({ error: "A pairing code needs the phone number of the WhatsApp account" }, 400);
+      }
+      if (b.channel === "linkedin") {
+        // D3: nothing happens without the acknowledgment.
+        if (b.risk_accepted !== true || b.risk_terms_version !== RISK_TERMS_VERSION) {
+          return json({ error: "Tick the LinkedIn risk acknowledgment to continue", code: "risk_not_accepted" }, 400);
+        }
+        if (b.sign_in_method === "credentials" && (!b.email || !b.password)) {
+          return json({ error: "Enter the LinkedIn email and password" }, 400);
+        }
+        if (b.sign_in_method === "li_at" && !b.li_at) {
+          return json({ error: "Paste the li_at cookie" }, 400);
+        }
+        if (!["credentials", "li_at"].includes(b.sign_in_method)) {
+          return json({ error: "LinkedIn connects with your sign-in or the li_at cookie" }, 400);
+        }
+      }
+
+      const kekB64 = Deno.env.get("CHANNEL_KEK") ?? "";
+      const kekVersion = Number(Deno.env.get("CHANNEL_KEK_VERSION") ?? "1") || 1;
+      const needsKek = Boolean(b.proxy) || b.sign_in_method === "li_at";
+      if (needsKek && !kekB64) return json({ error: "Channel encryption is not set up yet" }, 503);
+      const kek = kekB64 ? decodeKek(kekB64) : null;
+
+      const connectionId = crypto.randomUUID();
+      let proxyId: string | null = null;
+      if (b.proxy && kek) {
+        proxyId = crypto.randomUUID();
+        const secret = JSON.stringify({
+          protocol: b.proxy.protocol, host: b.proxy.host, port: b.proxy.port,
+          username: b.proxy.username ?? null, password: b.proxy.password ?? null,
+        });
+        const sealed = await seal(secret, kek, kekVersion, proxyId);
+        const { error } = await admin.from("channel_proxies").insert({
+          id: proxyId,
+          user_id: ownerId,
+          source: "byop",
+          protocol: b.proxy.protocol,
+          label: b.proxy.label ?? null,
+          country_code: b.proxy.country_code.toUpperCase(),
+          host_hint: `${b.proxy.host.slice(0, 3)}…:${b.proxy.port}`,
+          ...sealedToRow(sealed),
+        });
+        if (error) return json({ error: "The proxy could not be saved" }, 500);
+      }
+
+      const { error: insertError } = await admin.from("channel_connections").insert({
+        id: connectionId,
+        user_id: ownerId,
+        connected_by: user.id,
+        channel: b.channel,
+        provider: b.channel === "whatsapp" ? "baileys" : "playwright",
+        display_name: b.display_name ?? null,
+        status: b.channel === "whatsapp" ? "awaiting_qr" : "pending",
+        sign_in_method: b.sign_in_method,
+        timezone: validTimezone(b.timezone) ?? "America/New_York",
+        working_hours: b.working_hours ?? undefined,
+        warmup_started_at: new Date().toISOString(),
+        proxy_id: proxyId,
+        proxy_source: proxyId ? "byop" : null,
+        risk_accepted_at: b.channel === "linkedin" ? new Date().toISOString() : null,
+        risk_terms_version: b.channel === "linkedin" ? RISK_TERMS_VERSION : null,
+      });
+      if (insertError) {
+        if (proxyId) await admin.from("channel_proxies").delete().eq("id", proxyId);
+        if (/channel_limit_reached/.test(insertError.message)) {
+          return json({ error: "Your plan's account limit for this channel is in use", code: "channel_limit_reached" }, 403);
+        }
+        return json({ error: "The connection could not be created" }, 500);
+      }
+      if (proxyId) await admin.from("channel_proxies").update({ assigned_connection_id: connectionId }).eq("id", proxyId);
+
+      if (b.sign_in_method === "li_at" && kek && b.li_at) {
+        const sealed = await seal(JSON.stringify({ kind: "li_at", li_at: b.li_at }), kek, kekVersion, connectionId);
+        const { error } = await admin.from("channel_sessions").upsert({ connection_id: connectionId, ...sealedToRow(sealed) });
+        if (error) {
+          await releaseFailedStart(connectionId, proxyId, "The cookie could not be saved");
+          return json({ error: "The cookie could not be saved" }, 500);
+        }
+      }
+
+      const gateway = await callGateway(`/connect/${b.channel}`, {
+        connection_id: connectionId,
+        sign_in_method: b.sign_in_method,
+        phone_number: b.phone_number ?? null,
+        email: b.sign_in_method === "credentials" ? b.email : null,
+        password: b.sign_in_method === "credentials" ? b.password : null,
+      }, b.channel === "linkedin" ? 60_000 : 25_000);
+      if (!gateway.ok) {
+        await releaseFailedStart(connectionId, proxyId, gateway.error);
+        return json({ error: gateway.error }, gateway.status);
+      }
+      const { data: row } = await admin
+        .from("channel_connections").select(CONNECTION_PUBLIC_COLUMNS).eq("id", connectionId).single();
+      return json({ connection: row, pairing_code: typeof gateway.data.pairing_code === "string" ? gateway.data.pairing_code : null });
+    }
+
+    if (b.action === "submit_verification") {
+      const conn = await ownConnection(b.connection_id);
+      if (!conn) return json({ error: "Connection not found" }, 404);
+      if (conn.status !== "pending_verification") return json({ error: "This account isn't waiting for a code" }, 409);
+      const gateway = await callGateway(`/connect/${conn.id}/verification`, { connection_id: conn.id, code: b.code }, 60_000);
+      if (!gateway.ok) return json({ error: gateway.error }, gateway.status);
+      return json({ ok: true });
+    }
+
+    if (b.action === "pause" || b.action === "resume" || b.action === "disconnect") {
+      const conn = await ownConnection(b.connection_id);
+      if (!conn) return json({ error: "Connection not found" }, 404);
+      if (b.action === "resume" && conn.status !== "paused") {
+        return json({ error: "Only a paused account can be resumed" }, 409);
+      }
+      if (b.action === "pause" && conn.status !== "active") {
+        return json({ error: "Only an active account can be paused" }, 409);
+      }
+      // Resume must not mark a session active when the gateway reported it
+      // logged out or restricted while the owner had it paused. claim only
+      // sends for `active`, so those states stay unable to send.
+      let status: ConnectionStatus = b.action === "pause" ? "paused" : b.action === "disconnect" ? "disconnected" : "active";
+      let detail: string | null = null;
+      if (b.action === "resume") {
+        status = resumeStatusAfterPause(conn.status_detail);
+        if (status !== "active") {
+          detail = gatewayDetailHuman(conn.status_detail) ?? statusSentence(conn.channel, status);
+        }
+      }
+      const patch: Record<string, unknown> = { status, status_detail: detail };
+      if (b.action === "disconnect") Object.assign(patch, { qr_payload: null, worker_id: null, lease_expires_at: null });
+      const { error } = await admin.from("channel_connections").update(patch).eq("id", conn.id).eq("user_id", ownerId);
+      if (error) return json({ error: "The account could not be updated" }, 500);
+      if (b.action === "disconnect") {
+        // Queued sends on this account would never go out; say so on each.
+        await admin.from("channel_actions")
+          .update({ status: "cancelled", completed_at: new Date().toISOString(), error_message: "The account was disconnected" })
+          .eq("connection_id", conn.id)
+          .in("status", ["queued", "draft", "claimed"]);
+        await admin.from("channel_sessions").delete().eq("connection_id", conn.id);
+        await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("assigned_connection_id", conn.id);
+      }
+      // Pause does not stop the session. Stopping it makes the gateway report
+      // logged_out, which Resume would then have to treat as a real logout.
+      // Sending is already held: claim and the last check both require active.
+      // Disconnect still tells the worker to drop the session.
+      if (b.action === "disconnect" && conn.worker_id) {
+        await callGateway(`/sessions/${conn.id}/stop`, { connection_id: conn.id, reason: b.action });
+      }
+      return json({ ok: true, status });
+    }
+
+    if (b.action === "set_limits") {
+      const conn = await ownConnection(b.connection_id);
+      if (!conn) return json({ error: "Connection not found" }, 404);
+      const patch: Record<string, unknown> = {};
+      if (b.daily_limits) patch.daily_limits = clampDailyLimits(b.daily_limits);
+      if (b.working_hours) patch.working_hours = b.working_hours;
+      const tz = validTimezone(b.timezone);
+      if (b.timezone && !tz) return json({ error: "Unknown time zone" }, 400);
+      if (tz) patch.timezone = tz;
+      if (!Object.keys(patch).length) return json({ error: "Nothing to change" }, 400);
+      const { data, error } = await admin.from("channel_connections")
+        .update(patch).eq("id", conn.id).eq("user_id", ownerId).select(CONNECTION_PUBLIC_COLUMNS).single();
+      if (error) return json({ error: "The limits could not be saved" }, 500);
+      return json({ connection: data });
+    }
+
+    if (b.action === "set_consent") {
+      const { data: lead } = await admin
+        .from("leads").select("id, contact_phone, country").eq("id", b.lead_id).eq("user_id", ownerId).maybeSingle();
+      if (!lead) return json({ error: "Lead not found" }, 404);
+      const { normalizePhone } = await import("../_shared/channel-identity.ts");
+      const { data: identity } = await admin
+        .from("lead_channel_identities")
+        .select("id, consent_source")
+        .eq("user_id", ownerId).eq("lead_id", b.lead_id).eq("channel", "whatsapp")
+        .order("created_at", { ascending: true }).limit(1).maybeSingle();
+      const consentPatch = b.consent
+        ? { consent_source: "manual_approval", consent_recorded_at: new Date().toISOString(), consent_recorded_by: user.id, consent_evidence: b.note ?? null }
+        : { consent_source: null, consent_recorded_at: null, consent_recorded_by: user.id, consent_evidence: b.note ?? null };
+      if (identity) {
+        // An inbound-first consent is the lead's own act and stays unless the owner withdraws it.
+        const { error } = await admin.from("lead_channel_identities").update(consentPatch).eq("id", identity.id);
+        if (error) return json({ error: "Consent could not be saved" }, 500);
+        return json({ ok: true });
+      }
+      if (!b.consent) return json({ ok: true });
+      const phone = normalizePhone(lead.contact_phone, lead.country);
+      if (!phone) return json({ error: "The lead has no phone number WhatsApp can use" }, 400);
+      const { error } = await admin.from("lead_channel_identities").insert({
+        user_id: ownerId, lead_id: b.lead_id, channel: "whatsapp", external_id: phone, match_method: "manual", ...consentPatch,
+      });
+      if (error) {
+        return json({ error: /duplicate|23505/.test(error.message)
+          ? "That number already belongs to another lead"
+          : "Consent could not be saved" }, error.code === "23505" ? 409 : 500);
+      }
+      return json({ ok: true });
+    }
+
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    // Only the error class: a message could quote the request.
+    console.error("[channel-connect] failed:", e instanceof Error ? e.name : "unknown");
+    return json({ error: "Something went wrong" }, 500);
+  }
+});
