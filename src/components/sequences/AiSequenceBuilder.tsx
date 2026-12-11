@@ -14,7 +14,9 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { UNDEFINED_COLUMN, activeSequenceLimitCopy, activeSequenceLimitFromError, activeSlotsUsed } from "@/lib/active-sequence-limit";
-import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches } from "@/lib/sequence-from-touches";
+import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches, withLinkedInTouches } from "@/lib/sequence-from-touches";
+import { useChannelConnections } from "@/hooks/use-channels";
+import { Checkbox } from "@/components/ui/checkbox";
 
 interface Touch {
   day: number;
@@ -68,6 +70,9 @@ export const AiSequenceBuilder = () => {
   const [loading, setLoading] = useState(false);
   const [touches, setTouches] = useState<Touch[]>([]);
   const [enrolling, setEnrolling] = useState(false);
+  const [addLinkedIn, setAddLinkedIn] = useState(false);
+  const channelAccounts = useChannelConnections();
+  const linkedInReady = (channelAccounts.data?.connections ?? []).some((c) => c.channel === "linkedin" && c.status === "active");
   const [sequenceName, setSequenceName] = useState("");
   const [lowPersonalization, setLowPersonalization] = useState(false);
   const [briefs, setBriefs] = useState<{ id: string; name: string }[]>([]);
@@ -184,8 +189,9 @@ export const AiSequenceBuilder = () => {
      * touch has an empty subject and body, and saving it would enrol people
      * into a step that sends nothing and blocks the ones behind it.
      */
-    const writable = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());
-    if (writable.length === 0 || leadIds.length === 0) return;
+    const emails = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());
+    if (emails.length === 0 || leadIds.length === 0) return;
+    const writable = addLinkedIn && linkedInReady ? withLinkedInTouches(emails) : emails;
     setEnrolling(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -248,7 +254,7 @@ export const AiSequenceBuilder = () => {
         const lead = leads.find((l) => l.id === leadId);
         const who = lead?.company_name || lead?.contact_name || "Prospect";
         const base = sequenceName.trim();
-        return (base ? `${base} — ${who}` : `${who} — ${writable.length} touches`).slice(0, 120);
+        return (base ? `${base} — ${who}` : `${who} — ${emails.length} touches`).slice(0, 120);
       };
 
       const rowsFor = (withBuild: boolean) => leadIds.map((leadId) => ({
@@ -337,7 +343,7 @@ export const AiSequenceBuilder = () => {
       toast({
         title: `${count} ${count === 1 ? "sequence" : "sequences"} created`,
         description: `One per prospect, each active. The first touch goes out ${
-          writable[0]?.day ? `in ${writable[0].day} days` : "shortly"
+          emails[0]?.day ? `in ${emails[0].day} days` : "shortly"
         }, and the rest follow on their own.`,
       });
       navigate(count === 1 ? `/dashboard/sequences/${sequenceIds[0]}` : "/dashboard/sequences");
@@ -505,6 +511,16 @@ export const AiSequenceBuilder = () => {
                   ? "Save and enrol 1 prospect"
                   : `Create ${leadIds.length} sequences, one per prospect`}
               </Button>
+              {linkedInReady ? (
+                <label className="flex w-full items-start gap-2 text-xs text-muted-foreground">
+                  <Checkbox checked={addLinkedIn} onCheckedChange={(v) => setAddLinkedIn(v === true)} className="mt-0.5" />
+                  <span>
+                    Also visit their LinkedIn profile on the day of the first email and send an invite
+                    without a note the day after, from your connected LinkedIn account. Prospects with no
+                    LinkedIn profile just get the emails.
+                  </span>
+                </label>
+              ) : null}
               <p className="w-full text-[0.6875rem] leading-relaxed text-muted-foreground">
                 Same cadence, a sequence of their own each — written at send by the same
                 generator that wrote the preview above, from that prospect's research. The first

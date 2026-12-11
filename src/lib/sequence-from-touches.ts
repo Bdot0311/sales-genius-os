@@ -16,6 +16,8 @@ export interface Touch {
   subject: string;
   body: string;
   purpose?: string;
+  /** Email when absent. LinkedIn touches here carry no text of their own. */
+  channel?: "email" | "linkedin_profile_view" | "linkedin_connect";
 }
 
 export interface SequenceStepRow {
@@ -26,6 +28,8 @@ export interface SequenceStepRow {
   body_template: string;
   step_type: "initial" | "follow_up";
   trigger_condition: "on_enroll" | "on_delay";
+  channel?: string;
+  channel_config?: Record<string, unknown>;
 }
 
 /**
@@ -64,6 +68,14 @@ export function stepsFromTouches(touches: Touch[]): SequenceStepRow[] {
       step_type: i === 0 ? "initial" : "follow_up",
       // The first step fires on enrolment; the rest wait out the step before.
       trigger_condition: i === 0 ? "on_enroll" : "on_delay",
+      ...(touch.channel && touch.channel !== "email"
+        ? {
+          channel: touch.channel,
+          // An invite from the builder goes without a note: the emails carry
+          // the message, and a note would need copy the preview never showed.
+          channel_config: touch.channel === "linkedin_connect" ? { send_without_note: true } : {},
+        }
+        : {}),
     };
   });
 }
@@ -79,4 +91,23 @@ export function firstActionAt(touches: Touch[], from: Date = new Date()): string
   const at = new Date(from);
   at.setDate(at.getDate() + openingDay);
   return at.toISOString();
+}
+
+/**
+ * The emails plus two LinkedIn touches: a profile visit on the day of the
+ * first email and an invite (no note) the day after. A lead with no LinkedIn
+ * profile skips both and gets the emails as before.
+ */
+export function withLinkedInTouches(emails: Touch[]): Touch[] {
+  if (emails.length === 0) return emails;
+  const first = Math.max(0, Math.round(emails[0].day));
+  const linkedIn: Touch[] = [
+    { day: first, subject: "", body: "", channel: "linkedin_profile_view", purpose: "Visit their LinkedIn profile" },
+    { day: first + 1, subject: "", body: "", channel: "linkedin_connect", purpose: "LinkedIn invite, no note" },
+  ];
+  // Stable: on a shared day the visit comes first, then the email.
+  return [...linkedIn, ...emails]
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => a.t.day - b.t.day || a.i - b.i)
+    .map(({ t }) => t);
 }

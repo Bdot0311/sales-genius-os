@@ -97,7 +97,7 @@ describe("a refused touch never becomes a step", () => {
      * would enrol people into something that sends nothing and blocks every
      * step behind it.
      */
-    expect(BUILDER).toContain("const writable = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());");
+    expect(BUILDER).toContain("const emails = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());");
     expect(BUILDER).toContain("stepsFromTouches(writable)");
     expect(BUILDER).toContain("firstActionAt(writable)");
     expect(BUILDER).not.toContain("stepsFromTouches(touches)");

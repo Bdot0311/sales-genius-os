@@ -12,7 +12,7 @@ const DISPATCH = code("supabase/functions/process-sequence-step/index.ts");
  */
 describe("the sequence sender says which touch it is sending", () => {
   it("passes the step number as the touch, not as an A/B variant", () => {
-    expect(DISPATCH).toContain("touchNumber: nextStepNumber");
+    expect(DISPATCH).toContain("touchNumber: emailTouch");
     /*
      * variantNum is removed rather than zeroed. These touches are a cadence;
      * none of them is an A/B variant of another, and generate-email's
@@ -47,7 +47,15 @@ describe("the sequence sender says which touch it is sending", () => {
 
   it("falls back to the current step when the step count cannot be read", () => {
     // A count of zero would tell the writer "touch 3 of 0".
-    expect(DISPATCH).toContain("Number(stepCount ?? 0) || nextStepNumber");
+    expect(DISPATCH).toContain("position.total || nextStepNumber");
+    expect(DISPATCH).toContain("position.touch || nextStepNumber");
+  });
+
+  it("counts only email steps when deciding which email this is", () => {
+    // A sequence may open with a LinkedIn visit and invite; its first email
+    // is still the introduction.
+    expect(DISPATCH).toContain('goal: emailTouch > 1 ? "4ps_followup" : "introduction"');
+    expect(DISPATCH).not.toContain("nextStepNumber > 1");
   });
 
   it("still regenerates per recipient rather than sending the stored step body", () => {

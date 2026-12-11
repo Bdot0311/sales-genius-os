@@ -14,7 +14,7 @@ import {
   systemFollowupDecision,
 } from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
-import { linkedinDmGate, planChannelStep } from "../_shared/channel-steps.ts";
+import { emailTouchPosition, linkedinDmGate, planChannelStep } from "../_shared/channel-steps.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -526,11 +526,11 @@ serve(async (req) => {
      * select list has to name a column the generated types do not carry yet.
      */
     const briefId = (enrollment.sequence as { brief_id?: string | null })?.brief_id ?? null;
-    const [{ data: profile }, { count: stepCount }, { data: bank }, { data: brief }] = await Promise.all([
+    const [{ data: profile }, { data: stepRows }, { data: bank }, { data: brief }] = await Promise.all([
       supabase.from("profiles")
         .select("full_name, company_name, business_description").eq("id", enrollment.user_id).maybeSingle(),
       supabase.from("sequence_steps")
-        .select("id", { count: "exact", head: true }).eq("sequence_id", enrollment.sequence_id),
+        .select("step_number, channel").eq("sequence_id", enrollment.sequence_id).eq("is_active", true),
       supabase.from("payoff_bank")
         .select("content, source_url, asserts_stat").eq("user_id", enrollment.user_id),
       briefId
@@ -538,7 +538,14 @@ serve(async (req) => {
             .select("forbidden_claims").eq("id", briefId).eq("user_id", enrollment.user_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
-    const totalSteps = Number(stepCount ?? 0) || nextStepNumber;
+    /*
+     * Which email this is, counting email steps only: a sequence may open
+     * with a LinkedIn visit or invite, and its first email is still the
+     * introduction, not a follow-up.
+     */
+    const position = emailTouchPosition((stepRows ?? []) as { step_number: number; channel?: string | null }[], nextStepNumber);
+    const emailTouch = position.touch || nextStepNumber;
+    const totalSteps = position.total || nextStepNumber;
     const payoffBank = (bank ?? []) as { content: string; source_url: string | null }[];
     /*
      * System sequences keep an operational note in description, not the offer.
@@ -591,7 +598,7 @@ serve(async (req) => {
         return { data: await response.json(), error: response.ok ? undefined : "Generation failed" };
       }, {
         lead: { id: lead.id }, tone: "professional",
-        goal: nextStepNumber > 1 ? "4ps_followup" : "introduction",
+        goal: emailTouch > 1 ? "4ps_followup" : "introduction",
         senderName: profile?.full_name ?? "",
         senderCompany: profile?.company_name ?? "",
         businessDescription: offer.businessDescription,
@@ -608,7 +615,7 @@ serve(async (req) => {
          * variantNum is gone rather than set to 0: these touches are a
          * cadence, and none of them is an A/B variant of another.
          */
-        touchNumber: nextStepNumber,
+        touchNumber: emailTouch,
         touchCount: totalSteps,
         /*
          * The brief's forbidden claims. They bound the preview and had never
@@ -622,7 +629,7 @@ serve(async (req) => {
          * owner had curated was ignored by the email that actually went out.
          */
         payoffBank,
-      }, { allowWeakScore: nextStepNumber > 1 });
+      }, { allowWeakScore: emailTouch > 1 });
       subject = personalized.subject;
       body = personalized.body;
     } catch (error) {
@@ -662,7 +669,7 @@ serve(async (req) => {
       stored: (snapRows ?? []).map((row: { payload?: unknown }) => row.payload).filter(Boolean),
     });
     const { data: senderProfile } = await supabase.from("profiles").select("full_name").eq("id", enrollment.user_id).maybeSingle();
-    const stepShape = nextStepNumber > 1 ? "continuation" as const : "first_touch" as const;
+    const stepShape = emailTouch > 1 ? "continuation" as const : "first_touch" as const;
     const evidenceBlockers = bodyViolations(body, evidenceDecision, String(senderProfile?.full_name ?? ""), subject, String(lead?.company_name ?? ""), stepShape);
     const bound = releaseBinding(subject, body, evidenceDecision.evidenceId);
     if (!evidenceBlockers.length && !evidenceDecision.evidenceId) {
@@ -694,7 +701,7 @@ serve(async (req) => {
      * first touch's opening line after a hand-written follow-up had gone in
      * between. A failed read holds rather than sends, like the reads above.
      */
-    if (nextStepNumber > 1) {
+    if (emailTouch > 1) {
       const { data: priorRows, error: priorErr } = await supabase
         .from('sent_emails')
         .select('body_text')
@@ -737,7 +744,7 @@ serve(async (req) => {
      */
     let replyThreadId: string | null = null;
     let replyAccountId: string | null = null;
-    if (nextStepNumber > 1 || enrollment.sequence?.is_agent_followup) {
+    if (emailTouch > 1 || enrollment.sequence?.is_agent_followup) {
       const { data: prior } = await supabase
         .from('sent_emails')
         .select('gmail_thread_id, sending_account_id')
