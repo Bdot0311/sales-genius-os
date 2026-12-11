@@ -327,16 +327,16 @@ describe("WhatsApp own-send echo", () => {
   });
 });
 
-describe("migration 0149 releases a claim", () => {
-  const sql = read("drizzle/migrations/0149_release_channel_action.sql");
+describe("migration 0150 releases a claim", () => {
+  const sql = read("drizzle/migrations/0150_release_channel_action.sql");
   const journal = JSON.parse(read("drizzle/migrations/meta/_journal.json")) as { entries: { idx: number; tag: string }[] };
 
-  it("is in the journal at idx 149 and does not replace the existing claim functions", () => {
-    const entry = journal.entries.find((e) => e.tag === "0149_release_channel_action");
-    expect(entry?.idx).toBe(149);
+  it("is in the journal at idx 150 and does not replace the existing claim functions", () => {
+    const entry = journal.entries.find((e) => e.tag === "0150_release_channel_action");
+    expect(entry?.idx).toBe(150);
     expect(sql).not.toMatch(/FUNCTION public\.claim_channel_actions\(/);
     expect(sql).not.toMatch(/FUNCTION public\.channel_action_still_sendable\(/);
-    // 0147 owns the idempotency column and indexes. 0148 owns the lease functions.
+    // 0147 owns the idempotency column and indexes. 0149 owns the lease functions.
     expect(sql).not.toMatch(/idempotency_key/);
     expect(sql).not.toMatch(/FUNCTION public\.lease_channel_connections/);
     expect(sql).not.toMatch(/FUNCTION public\.release_channel_connection/);

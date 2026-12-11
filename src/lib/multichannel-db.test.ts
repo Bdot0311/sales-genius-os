@@ -11,7 +11,7 @@ import { PG_BOOTSTRAP_SQL } from "./test-support/pg-bootstrap";
  */
 const MIGRATION = readFileSync("drizzle/migrations/0145_multichannel_foundation.sql", "utf8");
 const DEDUPE = readFileSync("drizzle/migrations/0147_channel_send_idempotency.sql", "utf8");
-const RELEASE_MIGRATION = readFileSync("drizzle/migrations/0149_release_channel_action.sql", "utf8");
+const RELEASE_MIGRATION = readFileSync("drizzle/migrations/0150_release_channel_action.sql", "utf8");
 const PG_URL = process.env.AUDIT_PG_URL ?? "postgresql://audit:audit@127.0.0.1/audit_test";
 type Pg = ReturnType<typeof postgres>;
 let dbCounter = 0;
