@@ -107,7 +107,7 @@ describe("generation and send use the owned lead company", () => {
   });
 
   it("the handlers pass the owned row, not the request name", () => {
-    expect(GEN).toContain("select('id, user_id, company_name')");
+    expect(GEN).toContain(".select('id, user_id, company_name, contact_name");
     expect(GEN).toContain("company: ownedLeadCompany(leadData)");
     expect(GEN).not.toContain("company: sanitizedCompanyName");
     expect(GEN).not.toContain("leadRow?.company_name ?? sanitizedCompanyName");
