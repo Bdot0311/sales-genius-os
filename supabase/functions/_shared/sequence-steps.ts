@@ -26,10 +26,10 @@
 /**
  * What a step IS, not how it is delivered.
  *
- * This is an email-only product, so a channel discriminator would carry no
- * information — which is exactly why "email" looked plausible and said
- * nothing. The role does the work: it is what tells a reader, and the
- * scheduler, whether this is the first touch or one of the ones chasing it.
+ * The channel lives in its own column (STEP_CHANNELS, below), which is why
+ * "email" here looked plausible and said nothing. The role does the work: it
+ * is what tells a reader, and the scheduler, whether this is the first touch
+ * or one of the ones chasing it.
  */
 export const STEP_TYPES = ["initial", "follow_up", "pattern_interrupt", "re_engagement"] as const;
 export type StepType = (typeof STEP_TYPES)[number];
@@ -51,6 +51,32 @@ export const TRIGGER_CONDITIONS = [
   "on_custom",
 ] as const;
 export type TriggerCondition = (typeof TRIGGER_CONDITIONS)[number];
+
+/**
+ * How a step is delivered. A separate column from step_type (the role), so a
+ * LinkedIn invite can still be the "initial" touch. Enforced by
+ * sequence_steps_channel_check (drizzle 0145).
+ */
+export const STEP_CHANNELS = [
+  "email",
+  "linkedin_connect",
+  "linkedin_dm",
+  "linkedin_profile_view",
+  "whatsapp",
+] as const;
+export type StepChannel = (typeof STEP_CHANNELS)[number];
+
+export function isStepChannel(value: unknown): value is StepChannel {
+  return typeof value === "string" && (STEP_CHANNELS as readonly string[]).includes(value);
+}
+
+/** The outbox action a non-email step becomes, or null for email. */
+export function actionKindForStepChannel(channel: StepChannel):
+  | "linkedin_connect" | "linkedin_dm" | "linkedin_profile_view" | "whatsapp_message" | null {
+  if (channel === "email") return null;
+  if (channel === "whatsapp") return "whatsapp_message";
+  return channel;
+}
 
 export function isStepType(value: unknown): value is StepType {
   return typeof value === "string" && (STEP_TYPES as readonly string[]).includes(value);
