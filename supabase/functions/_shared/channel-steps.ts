@@ -626,3 +626,24 @@ export function linkedinDmGate(input: {
   }
   return { action: "wait", retryAt: new Date(now.getTime() + INVITE_RECHECK_HOURS * 3_600_000).toISOString() };
 }
+
+
+/**
+ * Which email this step is, counting only email steps.
+ *
+ * A sequence can open with a LinkedIn visit or invite, so the first email may
+ * be step 2 or 3. The email writer, the first-touch checks and threading all
+ * ask "is this the first email?", and the step number alone answered wrong.
+ * A step with no channel is an email. A non-email step reads as touch 0.
+ */
+export function emailTouchPosition(
+  steps: { step_number: number; channel?: string | null }[],
+  stepNumber: number,
+): { touch: number; total: number } {
+  const emails = steps
+    .filter((s) => (s.channel ?? "email") === "email")
+    .map((s) => Number(s.step_number))
+    .sort((a, b) => a - b);
+  const index = emails.indexOf(stepNumber);
+  return { touch: index + 1, total: emails.length };
+}

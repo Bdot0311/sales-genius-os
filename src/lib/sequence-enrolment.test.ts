@@ -157,7 +157,7 @@ describe("one sequence, every prospect walking through it", () => {
      * which saved as a step would enrol people into something that sends
      * nothing and blocks every step behind it.
      */
-    expect(builder).toContain("if (writable.length === 0 || leadIds.length === 0) return;");
+    expect(builder).toContain("if (emails.length === 0 || leadIds.length === 0) return;");
     expect(builder).toContain("disabled={enrolling || leadIds.length === 0 || writableTouches.length === 0}");
   });
 });
