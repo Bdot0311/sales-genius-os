@@ -8,6 +8,7 @@ import { Panel, PanelHeader, PanelBody, MetricStrip } from "@/components/dashboa
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { channelBreakdown, type ChannelActionRow, type ChannelMessageRow } from "@/lib/channel-analytics";
 import { supabase } from "@/integrations/supabase/client";
 import {
   BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell,
@@ -126,6 +127,8 @@ const Analytics = () => {
   const [deals, setDeals] = useState<DealRow[]>([]);
   const [emails, setEmails] = useState<EmailRow[]>([]);
   const [activities, setActivities] = useState<ActivityRow[]>([]);
+  const [channelActions, setChannelActions] = useState<ChannelActionRow[]>([]);
+  const [channelMessages, setChannelMessages] = useState<ChannelMessageRow[]>([]);
 
   const since = useMemo(() => new Date(Date.now() - rangeDays * 86400_000).toISOString(), [rangeDays]);
 
@@ -133,16 +136,22 @@ const Analytics = () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const [l, d, e, a] = await Promise.all([
+      const [l, d, e, a, ca, cm] = await Promise.all([
         supabase.from("leads").select("id,created_at,company_name,contact_name,contact_email,industry,source,icp_score,intent_score,fit_score,tier,pipeline_stage,lead_status,engagement_state,last_contacted_at,enrichment_status,country").eq("user_id", user.id).gte("created_at", since).order("created_at", { ascending: false }).limit(5000),
         supabase.from("deals").select("id,created_at,updated_at,title,stage,value,probability,expected_close_date,company_name").eq("user_id", user.id).limit(5000),
         supabase.from("sent_emails").select("id,created_at,sent_at,status,opened_at,replied_at,clicked_at,lead_id").eq("user_id", user.id).gte("created_at", since).limit(5000),
         supabase.from("activities").select("id,created_at,type,completed").eq("user_id", user.id).gte("created_at", since).limit(5000),
+        // WhatsApp and LinkedIn. A failed read (tables not published yet)
+        // leaves those rows at zero rather than failing the page.
+        supabase.from("channel_actions" as never).select("lead_id,kind,status").gte("created_at", since).limit(5000),
+        supabase.from("channel_messages" as never).select("lead_id,channel,direction,kind").gte("occurred_at", since).limit(5000),
       ]);
       setLeads((l.data as LeadRow[]) ?? []);
       setDeals((d.data as DealRow[]) ?? []);
       setEmails((e.data as EmailRow[]) ?? []);
       setActivities((a.data as ActivityRow[]) ?? []);
+      setChannelActions(ca.error ? [] : ((ca.data as unknown as ChannelActionRow[]) ?? []));
+      setChannelMessages(cm.error ? [] : ((cm.data as unknown as ChannelMessageRow[]) ?? []));
       setLastUpdate(new Date());
     } catch (err) {
       console.error("Analytics load error:", err);
@@ -297,6 +306,11 @@ const Analytics = () => {
       hotLeads: [...leads].sort((a, b) => (b.intent_score ?? b.icp_score ?? 0) - (a.intent_score ?? a.icp_score ?? 0)).slice(0, 10),
     };
   }, [leads, deals, emails, activities, rangeDays]);
+
+  const channelStats = useMemo(
+    () => channelBreakdown({ emails, actions: channelActions, messages: channelMessages }),
+    [emails, channelActions, channelMessages],
+  );
 
   const handleExport = async () => {
     if (!features.dataExports) { triggerGate("dataExports"); return; }
@@ -474,6 +488,39 @@ const Analytics = () => {
                 </AreaChart>
               </ResponsiveContainer>
             </PanelBody>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="Replies by channel" meta="People who wrote back, out of people contacted" />
+              <PanelBody className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Channel</TableHead>
+                      <TableHead className="text-right">Sent</TableHead>
+                      <TableHead className="text-right">People contacted</TableHead>
+                      <TableHead className="text-right">Replied</TableHead>
+                      <TableHead className="text-right">Reply rate</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {channelStats.map((row) => (
+                      <TableRow key={row.channel}>
+                        <TableCell>
+                          {row.label}
+                          {row.channel === "linkedin" && row.invites ? (
+                            <span className="ml-2 text-xs text-muted-foreground">{row.accepted} of {row.invites} invites accepted</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{row.sent}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.contacted}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.replied}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.contacted ? `${row.replyRate}%` : "No sends yet"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </PanelBody>
             </Panel>
           </TabsContent>
 
