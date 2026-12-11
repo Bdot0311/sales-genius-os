@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_RUN_MAX_TIMEOUT_MS,
   AGENT_RUN_TIMEOUT_MS,
   REPLY_USERS_PER_INVOCATION,
   alertPausesDomain,
@@ -10,6 +11,7 @@ import {
   bounceStopsLead,
   exactEmailIlikePattern,
   hasTimeForQuickWork,
+  isTimeoutError,
   isIntentionalMailboxPause,
   onDomain,
   partitionReplyUsers,
@@ -18,6 +20,7 @@ import {
   pickReplyAgent,
   replyRunTimeoutMs,
   retryAt,
+  retryAtAfterTimeout,
   sameEmail,
 } from "../../supabase/functions/_shared/agent-events";
 import { capToolsToTier, TIER_BLOCKED_TOOLS, type AgentTierId } from "../../supabase/functions/_shared/agent-tier-scope";
@@ -171,6 +174,9 @@ describe("dispatch stays inside one cron tick", () => {
     });
     expect(replyRunTimeoutMs(AGENT_RUN_TIMEOUT_MS + 5_000)).toBe(AGENT_RUN_TIMEOUT_MS);
     expect(replyRunTimeoutMs(AGENT_RUN_TIMEOUT_MS)).toBeNull();
+    // With time to spare, a reply run gets up to 80s, never past the buffer.
+    expect(replyRunTimeoutMs(88_000)).toBe(AGENT_RUN_MAX_TIMEOUT_MS);
+    expect(replyRunTimeoutMs(75_000)).toBe(70_000);
     expect(hasTimeForQuickWork(5_000)).toBe(true);
     expect(hasTimeForQuickWork(4_999)).toBe(false);
   });
@@ -230,5 +236,41 @@ describe("one notification for an alert, and the scan does not undo the pause", 
     expect(isIntentionalMailboxPause("Token refresh failed")).toBe(false);
     expect(SCAN).toContain("isIntentionalMailboxPause");
     expect(DISPATCH).toContain("agentPauseReason");
+  });
+});
+
+describe("a slow reply run is retried, not dropped", () => {
+  it("gives timeouts six tries over about ten hours", () => {
+    const now = new Date("2026-12-10T18:24:00Z");
+    expect(retryAtAfterTimeout(1, now)).toBe("2026-12-10T18:29:00.000Z");
+    expect(retryAtAfterTimeout(3, now)).toBe("2026-12-10T19:24:00.000Z");
+    expect(retryAtAfterTimeout(5, now)).toBe("2026-12-11T00:24:00.000Z");
+    expect(retryAtAfterTimeout(6, now)).toBeNull();
+    // Other errors keep the short three-try rule.
+    expect(retryAt(3, now)).toBeNull();
+  });
+
+  it("knows a timeout from an error agent-run returned", () => {
+    expect(isTimeoutError("Signal timed out.")).toBe(true);
+    expect(isTimeoutError("The operation was aborted")).toBe(true);
+    expect(isTimeoutError("agent-run 500")).toBe(false);
+  });
+
+  it("uses the timeout schedule only for an unreachable agent-run", () => {
+    expect(DISPATCH).toMatch(/timedOut \? retryAtAfterTimeout\(ev\.attempts\) : retryAt\(ev\.attempts\)/);
+    expect(DISPATCH).toMatch(/agent-run unreachable: \$\{message\}`\.slice\(0, 300\), isTimeoutError\(message\)/);
+  });
+});
+
+describe("missions paused by an old alert come back", () => {
+  const SQL = readFileSync("drizzle/migrations/0151_resume_alert_paused_missions.sql", "utf8");
+  it("resumes only missions paused for an open alert", () => {
+    expect(SQL).toMatch(/WHERE m\.status = 'paused'\s+AND m\.pause_reason = 'Paused because a deliverability alert is still open\.'/);
+    expect(SQL).toMatch(/SET status = 'active'/);
+    expect(SQL).not.toMatch(/DELETE|DROP/i);
+  });
+  it("matches the reason the old runner wrote", () => {
+    const logic = readFileSync("supabase/functions/_shared/agent-mission-logic.ts", "utf8");
+    expect(logic).toContain('"Paused because a deliverability alert is still open."');
   });
 });
