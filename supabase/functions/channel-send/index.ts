@@ -11,6 +11,7 @@ import { z } from "npm:zod@3.23.8";
 import { workspaceOwnerFor } from "../_shared/channel-gateway.ts";
 import { CHANNEL_MESSAGE_MAX, LINKEDIN_NOTE_MAX } from "../_shared/channel-steps.ts";
 import { linkedinSlug, normalizePhone } from "../_shared/channel-identity.ts";
+import { htmlToPlainText } from "../_shared/plain-text.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -104,7 +105,7 @@ serve(async (req) => {
       lead_id: lead.id,
       connection_id: conn.id,
       kind: b.kind,
-      body_text: text || null,
+      body_text: text ? htmlToPlainText(text) : null,
       source,
       status: "queued",
       run_after: new Date().toISOString(),

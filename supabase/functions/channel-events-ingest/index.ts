@@ -18,6 +18,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyGatewaySignature } from "../_shared/channel-gateway.ts";
+import { htmlToPlainText } from "../_shared/plain-text.ts";
 import { channelReplyTriage, parseIngestEvent, statusNeedsOwner, statusSentence, type IngestEvent } from "../_shared/channel-steps.ts";
 import { resolveLeadForSender } from "../_shared/channel-identity.ts";
 import { notifyChannelAccountProblem, notifyChannelReply } from "../_shared/notify-events.ts";
@@ -77,7 +78,7 @@ async function handleMessage(admin: Admin, conn: Connection, e: Extract<IngestEv
     kind: e.message_kind,
     external_thread_id: e.external_thread_id,
     external_message_id: e.external_message_id,
-    body_text: e.body_text,
+    body_text: e.body_text == null ? null : htmlToPlainText(e.body_text),
     attachments: e.attachments,
     action_id: e.action_id,
     classification: triage?.label ?? null,
@@ -149,7 +150,7 @@ async function handleActionResult(admin: Admin, conn: Connection, e: Extract<Ing
       kind: action.kind === "linkedin_connect" ? "connection_request" : "message",
       external_thread_id: e.external_thread_id,
       external_message_id: e.external_message_id ?? `action:${action.id}`,
-      body_text: action.body_text,
+      body_text: action.body_text == null ? null : htmlToPlainText(action.body_text),
       action_id: action.id,
       read: true,
       occurred_at: e.occurred_at,
