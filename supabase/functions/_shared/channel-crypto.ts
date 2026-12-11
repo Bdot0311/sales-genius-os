@@ -38,10 +38,12 @@ export function decodeKek(base64: string): Uint8Array {
 }
 
 async function aesKey(raw: Uint8Array): Promise<CryptoKey> {
-  return await subtle().importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  // Copy into a fresh ArrayBuffer-backed view: Web Crypto takes BufferSource,
+  // which a Uint8Array over ArrayBufferLike does not satisfy in Deno's types.
+  return await subtle().importKey("raw", new Uint8Array(raw), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
-function randomBytes(n: number): Uint8Array {
+function randomBytes(n: number) {
   const b = new Uint8Array(n);
   globalThis.crypto.getRandomValues(b);
   return b;
@@ -105,7 +107,7 @@ export async function open(
   joined.set(secret.auth_tag, secret.ciphertext.length);
   try {
     const plain = await subtle().decrypt(
-      { name: "AES-GCM", iv: secret.iv, additionalData: aad, tagLength: 128 },
+      { name: "AES-GCM", iv: new Uint8Array(secret.iv), additionalData: aad, tagLength: 128 },
       await aesKey(dek),
       joined,
     );
