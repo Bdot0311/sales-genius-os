@@ -96,10 +96,10 @@ export function SupportSessionBanner() {
   return (
     <div
       role="status"
-      className="fixed inset-x-0 top-0 z-[100] flex items-center justify-center gap-3 bg-amber-500 px-3 py-1.5 text-xs font-medium text-black shadow"
+      className="fixed inset-x-0 bottom-0 z-[100] flex items-center justify-center gap-3 bg-amber-500 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-xs font-medium text-black shadow sm:bottom-auto sm:top-0 sm:py-1.5"
     >
       <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">
+      <span className="min-w-0 line-clamp-2 sm:truncate">
         You're signed in as {view.label} with their support access
         {Number.isFinite(until) ? ` (until ${format(new Date(until), "MMM d, p")})` : ""}.
         Anything you do here happens in their account.
@@ -107,7 +107,7 @@ export function SupportSessionBanner() {
       <Button
         size="sm"
         variant="secondary"
-        className="h-6 gap-1 px-2 text-xs"
+        className="h-7 shrink-0 gap-1 px-2 text-xs"
         disabled={leaving}
         onClick={leave}
       >
