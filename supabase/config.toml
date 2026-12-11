@@ -153,6 +153,10 @@ project_id = "ghgfjnepvxvxrncmskys"
     # pg_cron (trigger_signal_finder) signs with the internal job key, which is
     # not a JWT; users call it signed in. resolveCaller checks both in code.
     verify_jwt = false
+  [functions.channel-events-ingest]
+    # The Channel Gateway signs every call with HMAC (CHANNEL_GATEWAY_SECRET),
+    # not a JWT. The handler refuses anything unsigned or older than 5 minutes.
+    verify_jwt = false
   [functions.dispatch-agent-events]
     # pg_cron (trigger_agent_events) signs with the internal job key. The
     # handler still requires that key or the service role.

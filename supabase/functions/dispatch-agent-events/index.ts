@@ -30,6 +30,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { corsHeaders, requireServiceRole } from "../_shared/internal-auth.ts";
+import { channelReplyTriage } from "../_shared/channel-steps.ts";
 import {
   type AgentBuild,
   DISPATCH_BUDGET_MS,
@@ -53,7 +54,7 @@ import {
 type AgentEvent = {
   id: string;
   user_id: string;
-  kind: "reply_received" | "bounce" | "deliverability_alert";
+  kind: "reply_received" | "bounce" | "deliverability_alert" | "channel_reply_received";
   ref_id: string;
   payload: Record<string, unknown> | null;
   attempts: number;
@@ -321,6 +322,39 @@ async function pauseActiveMailboxes(
   return ((data ?? []) as { id?: string }[]).map((row) => row.id).filter((id): id is string => !!id);
 }
 
+/**
+ * A lead wrote on WhatsApp or LinkedIn. channel-events-ingest already applied
+ * the reply to the lead's sequences on every channel the moment it arrived
+ * (stop, hold until a date, or nothing for an auto-reply). This labels the
+ * message for the inbox and moves the lead's stage on an unsubscribe.
+ * Drafting an answer on the same channel comes with the inbox work
+ * (multichannel part 4); until then the reply waits in the inbox for the owner.
+ */
+async function handleChannelReply(admin: SupabaseClient, ev: AgentEvent) {
+  const { data: msg, error } = await admin
+    .from("channel_messages")
+    .select("id, user_id, lead_id, channel, body_text, classification")
+    .eq("id", ev.ref_id)
+    .maybeSingle();
+  dbOrThrow(error, "channel_messages");
+  if (!msg) {
+    await finish(admin, [ev.id], "skipped", { reason: "The message is gone." });
+    return;
+  }
+  const triage = channelReplyTriage(String(msg.body_text ?? ""));
+  if (!msg.classification) {
+    const { error: labelError } = await admin
+      .from("channel_messages").update({ classification: triage.label }).eq("id", msg.id).is("classification", null);
+    dbOrThrow(labelError, "channel_messages label");
+  }
+  if (triage.label === "unsubscribe" || triage.label === "not_interested") {
+    const { error: stageError } = await admin.from("leads").update({ pipeline_stage: "not_interested" })
+      .eq("id", msg.lead_id).eq("user_id", msg.user_id);
+    dbOrThrow(stageError, "leads stage");
+  }
+  await finish(admin, [ev.id], "done", { channel: msg.channel, label: triage.label });
+}
+
 async function handleAlert(admin: SupabaseClient, ev: AgentEvent) {
   if (await eventActionExists(admin, ev.user_id, ev.id, "mailbox_paused")) {
     await finish(admin, [ev.id], "done", { already_recorded: true });
@@ -475,6 +509,7 @@ serve(async (req) => {
       try {
         if (ev.kind === "bounce") await handleBounce(admin, ev);
         else if (ev.kind === "deliverability_alert") await handleAlert(admin, ev);
+        else if (ev.kind === "channel_reply_received") await handleChannelReply(admin, ev);
         else await finish(admin, [ev.id], "skipped", { reason: "Unknown event kind." });
       } catch (e) {
         await retryLater(admin, [ev], (e as Error).message.slice(0, 300));

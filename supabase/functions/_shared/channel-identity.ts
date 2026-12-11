@@ -120,10 +120,14 @@ export interface InboundSender {
 
 /** The lead row ingest inserts when nobody matches (§2.5 step 4). No credit is charged. */
 export function autoCreatedLead(channel: IdentityChannel, ownerId: string, sender: InboundSender) {
-  const name = (sender.display_name ?? "").trim().slice(0, 200) || null;
+  // leads.contact_name and company_name are NOT NULL: fall back to what the
+  // sender is known by, and leave the company blank for the owner to fill.
+  const name = (sender.display_name ?? "").trim().slice(0, 200)
+    || (channel === "whatsapp" ? `+${sender.phone_e164 ?? sender.external_id}` : "LinkedIn contact");
   return {
     user_id: ownerId,
     contact_name: name,
+    company_name: "",
     contact_phone: channel === "whatsapp" ? `+${sender.phone_e164 ?? sender.external_id}` : null,
     linkedin_url: channel === "linkedin" ? (sender.profile_url ?? null) : null,
     source: channel === "whatsapp" ? "whatsapp_inbound" : "linkedin_inbound",
@@ -156,8 +160,8 @@ export async function resolveLeadForSender(
   ownerId: string,
   channel: IdentityChannel,
   sender: InboundSender,
-  opts: { actionId?: string | null; inboundMessage?: boolean } = {},
-): Promise<ResolvedLead> {
+  opts: { actionId?: string | null; inboundMessage?: boolean; createIfMissing?: boolean } = {},
+): Promise<ResolvedLead | null> {
   const externalId = channel === "whatsapp"
     ? (normalizePhone(sender.phone_e164 ?? sender.external_id) ?? sender.external_id)
     : sender.external_id;
@@ -240,7 +244,9 @@ export async function resolveLeadForSender(
     return r;
   }
 
-  // 4. Nobody: a new lead.
+  // 4. Nobody: a new lead, unless the caller only wants known people (a
+  // message the owner sent from their phone to someone who is not a lead).
+  if (opts.createIfMissing === false) return null;
   const { data: created, error } = await admin
     .from("leads")
     .insert(autoCreatedLead(channel, ownerId, { ...sender, external_id: externalId }))
