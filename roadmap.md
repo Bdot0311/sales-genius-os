@@ -1,5 +1,9 @@
 # GitHub update deployment — December 11, 2026
 
+- [x] Reviewed merged #536 through 08220c01 since 286dfadf. Applied pending 0153 through managed 0154, adding the human-check table, its service-only grants and the account-creation guard, plus two schema-contract fields. Live table, guard body and history rows verified. Redeployed verify-turnstile, the only changed service. Negative tests pass: a fake token earns no pass and writes no row, and an account cannot be opened without one. Positive test passes: with a live pass the account opens, then the test account and its pass were removed (0 accounts, 0 pass rows left). Preview build OK. The pass-writing path inside the service itself was exercised only through the database-side equivalent, not a real browser human check. No unrelated application or Cloudflare changes.
+
+# GitHub update deployment — December 11, 2026
+
 - [x] Reviewed merged #524 through a10b0d51 (checkout 9c5d47c1) since 3bc2df3d. Applied committed 0147 through managed checkpoint 0148; live hash/timestamp match, idempotency column, both unique indexes, schema-contract entry and RLS verified. Redeployed all 12 direct/transitive services: agent-run, calendly-webhook, channel-connect, channel-connections, channel-events-ingest, channel-send, deliverability-alerts-scan, dispatch-agent-events, inbox-sync, process-agent-jobs, process-sequence-step, sync-inboxes. All invalid-token POSTs return 401; eleven OPTIONS return 200 and signature-only ingest returns expected 405. All twelve targeted Deno checks and 73 regressions pass; 17 isolated-Postgres checks skip without their local database. No connected-channel requests, messages, agent runs or emails initiated. Authenticated read verification was unavailable (no preview session); real channel connection/send/receive remains unexercised. Preview build OK. No unrelated application or Cloudflare changes.
 
 # GitHub update deployment — December 10, 2026
