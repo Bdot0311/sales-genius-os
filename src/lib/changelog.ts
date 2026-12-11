@@ -66,6 +66,18 @@ export interface RoadmapItem {
 export const ROADMAP: RoadmapItem[] = [
   {
     /*
+     * Moved from "exploring" to "building" on Dec 11: WhatsApp and LinkedIn
+     * accounts now connect from Integrations, and the sequence and reply
+     * parts are being built. The call task from the old wording is not part
+     * of this build, so it is no longer promised here.
+     */
+    status: "building",
+    title: "Outreach on LinkedIn and WhatsApp, not only email",
+    description:
+      "Connecting a WhatsApp or LinkedIn account from Integrations is the first part. Now being built: a sequence that mixes a LinkedIn profile view and invite with your emails, their replies shown next to your email replies, and a reply on any channel stopping the rest, the way it already does for email.",
+  },
+  {
+    /*
      * This promised something that already works.
      *
      * Selecting saved leads and enriching them in one pass, with a live count
@@ -99,12 +111,6 @@ export const ROADMAP: RoadmapItem[] = [
     title: "A sending domain you never have to leave to set up",
     description:
       "Today you bring a domain you own and OutReign writes and checks its records for you. Next, the two ends either side of that: buy the domain here, and have the mailboxes on it created with their signatures, display names and warmup already running — instead of making each one by hand in Google and connecting them back one at a time.",
-  },
-  {
-    status: "exploring",
-    title: "Outreach that is not only email",
-    description:
-      "A sequence that can open with a LinkedIn connection, follow with an email, and leave a call task on the day the lead opens it — with replies on any of them stopping the rest, the way they already do for email.",
   },
   {
     status: "exploring",
