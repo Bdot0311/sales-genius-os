@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
+import { ChannelAccountsPanel } from "@/components/channels/ChannelAccountsPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -617,6 +618,14 @@ const DashboardIntegrations = () => {
             );
           })}
         </div>
+
+        {/* WhatsApp and LinkedIn are connected here, with the other tools.
+            Deliverability only shows how each account is sending. */}
+        {selectedCategory === "All" || selectedCategory === "Communication" ? (
+          <section id="channels" className="scroll-mt-20">
+            <ChannelAccountsPanel mode="manage" />
+          </section>
+        ) : null}
 
         {/*
           Connected first, then the rest.
