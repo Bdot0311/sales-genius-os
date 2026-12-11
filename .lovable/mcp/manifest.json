@@ -555,6 +555,63 @@
         "outputSchema": null
       },
       {
+        "name": "list_channel_accounts",
+        "title": "List WhatsApp and LinkedIn accounts",
+        "description": "List the WhatsApp and LinkedIn accounts connected to this workspace: status, today's usage and daily limits. Read only; connecting accounts happens in the app's Integrations page.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {}
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_channel_messages",
+        "title": "List WhatsApp and LinkedIn messages",
+        "description": "List WhatsApp and LinkedIn messages captured for this workspace, newest first. Pass lead_id for one lead's conversation, or inbound_only for replies. Read only.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "lead_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Only this lead's messages."
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "whatsapp",
+                "linkedin"
+              ],
+              "description": "Only one channel."
+            },
+            "inbound_only": {
+              "type": "boolean",
+              "description": "Only messages from leads."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Max results (default 30)."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
         "name": "list_recent_sent_emails",
         "title": "List recent sent emails",
         "description": "List the signed-in user's recently sent outbound emails with subject, recipient, status, and open/reply timestamps.",

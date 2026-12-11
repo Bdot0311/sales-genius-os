@@ -217,10 +217,60 @@ var list_recent_replies_default = defineTool4({
   }
 });
 
+// src/lib/mcp/tools/list-channel-accounts.ts
+import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@0.23.0";
+var list_channel_accounts_default = defineTool5({
+  name: "list_channel_accounts",
+  title: "List WhatsApp and LinkedIn accounts",
+  description: "List the WhatsApp and LinkedIn accounts connected to this workspace: status, today's usage and daily limits. Read only; connecting accounts happens in the app's Integrations page.",
+  inputSchema: {},
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async (_args, ctx) => {
+    if (!ctx.isAuthenticated()) return notAuthed();
+    {
+      const blocked = await planGate(ctx, "list_channel_accounts");
+      if (blocked) return blocked;
+    }
+    const { data, error } = await supabaseForUser(ctx).from("channel_connections").select("id, channel, display_name, status, status_detail, daily_limits, counters_date, counters, warmup_started_at, created_at").order("created_at", { ascending: true });
+    if (error) return err(error.message);
+    return ok(data ?? [], "accounts");
+  }
+});
+
+// src/lib/mcp/tools/list-channel-messages.ts
+import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z5 } from "npm:zod@^3.25.76";
+var list_channel_messages_default = defineTool6({
+  name: "list_channel_messages",
+  title: "List WhatsApp and LinkedIn messages",
+  description: "List WhatsApp and LinkedIn messages captured for this workspace, newest first. Pass lead_id for one lead's conversation, or inbound_only for replies. Read only.",
+  inputSchema: {
+    lead_id: z5.string().uuid().optional().describe("Only this lead's messages."),
+    channel: z5.enum(["whatsapp", "linkedin"]).optional().describe("Only one channel."),
+    inbound_only: z5.boolean().optional().describe("Only messages from leads."),
+    limit: z5.number().int().min(1).max(100).optional().describe("Max results (default 30).")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ lead_id, channel, inbound_only, limit }, ctx) => {
+    if (!ctx.isAuthenticated()) return notAuthed();
+    {
+      const blocked = await planGate(ctx, "list_channel_messages");
+      if (blocked) return blocked;
+    }
+    let q = supabaseForUser(ctx).from("channel_messages").select("id, lead_id, channel, direction, kind, body_text, classification, read, occurred_at").order("occurred_at", { ascending: false }).limit(Math.min(limit ?? 30, 100));
+    if (lead_id) q = q.eq("lead_id", lead_id);
+    if (channel) q = q.eq("channel", channel);
+    if (inbound_only) q = q.eq("direction", "inbound");
+    const { data, error } = await q;
+    if (error) return err(error.message);
+    return ok(data ?? [], "messages");
+  }
+});
+
 // src/lib/mcp/tools/list-recent-sent-emails.ts
 import { createClient as createClient6 } from "npm:@supabase/supabase-js@^2.76.1";
-import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z5 } from "npm:zod@^3.25.76";
+import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z6 } from "npm:zod@^3.25.76";
 function supabaseForUser6(ctx) {
   return createClient6(
     process.env.SUPABASE_URL,
@@ -231,12 +281,12 @@ function supabaseForUser6(ctx) {
     }
   );
 }
-var list_recent_sent_emails_default = defineTool5({
+var list_recent_sent_emails_default = defineTool7({
   name: "list_recent_sent_emails",
   title: "List recent sent emails",
   description: "List the signed-in user's recently sent outbound emails with subject, recipient, status, and open/reply timestamps.",
   inputSchema: {
-    limit: z5.number().int().min(1).max(50).optional().describe("Max results (default 20).")
+    limit: z6.number().int().min(1).max(50).optional().describe("Max results (default 20).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ limit }, ctx) => {
@@ -258,23 +308,23 @@ var list_recent_sent_emails_default = defineTool5({
 });
 
 // src/lib/mcp/tools/create-lead.ts
-import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z6 } from "npm:zod@^3.25.76";
-var create_lead_default = defineTool6({
+import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z7 } from "npm:zod@^3.25.76";
+var create_lead_default = defineTool8({
   name: "create_lead",
   title: "Create lead",
   description: "Create a new lead in OutReign for the signed-in user. At minimum a company_name is required; contact_email is strongly recommended so the lead is reachable by sequences.",
   inputSchema: {
-    company_name: z6.string().trim().min(1),
-    contact_name: z6.string().trim().optional(),
-    contact_email: z6.string().trim().email().optional(),
-    job_title: z6.string().trim().optional(),
-    company_website: z6.string().trim().optional(),
-    industry: z6.string().trim().optional(),
-    linkedin_url: z6.string().trim().optional(),
-    notes: z6.string().trim().optional(),
-    pipeline_stage: z6.enum(["new", "contacted", "no_response", "replied", "bounced", "meeting_booked", "qualified", "not_interested", "won", "lost"]).optional(),
-    source: z6.string().trim().optional().describe("Where the lead came from, e.g. 'mcp'")
+    company_name: z7.string().trim().min(1),
+    contact_name: z7.string().trim().optional(),
+    contact_email: z7.string().trim().email().optional(),
+    job_title: z7.string().trim().optional(),
+    company_website: z7.string().trim().optional(),
+    industry: z7.string().trim().optional(),
+    linkedin_url: z7.string().trim().optional(),
+    notes: z7.string().trim().optional(),
+    pipeline_stage: z7.enum(["new", "contacted", "no_response", "replied", "bounced", "meeting_booked", "qualified", "not_interested", "won", "lost"]).optional(),
+    source: z7.string().trim().optional().describe("Where the lead came from, e.g. 'mcp'")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -304,23 +354,23 @@ var create_lead_default = defineTool6({
 });
 
 // src/lib/mcp/tools/update-lead.ts
-import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z7 } from "npm:zod@^3.25.76";
-var update_lead_default = defineTool7({
+import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z8 } from "npm:zod@^3.25.76";
+var update_lead_default = defineTool9({
   name: "update_lead",
   title: "Update lead",
   description: "Update fields on an existing lead owned by the signed-in user. Pass the lead id and any subset of fields to change. Fields that are omitted are left unchanged.",
   inputSchema: {
-    id: z7.string().uuid(),
-    company_name: z7.string().trim().optional(),
-    contact_name: z7.string().trim().optional(),
-    contact_email: z7.string().trim().email().optional(),
-    job_title: z7.string().trim().optional(),
-    company_website: z7.string().trim().optional(),
-    industry: z7.string().trim().optional(),
-    linkedin_url: z7.string().trim().optional(),
-    notes: z7.string().trim().optional(),
-    pipeline_stage: z7.enum(["new", "contacted", "no_response", "replied", "bounced", "meeting_booked", "qualified", "not_interested", "won", "lost"]).optional()
+    id: z8.string().uuid(),
+    company_name: z8.string().trim().optional(),
+    contact_name: z8.string().trim().optional(),
+    contact_email: z8.string().trim().email().optional(),
+    job_title: z8.string().trim().optional(),
+    company_website: z8.string().trim().optional(),
+    industry: z8.string().trim().optional(),
+    linkedin_url: z8.string().trim().optional(),
+    notes: z8.string().trim().optional(),
+    pipeline_stage: z8.enum(["new", "contacted", "no_response", "replied", "bounced", "meeting_booked", "qualified", "not_interested", "won", "lost"]).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ id, ...patch }, ctx) => {
@@ -339,15 +389,15 @@ var update_lead_default = defineTool7({
 });
 
 // src/lib/mcp/tools/enroll-lead.ts
-import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z8 } from "npm:zod@^3.25.76";
-var enroll_lead_default = defineTool8({
+import { defineTool as defineTool10 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z9 } from "npm:zod@^3.25.76";
+var enroll_lead_default = defineTool10({
   name: "enroll_lead_in_sequence",
   title: "Enroll lead in sequence",
   description: "Enroll one of the signed-in user's leads into one of their email sequences. Creates a sequence_enrollment row with current_step=0 so the outreach worker will send step 1 next.",
   inputSchema: {
-    lead_id: z8.string().uuid(),
-    sequence_id: z8.string().uuid()
+    lead_id: z9.string().uuid(),
+    sequence_id: z9.string().uuid()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async ({ lead_id, sequence_id }, ctx) => {
@@ -382,8 +432,8 @@ var enroll_lead_default = defineTool8({
 });
 
 // src/lib/mcp/tools/send-reply.ts
-import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z9 } from "npm:zod@^3.25.76";
+import { defineTool as defineTool11 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z10 } from "npm:zod@^3.25.76";
 
 // supabase/functions/_shared/plain-text.ts
 function htmlToPlainText(raw) {
@@ -424,14 +474,14 @@ function decodeEntities(text2) {
 }
 
 // src/lib/mcp/tools/send-reply.ts
-var send_reply_default = defineTool9({
+var send_reply_default = defineTool11({
   name: "send_reply",
   title: "Queue reply to an inbox thread",
   description: "Queue an outbound reply to an existing inbox reply thread. Creates a sent_emails row in status='queued' linked to the original thread's lead so the outreach worker delivers it through the user's connected mailbox. Body is plain text; a simple HTML version is generated automatically.",
   inputSchema: {
-    reply_thread_id: z9.string().uuid().describe("id from reply_threads that this message is a reply to."),
-    body: z9.string().trim().min(1).describe("Plain text body of the reply."),
-    subject: z9.string().trim().optional().describe("Override subject. Defaults to 'Re: <original subject>'.")
+    reply_thread_id: z10.string().uuid().describe("id from reply_threads that this message is a reply to."),
+    body: z10.string().trim().min(1).describe("Plain text body of the reply."),
+    subject: z10.string().trim().optional().describe("Override subject. Defaults to 'Re: <original subject>'.")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async ({ reply_thread_id, body, subject }, ctx) => {
@@ -464,20 +514,20 @@ var send_reply_default = defineTool9({
 });
 
 // src/lib/mcp/tools/send-email.ts
-import { defineTool as defineTool10 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z10 } from "npm:zod@^3.25.76";
-var send_email_default = defineTool10({
+import { defineTool as defineTool12 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z11 } from "npm:zod@^3.25.76";
+var send_email_default = defineTool12({
   name: "send_email",
   title: "Send an email",
   description: "Send an email now from the user's connected Gmail mailbox, exactly as Outreach Studio does. Applies the app's send limits, suppression list and quality check, and logs the email to Unified Inbox. Only call after the user explicitly approves the final recipient, subject and body.",
   inputSchema: {
-    to: z10.string().email().max(320).describe("Recipient email address."),
-    subject: z10.string().trim().min(1).max(300),
-    body: z10.string().trim().min(1).max(5e4).describe("Email body (plain text or simple HTML)."),
-    lead_id: z10.string().uuid().optional().describe("Saved lead this email is for."),
-    thread_id: z10.string().max(200).optional().describe("Gmail thread id when replying in an existing conversation."),
-    mailbox_id: z10.string().uuid().optional().describe("Specific connected mailbox to send from; defaults to the most recent."),
-    append_signature: z10.boolean().optional().describe("Append the user's saved email signature.")
+    to: z11.string().email().max(320).describe("Recipient email address."),
+    subject: z11.string().trim().min(1).max(300),
+    body: z11.string().trim().min(1).max(5e4).describe("Email body (plain text or simple HTML)."),
+    lead_id: z11.string().uuid().optional().describe("Saved lead this email is for."),
+    thread_id: z11.string().max(200).optional().describe("Gmail thread id when replying in an existing conversation."),
+    mailbox_id: z11.string().uuid().optional().describe("Specific connected mailbox to send from; defaults to the most recent."),
+    append_signature: z11.boolean().optional().describe("Append the user's saved email signature.")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async ({ to, subject, body, lead_id, thread_id, mailbox_id, append_signature }, ctx) => {
@@ -503,15 +553,15 @@ var send_email_default = defineTool10({
 });
 
 // src/lib/mcp/tools/list-deals.ts
-import { defineTool as defineTool11 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z11 } from "npm:zod@^3.25.76";
-var list_deals_default = defineTool11({
+import { defineTool as defineTool13 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z12 } from "npm:zod@^3.25.76";
+var list_deals_default = defineTool13({
   name: "list_deals",
   title: "List pipeline deals",
   description: "List the signed-in user's pipeline deals, optionally filtered by stage.",
   inputSchema: {
-    limit: z11.number().int().min(1).max(100).optional(),
-    stage: z11.string().trim().optional().describe("Pipeline stage to filter by.")
+    limit: z12.number().int().min(1).max(100).optional(),
+    stage: z12.string().trim().optional().describe("Pipeline stage to filter by.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ limit, stage }, ctx) => {
@@ -530,22 +580,22 @@ var list_deals_default = defineTool11({
 });
 
 // src/lib/mcp/tools/update-deal.ts
-import { defineTool as defineTool12 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z12 } from "npm:zod@^3.25.76";
-var update_deal_default = defineTool12({
+import { defineTool as defineTool14 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z13 } from "npm:zod@^3.25.76";
+var update_deal_default = defineTool14({
   name: "update_deal",
   title: "Update deal",
   description: "Update fields on an existing pipeline deal owned by the signed-in user.",
   inputSchema: {
-    id: z12.string().uuid(),
-    title: z12.string().trim().optional(),
-    company_name: z12.string().trim().optional(),
-    contact_name: z12.string().trim().optional(),
-    value: z12.number().optional(),
-    stage: z12.string().trim().optional(),
-    probability: z12.number().int().min(0).max(100).optional(),
-    expected_close_date: z12.string().trim().optional().describe("YYYY-MM-DD"),
-    notes: z12.string().trim().optional()
+    id: z13.string().uuid(),
+    title: z13.string().trim().optional(),
+    company_name: z13.string().trim().optional(),
+    contact_name: z13.string().trim().optional(),
+    value: z13.number().optional(),
+    stage: z13.string().trim().optional(),
+    probability: z13.number().int().min(0).max(100).optional(),
+    expected_close_date: z13.string().trim().optional().describe("YYYY-MM-DD"),
+    notes: z13.string().trim().optional()
   },
   annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ id, ...patch }, ctx) => {
@@ -564,14 +614,14 @@ var update_deal_default = defineTool12({
 });
 
 // src/lib/mcp/tools/list-icp-profiles.ts
-import { defineTool as defineTool13 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z13 } from "npm:zod@^3.25.76";
-var list_icp_profiles_default = defineTool13({
+import { defineTool as defineTool15 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z14 } from "npm:zod@^3.25.76";
+var list_icp_profiles_default = defineTool15({
   name: "list_icp_profiles",
   title: "List ICP profiles",
   description: "List the signed-in user's Ideal Customer Profile definitions with their targeting fields.",
   inputSchema: {
-    limit: z13.number().int().min(1).max(50).optional()
+    limit: z14.number().int().min(1).max(50).optional()
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ limit }, ctx) => {
@@ -590,30 +640,30 @@ var list_icp_profiles_default = defineTool13({
 });
 
 // src/lib/mcp/tools/update-icp-profile.ts
-import { defineTool as defineTool14 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z14 } from "npm:zod@^3.25.76";
-var update_icp_profile_default = defineTool14({
+import { defineTool as defineTool16 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z15 } from "npm:zod@^3.25.76";
+var update_icp_profile_default = defineTool16({
   name: "update_icp_profile",
   title: "Update ICP profile",
   description: "Update fields on an existing Ideal Customer Profile owned by the signed-in user. Array fields (industries, target_titles, tech_stack, etc.) replace the previous value entirely when provided.",
   inputSchema: {
-    id: z14.string().uuid(),
-    name: z14.string().trim().optional(),
-    industries: z14.array(z14.string()).optional(),
-    target_titles: z14.array(z14.string()).optional(),
-    departments: z14.array(z14.string()).optional(),
-    seniority_levels: z14.array(z14.string()).optional(),
-    geographies: z14.array(z14.string()).optional(),
-    tech_stack: z14.array(z14.string()).optional(),
-    buying_signals: z14.array(z14.string()).optional(),
-    intent_keywords: z14.array(z14.string()).optional(),
-    pain_points: z14.array(z14.string()).optional(),
-    company_size_min: z14.number().int().optional(),
-    company_size_max: z14.number().int().optional(),
-    revenue_range: z14.string().trim().optional(),
-    value_proposition: z14.string().trim().optional(),
-    disqualifiers: z14.string().trim().optional(),
-    notes: z14.string().trim().optional()
+    id: z15.string().uuid(),
+    name: z15.string().trim().optional(),
+    industries: z15.array(z15.string()).optional(),
+    target_titles: z15.array(z15.string()).optional(),
+    departments: z15.array(z15.string()).optional(),
+    seniority_levels: z15.array(z15.string()).optional(),
+    geographies: z15.array(z15.string()).optional(),
+    tech_stack: z15.array(z15.string()).optional(),
+    buying_signals: z15.array(z15.string()).optional(),
+    intent_keywords: z15.array(z15.string()).optional(),
+    pain_points: z15.array(z15.string()).optional(),
+    company_size_min: z15.number().int().optional(),
+    company_size_max: z15.number().int().optional(),
+    revenue_range: z15.string().trim().optional(),
+    value_proposition: z15.string().trim().optional(),
+    disqualifiers: z15.string().trim().optional(),
+    notes: z15.string().trim().optional()
   },
   annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ id, ...patch }, ctx) => {
@@ -632,14 +682,14 @@ var update_icp_profile_default = defineTool14({
 });
 
 // src/lib/mcp/tools/get-agent-stats.ts
-import { defineTool as defineTool15 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z15 } from "npm:zod@^3.25.76";
-var get_agent_stats_default = defineTool15({
+import { defineTool as defineTool17 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z16 } from "npm:zod@^3.25.76";
+var get_agent_stats_default = defineTool17({
   name: "get_agent_stats",
   title: "Get AI agent stats",
   description: "Return every AI SDR agent build the signed-in user owns (name, role, enabled state, persona/tone, limits) plus recent activity: counts of agent actions in the last N days broken down by action_type, status and agent.",
   inputSchema: {
-    days: z15.number().int().min(1).max(90).optional().describe("Look-back window in days (default 7).")
+    days: z16.number().int().min(1).max(90).optional().describe("Look-back window in days (default 7).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ days }, ctx) => {
@@ -693,28 +743,28 @@ var get_agent_stats_default = defineTool15({
 });
 
 // src/lib/mcp/tools/update-agent-config.ts
-import { defineTool as defineTool16 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z16 } from "npm:zod@^3.25.76";
-var update_agent_config_default = defineTool16({
+import { defineTool as defineTool18 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z17 } from "npm:zod@^3.25.76";
+var update_agent_config_default = defineTool18({
   name: "update_agent_config",
   title: "Update AI agent config",
   description: "Update the signed-in user's AI SDR agent configuration \u2014 toggle enabled, change persona/tone/signature, adjust reply capabilities and daily limits. Creates the row if it does not yet exist.",
   inputSchema: {
-    agent_id: z16.string().uuid().optional().describe("Which agent build to update. Defaults to the primary agent."),
-    agent_name_match: z16.string().trim().optional().describe("Alternative to agent_id: match an agent by name."),
-    enabled: z16.boolean().optional(),
-    agent_name: z16.string().trim().optional(),
-    role: z16.enum(["full_cycle", "lead_gen", "outreach", "replies"]).optional(),
-    persona: z16.string().trim().optional(),
-    tone: z16.string().trim().optional(),
-    company_context: z16.string().trim().optional(),
-    signature: z16.string().trim().optional(),
-    calendly_url: z16.string().trim().optional(),
-    can_reply_interested: z16.boolean().optional(),
-    can_handle_objections: z16.boolean().optional(),
-    can_book_meetings: z16.boolean().optional(),
-    max_daily_auto_replies: z16.number().int().min(0).max(500).optional(),
-    reply_delay_minutes: z16.number().int().min(0).max(1440).optional()
+    agent_id: z17.string().uuid().optional().describe("Which agent build to update. Defaults to the primary agent."),
+    agent_name_match: z17.string().trim().optional().describe("Alternative to agent_id: match an agent by name."),
+    enabled: z17.boolean().optional(),
+    agent_name: z17.string().trim().optional(),
+    role: z17.enum(["full_cycle", "lead_gen", "outreach", "replies"]).optional(),
+    persona: z17.string().trim().optional(),
+    tone: z17.string().trim().optional(),
+    company_context: z17.string().trim().optional(),
+    signature: z17.string().trim().optional(),
+    calendly_url: z17.string().trim().optional(),
+    can_reply_interested: z17.boolean().optional(),
+    can_handle_objections: z17.boolean().optional(),
+    can_book_meetings: z17.boolean().optional(),
+    max_daily_auto_replies: z17.number().int().min(0).max(500).optional(),
+    reply_delay_minutes: z17.number().int().min(0).max(1440).optional()
   },
   annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
   handler: async (patch, ctx) => {
@@ -746,12 +796,12 @@ var update_agent_config_default = defineTool16({
 });
 
 // src/lib/mcp/tools/search-prospects.ts
-import { defineTool as defineTool17 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { defineTool as defineTool19 } from "npm:@lovable.dev/mcp-js@0.23.0";
 
 // src/lib/mcp/action-schemas.ts
-import { z as z17 } from "npm:zod@^3.25.76";
-var text = z17.string().trim().min(1).max(500);
-var list = z17.array(text).max(20).optional();
+import { z as z18 } from "npm:zod@^3.25.76";
+var text = z18.string().trim().min(1).max(500);
+var list = z18.array(text).max(20).optional();
 var prospectSearchSchema = {
   query: text.optional(),
   job_title: text.optional(),
@@ -768,14 +818,14 @@ var prospectSearchSchema = {
   exclude_titles: list,
   exclude_industries: list,
   exclude_keywords: list,
-  companies: z17.array(z17.object({ name: text.optional(), domain: text.optional() }).strict()).max(20).optional(),
+  companies: z18.array(z18.object({ name: text.optional(), domain: text.optional() }).strict()).max(20).optional(),
   seniority: text.optional(),
-  limit: z17.number().int().min(1).max(200).optional(),
-  page: z17.number().int().min(1).max(1e3).optional(),
-  cursor: z17.string().min(1).max(4e3).optional(),
-  strict: z17.boolean().optional(),
-  relax: z17.boolean().optional(),
-  exclude_seen: z17.boolean().optional()
+  limit: z18.number().int().min(1).max(200).optional(),
+  page: z18.number().int().min(1).max(1e3).optional(),
+  cursor: z18.string().min(1).max(4e3).optional(),
+  strict: z18.boolean().optional(),
+  relax: z18.boolean().optional(),
+  exclude_seen: z18.boolean().optional()
 };
 
 // src/lib/mcp/app-actions.ts
@@ -834,7 +884,7 @@ function validateAppAction(route, body) {
 }
 
 // src/lib/mcp/tools/search-prospects.ts
-var search_prospects_default = defineTool17({
+var search_prospects_default = defineTool19({
   name: "search_prospects",
   title: "Find new prospects",
   description: "Search the real B2B lead network using the app's ICP filters, result caps and daily search meter. Returns candidates without saving or sending; pass next_cursor to continue. Paid searching costs no reveal credits; enrichment does.",
@@ -847,101 +897,101 @@ var search_prospects_default = defineTool17({
 });
 
 // src/lib/mcp/tools/search-companies.ts
-import { defineTool as defineTool18 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z18 } from "npm:zod@^3.25.76";
-var search_companies_default = defineTool18({
+import { defineTool as defineTool20 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z19 } from "npm:zod@^3.25.76";
+var search_companies_default = defineTool20({
   name: "search_companies",
   title: "Find companies",
   description: "Search company names/domains using the app's free autocomplete, up to eight matches. Returns accounts, not people; nothing is saved or enriched.",
-  inputSchema: { query: z18.string().trim().min(2).max(500) },
+  inputSchema: { query: z19.string().trim().min(2).max(500) },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   handler: (input, ctx) => callAppAction(ctx, "search_companies", "search-companies", input)
 });
 
 // src/lib/mcp/tools/find-person.ts
-import { defineTool as defineTool19 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z19 } from "npm:zod@^3.25.76";
-var find_person_default = defineTool19({
+import { defineTool as defineTool21 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z20 } from "npm:zod@^3.25.76";
+var find_person_default = defineTool21({
   name: "find_person",
   title: "Look up a person",
   description: "Look up a known person by LinkedIn profile, work email or full name plus company. Uses the app's one-credit lookup and no-match refund; does not save. Use create_lead to save an approved result.",
-  inputSchema: { full_name: z19.string().trim().min(1).max(500).optional(), company: z19.string().trim().min(1).max(500).optional(), company_domain: z19.string().trim().min(1).max(500).optional(), email: z19.string().trim().email().max(320).optional(), linkedin_url: z19.string().url().max(500).optional() },
+  inputSchema: { full_name: z20.string().trim().min(1).max(500).optional(), company: z20.string().trim().min(1).max(500).optional(), company_domain: z20.string().trim().min(1).max(500).optional(), email: z20.string().trim().email().max(320).optional(), linkedin_url: z20.string().url().max(500).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) => callAppAction(ctx, "find_person", "find-person", { ...input, action: "lookup" })
 });
 
 // src/lib/mcp/tools/verify-email.ts
-import { defineTool as defineTool20 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z20 } from "npm:zod@^3.25.76";
-var verify_email_default = defineTool20({
+import { defineTool as defineTool22 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z21 } from "npm:zod@^3.25.76";
+var verify_email_default = defineTool22({
   name: "verify_email",
   title: "Check email deliverability",
   description: "Check one email through the same verifier used in search and enrichment. Returns valid, invalid, catch_all, role or unknown; only verified=true confirms a mailbox. No email is sent, no lead saved and no reveal credit charged. Account request limits apply.",
-  inputSchema: { email: z20.string().trim().min(1).max(320) },
+  inputSchema: { email: z21.string().trim().min(1).max(320) },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) => callAppAction(ctx, "verify_email", "check-lead-email", input)
 });
 
 // src/lib/mcp/tools/enrich-lead.ts
-import { defineTool as defineTool21 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z21 } from "npm:zod@^3.25.76";
-var enrich_lead_default = defineTool21({
+import { defineTool as defineTool23 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z22 } from "npm:zod@^3.25.76";
+var enrich_lead_default = defineTool23({
   name: "enrich_lead",
   title: "Enrich a saved lead",
   description: "Enrich your saved lead through the app's one-credit reveal, ownership checks and refund rules. Writes enrichment and verification results to that lead.",
-  inputSchema: { lead_id: z21.string().uuid() },
+  inputSchema: { lead_id: z22.string().uuid() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: ({ lead_id }, ctx) => callAppAction(ctx, "enrich_lead", "enrich-lead", { leadId: lead_id })
 });
 
 // src/lib/mcp/tools/score-lead.ts
-import { defineTool as defineTool22 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z22 } from "npm:zod@^3.25.76";
-var score_lead_default = defineTool22({
+import { defineTool as defineTool24 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z23 } from "npm:zod@^3.25.76";
+var score_lead_default = defineTool24({
   name: "score_lead",
   title: "Score a saved lead",
   description: "Score your saved lead against your saved ICP using the same app scorer, and store the resulting scores. Does not search or send.",
-  inputSchema: { lead_id: z22.string().uuid() },
+  inputSchema: { lead_id: z23.string().uuid() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: ({ lead_id }, ctx) => callAppAction(ctx, "score_lead", "score-lead", { leadId: lead_id })
 });
 
 // src/lib/mcp/tools/research-lead.ts
-import { defineTool as defineTool23 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z23 } from "npm:zod@^3.25.76";
-var research_lead_default = defineTool23({
+import { defineTool as defineTool25 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z24 } from "npm:zod@^3.25.76";
+var research_lead_default = defineTool25({
   name: "research_lead",
   title: "Research a saved lead",
   description: "Research your saved lead with the app's existing combined web sources and return a sourced brief. Stores research on the lead, reuses fresh results unless force=true, and never sends outreach.",
-  inputSchema: { lead_id: z23.string().uuid(), force: z23.boolean().optional() },
+  inputSchema: { lead_id: z24.string().uuid(), force: z24.boolean().optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: ({ lead_id, force }, ctx) => callAppAction(ctx, "research_lead", "research-lead", { leadId: lead_id, force: force ?? false })
 });
 
 // src/lib/mcp/tools/generate-email.ts
-import { defineTool as defineTool24 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z24 } from "npm:zod@^3.25.76";
-var generate_email_default = defineTool24({
+import { defineTool as defineTool26 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z25 } from "npm:zod@^3.25.76";
+var generate_email_default = defineTool26({
   name: "generate_email",
   title: "Generate an email draft",
   description: "Generate and save an email draft for your saved lead, grounded in your own company context. The draft appears in Outreach Studio and Unified Inbox; no message is sent.",
-  inputSchema: { lead_id: z24.string().uuid(), tone: z24.enum(["professional", "friendly", "casual", "formal"]), goal: z24.enum(["introduction", "follow-up", "meeting", "demo", "proposal"]), senderName: z24.string().max(100), businessDescription: z24.string().max(500).optional(), customInstruction: z24.string().max(8e3).optional() },
+  inputSchema: { lead_id: z25.string().uuid(), tone: z25.enum(["professional", "friendly", "casual", "formal"]), goal: z25.enum(["introduction", "follow-up", "meeting", "demo", "proposal"]), senderName: z25.string().max(100), businessDescription: z25.string().max(500).optional(), customInstruction: z25.string().max(8e3).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: ({ lead_id, ...input }, ctx) => callAppAction(ctx, "generate_email", "generate-email", { ...input, lead: { id: lead_id }, saveDraft: true })
 });
 
 // src/lib/mcp/tools/workspace-action.ts
-import { defineTool as defineTool25 } from "npm:@lovable.dev/mcp-js@0.23.0";
-import { z as z25 } from "npm:zod@^3.25.76";
-var workspace_action_default = defineTool25({
+import { defineTool as defineTool27 } from "npm:@lovable.dev/mcp-js@0.23.0";
+import { z as z26 } from "npm:zod@^3.25.76";
+var workspace_action_default = defineTool27({
   name: "workspace_action",
   title: "Manage sales workspace",
   description: "Use the app's existing account tools for ICPs, signals, sequence enrollment/status, reply classification, mailbox health/settings, deliverability alerts, email templates, objections, campaign briefs and outbound statistics. Read actions return data. Every edit returns a confirmation preview unless confirmed=true after explicit user approval. Optional agent_id preserves that build's role scope. Does not compose or directly send email.",
   inputSchema: {
-    action: z25.enum(["list_icp_profiles", "update_icp_profile", "list_signals", "refresh_signals", "list_sequence_enrollments", "update_enrollment", "update_sequence_status", "classify_reply", "list_reply_labels", "set_reply_label", "list_sending_accounts", "update_sending_account", "list_deliverability_alerts", "resolve_deliverability_alert", "list_email_templates", "save_email_template", "list_objections", "save_objection", "list_campaign_briefs", "save_campaign_brief", "get_outbound_stats"]),
-    args: z25.record(z25.unknown()).optional().describe("Action-specific fields from the workspace-actions documentation; ownership fields are never accepted."),
-    agent_id: z25.string().uuid().optional(),
-    confirmed: z25.boolean().optional().describe("True only after the user approved the exact previewed changes.")
+    action: z26.enum(["list_icp_profiles", "update_icp_profile", "list_signals", "refresh_signals", "list_sequence_enrollments", "update_enrollment", "update_sequence_status", "classify_reply", "list_reply_labels", "set_reply_label", "list_sending_accounts", "update_sending_account", "list_deliverability_alerts", "resolve_deliverability_alert", "list_email_templates", "save_email_template", "list_objections", "save_objection", "list_campaign_briefs", "save_campaign_brief", "get_outbound_stats"]),
+    args: z26.record(z26.unknown()).optional().describe("Action-specific fields from the workspace-actions documentation; ownership fields are never accepted."),
+    agent_id: z26.string().uuid().optional(),
+    confirmed: z26.boolean().optional().describe("True only after the user approved the exact previewed changes.")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: (input, ctx) => callAppAction(ctx, "workspace_action", "workspace-action", input)
@@ -978,6 +1028,8 @@ var mcp_default = defineMcp({
     search_leads_default,
     list_sequences_default,
     list_recent_replies_default,
+    list_channel_accounts_default,
+    list_channel_messages_default,
     list_recent_sent_emails_default,
     list_deals_default,
     list_icp_profiles_default,
