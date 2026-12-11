@@ -669,7 +669,7 @@ const Inbox = () => {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setChannelFilter(f.value)}
-                        className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[0.6875rem] transition-colors ${
+                        className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1.5 text-xs transition-colors ${
                           active ? "bg-muted/60 font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
