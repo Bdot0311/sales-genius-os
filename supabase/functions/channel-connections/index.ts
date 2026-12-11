@@ -72,7 +72,7 @@ serve(async (req) => {
     if (error) return json({ error: "Connections could not be read" }, 500);
     const plan = effectivePlan(sub as { plan?: string } | null);
     const limit = channelConnectionLimit(plan);
-    const list = (rows ?? []) as Array<{ channel: string }>;
+    const list = (rows ?? []) as unknown as Array<{ channel: string }>;
     const used = (c: string) => list.filter((r) => r.channel === c).length;
     return json({
       plan,
