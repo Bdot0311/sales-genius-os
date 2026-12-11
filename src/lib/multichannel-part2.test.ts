@@ -6,12 +6,25 @@ import {
   MAX_SKEW_MS,
 } from "../../supabase/functions/_shared/channel-gateway";
 import {
+  applySessionStatus,
   channelReplyTriage,
+  CHANNEL_NOT_INTERESTED_FROM,
+  CHANNEL_REPLIED_FROM,
+  connectionHoldsPlanSlot,
+  failedStartStatus,
+  gatewayStatusFromDetail,
+  isUniqueViolation,
+  matchingManualSend,
   monthNamed,
+  notInterestedStage,
   parseIngestEvent,
+  planActionResult,
   planChannelStep,
   renderChannelTemplate,
+  resumeStatusAfterPause,
+  sentMessageExternalId,
   LINKEDIN_NOTE_MAX,
+  type ManualSendRow,
 } from "../../supabase/functions/_shared/channel-steps";
 import { autoCreatedLead } from "../../supabase/functions/_shared/channel-identity";
 
@@ -98,6 +111,189 @@ describe("channel reply triage", () => {
     expect(monthNamed("try me in december", now)).toBe("2027-12-01T14:00:00.000Z");
     expect(monthNamed("nothing here", now)).toBeNull();
   });
+
+  it("treats a clear opt-out as unsubscribe", () => {
+    for (const body of [
+      "STOP",
+      "Stop.",
+      "unsubscribe",
+      "Please stop messaging me",
+      "stop texting me",
+      "Please stop sending these",
+      "remove me",
+      "leave me alone",
+      "don't message me",
+      "do not contact me",
+      "opt out",
+      "STOPALL",
+    ]) {
+      expect(channelReplyTriage(body, now).triage, body).toBe("unsubscribe");
+    }
+  });
+
+  it("does not treat a usable reply that mentions stop as an opt-out", () => {
+    for (const body of [
+      "Sure, stop by Thursday",
+      "Please don't stop sending these",
+      "Can you stop by our office Tuesday?",
+      "Don't stop the trial, we want to continue",
+      "Yes, send the contract",
+      "This looks great, let's talk",
+      "Sounds good, call me Thursday",
+    ]) {
+      expect(channelReplyTriage(body, now).label, body).toBe("reply");
+    }
+  });
+
+  it("treats a clear decline as a hard no", () => {
+    for (const body of [
+      "no thanks",
+      "No thank you",
+      "not interested",
+      "we're good",
+      "we're all set",
+      "pass on this",
+      "Thanks, but no thanks",
+    ]) {
+      expect(channelReplyTriage(body, now).triage, body).toBe("hard_no");
+    }
+  });
+
+  it("does not treat a positive sentence that shares those words as a hard no", () => {
+    for (const body of [
+      "We're good to go, send the contract",
+      "No thanks needed, happy to chat",
+      "We're good for a call next week",
+      "We're all set to sign, send the contract",
+    ]) {
+      expect(channelReplyTriage(body, now).label, body).toBe("reply");
+    }
+  });
+});
+
+describe("a hard no does not move a late pipeline stage", () => {
+  it("moves only the early stages ingest already treats as open", () => {
+    expect([...CHANNEL_REPLIED_FROM]).toEqual(["new", "contacted", "no_response"]);
+    expect([...CHANNEL_NOT_INTERESTED_FROM]).toEqual(["new", "contacted", "no_response", "replied"]);
+    for (const stage of CHANNEL_NOT_INTERESTED_FROM) {
+      expect(notInterestedStage("unsubscribe", stage)).toBe("not_interested");
+      expect(notInterestedStage("not_interested", stage)).toBe("not_interested");
+    }
+    for (const stage of ["meeting_booked", "qualified", "won", "lost", "bounced"]) {
+      expect(notInterestedStage("unsubscribe", stage), stage).toBeNull();
+      expect(notInterestedStage("not_interested", stage), stage).toBeNull();
+    }
+    expect(notInterestedStage("reply", "new")).toBeNull();
+    expect(notInterestedStage("later", "contacted")).toBeNull();
+  });
+});
+
+describe("an owner pause survives gateway status", () => {
+  const base = { channel: "whatsapp" as const, recordedGateway: null };
+
+  it("keeps paused through every gateway status, including active", () => {
+    for (const incoming of ["active", "restricted", "logged_out", "awaiting_qr", "pending_verification", "error"] as const) {
+      const decision = applySessionStatus({ ...base, current: "paused", incoming, detail: null });
+      expect(decision.status, incoming).toBe("paused");
+      expect(decision.ignore, incoming).toBe(false);
+    }
+  });
+
+  it("records a problem and alerts once, then a later active still does not resume", () => {
+    const loggedOut = applySessionStatus({ ...base, current: "paused", incoming: "logged_out", detail: "phone signed out" });
+    expect(loggedOut.status_detail).toContain("[gateway:logged_out]");
+    expect(loggedOut.alert).toBe(true);
+    expect(gatewayStatusFromDetail(loggedOut.status_detail)).toBe("logged_out");
+
+    const again = applySessionStatus({
+      ...base, current: "paused", incoming: "logged_out", detail: "phone signed out", recordedGateway: "logged_out",
+    });
+    expect(again.alert).toBe(false);
+
+    const recovered = applySessionStatus({
+      ...base, current: "paused", incoming: "active", detail: null, recordedGateway: "logged_out",
+    });
+    expect(recovered.status).toBe("paused");
+    expect(recovered.status_detail).toBeNull();
+    expect(resumeStatusAfterPause(recovered.status_detail)).toBe("active");
+  });
+
+  it("does not resume into active when the gateway reported a session that cannot send", () => {
+    expect(resumeStatusAfterPause("[gateway:logged_out] signed out")).toBe("logged_out");
+    expect(resumeStatusAfterPause("[gateway:restricted] limited")).toBe("restricted");
+    expect(resumeStatusAfterPause("[gateway:error] boom")).toBe("error");
+    expect(resumeStatusAfterPause("[gateway:awaiting_qr] scan")).toBe("awaiting_qr");
+    expect(resumeStatusAfterPause("[gateway:pending_verification] pin")).toBe("pending_verification");
+    expect(resumeStatusAfterPause(null)).toBe("active");
+    expect(resumeStatusAfterPause("Paused by you")).toBe("active");
+  });
+
+  it("leaves a disconnected account alone and still applies a status when it is not paused", () => {
+    expect(applySessionStatus({ ...base, current: "disconnected", incoming: "active", detail: null }).ignore).toBe(true);
+    const restricted = applySessionStatus({ ...base, current: "active", incoming: "restricted", detail: "limited" });
+    expect(restricted.status).toBe("restricted");
+    expect(restricted.alert).toBe(true);
+    expect(restricted.status_detail).toBe("limited");
+  });
+
+  it("records a gateway disconnect while paused as logged out, without freeing the slot", () => {
+    const dropped = applySessionStatus({ ...base, current: "paused", incoming: "disconnected", detail: null });
+    expect(dropped.status).toBe("paused");
+    expect(gatewayStatusFromDetail(dropped.status_detail)).toBe("logged_out");
+    expect(connectionHoldsPlanSlot("paused")).toBe(true);
+    expect(connectionHoldsPlanSlot("error")).toBe(true);
+    expect(connectionHoldsPlanSlot(failedStartStatus())).toBe(false);
+  });
+});
+
+describe("a manual send is idempotent while it is in flight", () => {
+  const row = (over: Partial<ManualSendRow>): ManualSendRow => ({
+    id: "a",
+    status: "queued",
+    kind: "whatsapp_message",
+    body_text: "Hello",
+    source: "manual",
+    idempotency_key: null,
+    ...over,
+  });
+
+  it("returns the in-flight row for the same body and ignores a finished one", () => {
+    expect(matchingManualSend([row({})], { kind: "whatsapp_message", body: "Hello", idempotencyKey: null })?.id).toBe("a");
+    expect(matchingManualSend([row({ status: "sent" })], { kind: "whatsapp_message", body: "Hello", idempotencyKey: null })).toBeNull();
+    expect(matchingManualSend([row({ body_text: "Other" })], { kind: "whatsapp_message", body: "Hello", idempotencyKey: null })).toBeNull();
+    expect(matchingManualSend([row({ source: "sequence" })], { kind: "whatsapp_message", body: "Hello", idempotencyKey: null })).toBeNull();
+    expect(matchingManualSend([row({ kind: "linkedin_dm" })], { kind: "whatsapp_message", body: "Hello", idempotencyKey: null })).toBeNull();
+  });
+
+  it("returns the original action for the same client key after it has been sent", () => {
+    const sent = row({ status: "sent", idempotency_key: "click-1", body_text: "Hello" });
+    expect(matchingManualSend([sent], { kind: "linkedin_dm", body: "Changed", idempotencyKey: "click-1" })?.id).toBe("a");
+  });
+
+  it("recognises the unique-violation the insert race raises", () => {
+    expect(isUniqueViolation({ code: "23505", message: "duplicate key" })).toBe(true);
+    expect(isUniqueViolation({ message: "duplicate key value violates unique constraint" })).toBe(true);
+    expect(isUniqueViolation({ code: "23514", message: "check" })).toBe(false);
+    expect(isUniqueViolation(null)).toBe(false);
+  });
+});
+
+describe("a sent action can repair a missing conversation row", () => {
+  it("writes the message before treating a sent action as a duplicate", () => {
+    expect(planActionResult("sent", true, "whatsapp_message")).toEqual({ kind: "repair_sent_message" });
+    expect(planActionResult("sent", true, "linkedin_profile_view")).toEqual({ kind: "duplicate_terminal" });
+    expect(planActionResult("claimed", true, "linkedin_dm")).toEqual({ kind: "record_sent", writeMessage: true });
+    expect(planActionResult("sending", true, "linkedin_profile_view")).toEqual({ kind: "record_sent", writeMessage: false });
+    expect(planActionResult("claimed", false, "whatsapp_message")).toEqual({ kind: "fail" });
+    expect(planActionResult("failed", true, "whatsapp_message")).toEqual({ kind: "duplicate_terminal" });
+    expect(planActionResult("cancelled", false, "linkedin_dm")).toEqual({ kind: "duplicate_terminal" });
+  });
+
+  it("retries onto the same external id when the gateway omitted one", () => {
+    expect(sentMessageExternalId(ACTION, null)).toBe(`action:${ACTION}`);
+    expect(sentMessageExternalId(ACTION, "  ")).toBe(`action:${ACTION}`);
+    expect(sentMessageExternalId(ACTION, "wamid.1")).toBe("wamid.1");
+  });
 });
 
 describe("auto-created leads", () => {
@@ -125,12 +321,40 @@ describe("wiring", () => {
     expect(src).toContain("risk_not_accepted");
     expect(src).toContain("channel_limit_reached");
   });
+  it("a failed start releases the slot and the sealed session", () => {
+    const src = read("supabase/functions/channel-connect/index.ts");
+    expect(src).toContain("releaseFailedStart");
+    expect(src).toContain('from("channel_sessions").delete()');
+    expect(src).toContain('from("channel_proxies").delete()');
+    expect(src).not.toContain('status: "error"');
+    expect(src).toContain("resumeStatusAfterPause");
+  });
   it("process-sequence-step routes non-email steps to channel_actions", () => {
     const src = read("supabase/functions/process-sequence-step/index.ts");
     expect(src).toContain("planChannelStep(nextStep");
     expect(src).toContain("channel_action_has_consent");
   });
   it("dispatch-agent-events handles channel replies", () => {
-    expect(read("supabase/functions/dispatch-agent-events/index.ts")).toContain('ev.kind === "channel_reply_received"');
+    const src = read("supabase/functions/dispatch-agent-events/index.ts");
+    expect(src).toContain('ev.kind === "channel_reply_received"');
+    expect(src).toContain("CHANNEL_NOT_INTERESTED_FROM");
+  });
+  it("ingest repairs a sent message and keeps an owner pause", () => {
+    const src = read("supabase/functions/channel-events-ingest/index.ts");
+    expect(src).toContain("planActionResult");
+    expect(src).toContain("if (error) throw new Error(`channel_messages: ${error.message}`)");
+    expect(src).toContain("applySessionStatus");
+    expect(src).toContain("CHANNEL_REPLIED_FROM");
+  });
+  it("manual sends dedupe on the in-flight unique indexes", () => {
+    const src = read("supabase/functions/channel-send/index.ts");
+    expect(src).toContain("matchingManualSend");
+    expect(src).toContain("isUniqueViolation");
+    expect(src).toContain("idempotency_key");
+    const sql = read("drizzle/migrations/0147_channel_send_idempotency.sql");
+    expect(sql).toContain("channel_actions_manual_inflight_key");
+    expect(sql).toContain("channel_actions_idempotency_key");
+    const journal = read("drizzle/migrations/meta/_journal.json");
+    expect(journal).toContain("0147_channel_send_idempotency");
   });
 });

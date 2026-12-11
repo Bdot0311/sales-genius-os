@@ -9,7 +9,15 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { z } from "npm:zod@3.23.8";
 import { workspaceOwnerFor } from "../_shared/channel-gateway.ts";
-import { CHANNEL_MESSAGE_MAX, LINKEDIN_NOTE_MAX } from "../_shared/channel-steps.ts";
+import {
+  CHANNEL_MESSAGE_MAX,
+  IN_FLIGHT_SEND_STATUSES,
+  isUniqueViolation,
+  LINKEDIN_NOTE_MAX,
+  MANUAL_SEND_SOURCES,
+  matchingManualSend,
+  type ManualSendRow,
+} from "../_shared/channel-steps.ts";
 import { linkedinSlug, normalizePhone } from "../_shared/channel-identity.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
 
@@ -26,6 +34,9 @@ const Body = z.object({
   body: z.string().max(CHANNEL_MESSAGE_MAX).default(""),
   connection_id: z.string().uuid().optional(),
   cancel_action_id: z.string().uuid().optional(),
+  // A client retry of the same click. Omitted by older callers; the in-flight
+  // body match still covers a double click that does not send one.
+  idempotency_key: z.string().trim().min(1).max(200).optional(),
 });
 
 serve(async (req) => {
@@ -100,6 +111,42 @@ serve(async (req) => {
       return json({ error: `That ${channel === "whatsapp" ? "WhatsApp" : "LinkedIn"} account is ${String(conn.status).replace(/_/g, " ")}` }, 409);
     }
 
+    const bodyText = text ? htmlToPlainText(text) : null;
+    const idempotencyKey = b.idempotency_key ?? null;
+
+    const findExisting = async () => {
+      const rows: (ManualSendRow & { run_after?: string })[] = [];
+      if (idempotencyKey) {
+        const { data } = await admin.from("channel_actions")
+          .select("id, status, run_after, kind, body_text, source, idempotency_key")
+          .eq("user_id", ownerId)
+          .eq("idempotency_key", idempotencyKey)
+          .limit(1)
+          .maybeSingle();
+        if (data) rows.push(data as ManualSendRow & { run_after: string });
+      }
+      let inflight = admin.from("channel_actions")
+        .select("id, status, run_after, kind, body_text, source, idempotency_key")
+        .eq("user_id", ownerId)
+        .eq("lead_id", lead.id)
+        .eq("kind", b.kind)
+        .in("status", [...IN_FLIGHT_SEND_STATUSES])
+        .in("source", [...MANUAL_SEND_SOURCES])
+        .order("created_at", { ascending: false })
+        .limit(1);
+      inflight = bodyText == null ? inflight.is("body_text", null) : inflight.eq("body_text", bodyText);
+      const { data } = await inflight.maybeSingle();
+      if (data) rows.push(data as ManualSendRow & { run_after: string });
+      const match = matchingManualSend(rows, { kind: b.kind, body: bodyText, idempotencyKey });
+      return match ? rows.find((row) => row.id === match.id) ?? match : null;
+    };
+
+    const queued = (row: { id: string; status: string; run_after?: string }) =>
+      json({ action: { id: row.id, status: row.status, run_after: row.run_after ?? null }, source, duplicate: true });
+
+    const existing = await findExisting();
+    if (existing) return queued(existing);
+
     const { data: action, error } = await admin.from("channel_actions").insert({
       user_id: ownerId,
       lead_id: lead.id,
@@ -109,8 +156,18 @@ serve(async (req) => {
       source,
       status: "queued",
       run_after: new Date().toISOString(),
+      idempotency_key: idempotencyKey,
     }).select("id, status, run_after").single();
-    if (error) return json({ error: "The message could not be queued" }, 500);
+    if (error) {
+      // The unique indexes close the race the lookup above can lose: two
+      // requests both see nothing queued and both insert. The loser returns
+      // the row that won.
+      if (isUniqueViolation(error)) {
+        const winner = await findExisting();
+        if (winner) return queued(winner);
+      }
+      return json({ error: "The message could not be queued" }, 500);
+    }
     return json({ action, source });
   } catch (e) {
     console.error("[channel-send] failed:", e instanceof Error ? e.name : "unknown");

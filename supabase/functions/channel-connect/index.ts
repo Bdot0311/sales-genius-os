@@ -21,7 +21,14 @@ import { channelConnectionLimit } from "../_shared/plan-limits.ts";
 import { clampDailyLimits } from "../_shared/channel-limits.ts";
 import { decodeKek, seal, sealedToRow } from "../_shared/channel-crypto.ts";
 import { CONNECTION_PUBLIC_COLUMNS, callGateway, workspaceOwnerFor } from "../_shared/channel-gateway.ts";
-import { RISK_TERMS_VERSION } from "../_shared/channel-steps.ts";
+import {
+  failedStartStatus,
+  gatewayDetailHuman,
+  resumeStatusAfterPause,
+  RISK_TERMS_VERSION,
+  statusSentence,
+  type ConnectionStatus,
+} from "../_shared/channel-steps.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -110,14 +117,45 @@ serve(async (req) => {
     const b = parsed.data;
     const ownerId = await workspaceOwnerFor(admin, user.id);
 
+    // A start that never reached a live session must not keep a plan slot, a
+    // sealed li_at cookie, or the BYOP proxy it just saved. `error` still
+    // counts toward the limit; removing the row (or leaving it disconnected)
+    // does not. The caller's error text is what the UI shows.
+    const releaseFailedStart = async (connectionId: string, proxyId: string | null, detail: string) => {
+      await admin.from("channel_sessions").delete().eq("connection_id", connectionId);
+      if (proxyId) {
+        await admin.from("channel_connections").update({ proxy_id: null, proxy_source: null }).eq("id", connectionId);
+        await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("id", proxyId);
+        await admin.from("channel_proxies").delete().eq("id", proxyId);
+      }
+      const { error } = await admin.from("channel_connections").delete().eq("id", connectionId);
+      if (!error) return;
+      await admin.from("channel_connections").update({
+        status: failedStartStatus(),
+        status_detail: detail.slice(0, 300),
+        proxy_id: null,
+        proxy_source: null,
+        qr_payload: null,
+        qr_expires_at: null,
+        worker_id: null,
+        lease_expires_at: null,
+      }).eq("id", connectionId);
+    };
+
     const ownConnection = async (id: string) => {
       const { data } = await admin
         .from("channel_connections")
-        .select("id, channel, status, worker_id")
+        .select("id, channel, status, status_detail, worker_id")
         .eq("id", id)
         .eq("user_id", ownerId)
         .maybeSingle();
-      return data as { id: string; channel: "whatsapp" | "linkedin"; status: string; worker_id: string | null } | null;
+      return data as {
+        id: string;
+        channel: "whatsapp" | "linkedin";
+        status: string;
+        status_detail: string | null;
+        worker_id: string | null;
+      } | null;
     };
 
     if (b.action === "start") {
@@ -224,7 +262,7 @@ serve(async (req) => {
         const sealed = await seal(JSON.stringify({ kind: "li_at", li_at: b.li_at }), kek, kekVersion, connectionId);
         const { error } = await admin.from("channel_sessions").upsert({ connection_id: connectionId, ...sealedToRow(sealed) });
         if (error) {
-          await admin.from("channel_connections").update({ status: "error", status_detail: "The cookie could not be saved" }).eq("id", connectionId);
+          await releaseFailedStart(connectionId, proxyId, "The cookie could not be saved");
           return json({ error: "The cookie could not be saved" }, 500);
         }
       }
@@ -237,10 +275,8 @@ serve(async (req) => {
         password: b.sign_in_method === "credentials" ? b.password : null,
       }, b.channel === "linkedin" ? 60_000 : 25_000);
       if (!gateway.ok) {
-        await admin.from("channel_connections")
-          .update({ status: "error", status_detail: gateway.error })
-          .eq("id", connectionId);
-        return json({ error: gateway.error, connection_id: connectionId }, gateway.status);
+        await releaseFailedStart(connectionId, proxyId, gateway.error);
+        return json({ error: gateway.error }, gateway.status);
       }
       const { data: row } = await admin
         .from("channel_connections").select(CONNECTION_PUBLIC_COLUMNS).eq("id", connectionId).single();
@@ -265,8 +301,18 @@ serve(async (req) => {
       if (b.action === "pause" && conn.status !== "active") {
         return json({ error: "Only an active account can be paused" }, 409);
       }
-      const status = b.action === "pause" ? "paused" : b.action === "resume" ? "active" : "disconnected";
-      const patch: Record<string, unknown> = { status, status_detail: null };
+      // Resume must not mark a session active when the gateway reported it
+      // logged out or restricted while the owner had it paused. claim only
+      // sends for `active`, so those states stay unable to send.
+      let status: ConnectionStatus = b.action === "pause" ? "paused" : b.action === "disconnect" ? "disconnected" : "active";
+      let detail: string | null = null;
+      if (b.action === "resume") {
+        status = resumeStatusAfterPause(conn.status_detail);
+        if (status !== "active") {
+          detail = gatewayDetailHuman(conn.status_detail) ?? statusSentence(conn.channel, status);
+        }
+      }
+      const patch: Record<string, unknown> = { status, status_detail: detail };
       if (b.action === "disconnect") Object.assign(patch, { qr_payload: null, worker_id: null, lease_expires_at: null });
       const { error } = await admin.from("channel_connections").update(patch).eq("id", conn.id).eq("user_id", ownerId);
       if (error) return json({ error: "The account could not be updated" }, 500);
@@ -279,8 +325,11 @@ serve(async (req) => {
         await admin.from("channel_sessions").delete().eq("connection_id", conn.id);
         await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("assigned_connection_id", conn.id);
       }
-      if (b.action !== "resume" && conn.worker_id) {
-        // Best effort: the worker also drops the session at its next lease check.
+      // Pause does not stop the session. Stopping it makes the gateway report
+      // logged_out, which Resume would then have to treat as a real logout.
+      // Sending is already held: claim and the last check both require active.
+      // Disconnect still tells the worker to drop the session.
+      if (b.action === "disconnect" && conn.worker_id) {
         await callGateway(`/sessions/${conn.id}/stop`, { connection_id: conn.id, reason: b.action });
       }
       return json({ ok: true, status });

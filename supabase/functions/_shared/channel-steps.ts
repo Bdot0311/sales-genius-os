@@ -252,6 +252,137 @@ export function statusNeedsOwner(status: ConnectionStatus): boolean {
   return status === "restricted" || status === "logged_out" || status === "error";
 }
 
+/**
+ * Statuses a gateway event must not promote an owner-paused account into.
+ * Resume lands on one of these instead of `active` when the gateway reported
+ * it while the account was paused: claim_channel_actions only sends for
+ * `active`, so a logged-out or restricted session cannot start sending again
+ * just because the owner clicked Resume.
+ */
+export const RESUME_HOLDS_GATEWAY: readonly ConnectionStatus[] = [
+  "pending", "awaiting_qr", "pending_verification", "restricted", "logged_out", "error",
+];
+
+const GATEWAY_MARK = /\[gateway:([a-z_]+)\]/;
+
+export function gatewayStatusFromDetail(detail: string | null | undefined): ConnectionStatus | null {
+  const match = String(detail ?? "").match(GATEWAY_MARK);
+  if (!match) return null;
+  return CONNECTION_STATUSES.find((status) => status === match[1]) ?? null;
+}
+
+/** Human sentence with the gateway mark removed, for a status the owner now sees directly. */
+export function gatewayDetailHuman(detail: string | null | undefined): string | null {
+  const text = String(detail ?? "").replace(/\[gateway:[a-z_]+\]\s*/g, "").trim();
+  return text || null;
+}
+
+/** status_detail while an owner pause is held. The mark is what Resume reads. */
+export function formatGatewayDetail(
+  status: ConnectionStatus,
+  detail: string | null,
+  channel: "whatsapp" | "linkedin",
+): string {
+  const human = detail?.trim() || statusSentence(channel, status);
+  return `[gateway:${status}] ${human}`;
+}
+
+export type SessionStatusDecision = {
+  /** Disconnected is the owner's choice. The gateway cannot write the row. */
+  ignore: boolean;
+  status: ConnectionStatus;
+  status_detail: string | null;
+  alert: boolean;
+  /** Which gateway status the alert is about, when alert is set. */
+  alertStatus: ConnectionStatus | null;
+  qr: "set" | "clear";
+  verification: "set" | "clear";
+};
+
+/**
+ * What one gateway session_status does to a connection.
+ *
+ * An owner pause stays `paused` for every gateway status, including `active`.
+ * Anything else used to be written over the pause, and the next `active`
+ * event then passed claim_channel_actions's `c.status = 'active'` check, so
+ * the account started sending again. The gateway's own state is kept in
+ * status_detail, and a problem status still alerts, so a logout is visible
+ * without ending the pause.
+ */
+export function applySessionStatus(input: {
+  current: ConnectionStatus;
+  incoming: ConnectionStatus;
+  detail: string | null;
+  channel: "whatsapp" | "linkedin";
+  recordedGateway: ConnectionStatus | null;
+}): SessionStatusDecision {
+  if (input.current === "disconnected") {
+    return {
+      ignore: true, status: "disconnected", status_detail: null,
+      alert: false, alertStatus: null, qr: "clear", verification: "clear",
+    };
+  }
+
+  const qr = input.incoming === "awaiting_qr" ? "set" as const : "clear" as const;
+  const verification = input.incoming === "pending_verification" ? "set" as const : "clear" as const;
+
+  if (input.current === "paused") {
+    // The gateway saying "disconnected" is the session dropping, not the
+    // owner freeing the plan slot. Record it as logged out so Resume does
+    // not turn sending back on and the row still counts as connected.
+    const recorded: ConnectionStatus = input.incoming === "disconnected" || input.incoming === "paused"
+      ? "logged_out"
+      : input.incoming;
+    if (recorded === "active") {
+      return {
+        ignore: false, status: "paused", status_detail: null,
+        alert: false, alertStatus: null, qr: "clear", verification: "clear",
+      };
+    }
+    const alert = statusNeedsOwner(recorded) && input.recordedGateway !== recorded;
+    return {
+      ignore: false,
+      status: "paused",
+      status_detail: formatGatewayDetail(recorded, input.detail, input.channel),
+      alert,
+      alertStatus: alert ? recorded : null,
+      qr,
+      verification,
+    };
+  }
+
+  const alert = statusNeedsOwner(input.incoming) && input.current !== input.incoming;
+  return {
+    ignore: false,
+    status: input.incoming,
+    status_detail: input.detail,
+    alert,
+    alertStatus: alert ? input.incoming : null,
+    qr,
+    verification,
+  };
+}
+
+/** Where Resume lands. A healthy or unknown gateway state starts sending; a problem state does not. */
+export function resumeStatusAfterPause(statusDetail: string | null | undefined): ConnectionStatus {
+  const gateway = gatewayStatusFromDetail(statusDetail);
+  if (gateway && (RESUME_HOLDS_GATEWAY as readonly string[]).includes(gateway)) return gateway;
+  return "active";
+}
+
+/**
+ * A connect that never reached a live session. `error` still counts toward
+ * the plan limit (only `disconnected` is excluded), which is how a gateway
+ * 503 used to block a one-account plan until someone disconnected the row.
+ */
+export function failedStartStatus(): "disconnected" {
+  return "disconnected";
+}
+
+export function connectionHoldsPlanSlot(status: string): boolean {
+  return status !== "disconnected";
+}
+
 /** Plain words for a status, used in the alert and the app. */
 export function statusSentence(channel: "whatsapp" | "linkedin", status: ConnectionStatus): string {
   const name = channel === "whatsapp" ? "WhatsApp" : "LinkedIn";
@@ -275,6 +406,28 @@ export type ChannelReplyTriage = {
   checkBackAt: string | null;
 };
 
+/**
+ * Stages a channel reply may label `replied`. Ingest uses this so a meeting
+ * or a won deal is not pulled backwards. `replied` itself is not in the list:
+ * it is already there.
+ */
+export const CHANNEL_REPLIED_FROM = ["new", "contacted", "no_response"] as const;
+
+/**
+ * Stages an unsubscribe or a hard no may move to `not_interested`.
+ * Includes `replied`, because ingest has just put an early lead there, and
+ * excludes meeting_booked, qualified, won and lost.
+ */
+export const CHANNEL_NOT_INTERESTED_FROM = ["new", "contacted", "no_response", "replied"] as const;
+
+export function notInterestedStage(
+  label: ChannelReplyTriage["label"],
+  stage: string,
+): "not_interested" | null {
+  if (label !== "unsubscribe" && label !== "not_interested") return null;
+  return (CHANNEL_NOT_INTERESTED_FROM as readonly string[]).includes(stage) ? "not_interested" : null;
+}
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** The first day of a month named in the text, in the future, as an ISO date. */
@@ -287,9 +440,61 @@ export function monthNamed(text: string, now = new Date()): string | null {
   return new Date(Date.UTC(year, month, 1, 14)).toISOString();
 }
 
+/**
+ * A message that is an opt-out, not a sentence that happens to contain "stop".
+ *
+ * "Sure, stop by Thursday" and "Please don't stop sending these" used to
+ * match `\bstop\b` and unsubscribe the lead. A bare STOP / unsubscribe, or
+ * "stop messaging me", still does.
+ */
+function isOptOut(text: string): boolean {
+  const bare = text.replace(/[!?.]+/g, "").replace(/\s+/g, " ").trim();
+  if (/^(please\s+)?(stop|stop all|stopall|unsubscribe|opt out|opt-out|remove me|cancel|end|quit)(\s+please)?$/.test(bare)) {
+    return true;
+  }
+  const negated = /\b(don'?t|do not|never)\s+stop\b/.test(text);
+  if (/\bstop\s+(messaging|texting|text|contacting|emailing|calling|sending)\b/.test(text)) {
+    return !negated;
+  }
+  if (/\b(unsubscribe|opt[\s-]?out|remove me|leave me alone|take me off)\b/.test(text)) {
+    return !/\b(don'?t|do not)\s+(unsubscribe|opt[\s-]?out|remove me)\b/.test(text);
+  }
+  return /\b(don'?t|do not|never)\s+(message|contact|text|email|call)\s+me\b/.test(text);
+}
+
+/**
+ * A decline, not a sentence that shares the words with one.
+ *
+ * "We're good to go, send the contract" and "No thanks needed, happy to chat"
+ * used to match `we're good` and `no thanks`.
+ */
+function isHardNo(text: string): boolean {
+  const bare = text.replace(/[!?.]+/g, "").replace(/\s+/g, " ").trim();
+  if (/^(no thanks|no thank you|not interested|we'?re good|we are good|we'?re all set|we are all set|pass on this|not for us)$/.test(bare)) {
+    return true;
+  }
+  if (/\bnot interested\b/.test(text) && !/\bnot interested,? but\b/.test(text)) return true;
+  if (/\b(no thank you|not for us|no longer interested|we'?ll pass|we will pass)\b/.test(text)) return true;
+  if (/\bpass on this\b/.test(text) && !/\bpass on this to\b/.test(text)) return true;
+  if (/\bno thanks\b/.test(text) && !/\bno thanks needed\b/.test(text)) {
+    if (/\b(happy to|let'?s|sounds good|love to|glad to)\b/.test(text)) return false;
+    return true;
+  }
+  if (/\bwe'?re good to\b|\bwe are good to\b|\bwe'?re good (?:for|with|on)\b|\bwe are good (?:for|with|on)\b/.test(text)) {
+    return false;
+  }
+  if (/\bwe'?re (?:all )?set to\b|\bwe are (?:all )?set to\b/.test(text)) return false;
+  if (/\bwe'?re good\b|\bwe are good\b/.test(text)) {
+    if (/\b(send|contract|go ahead|let'?s|sounds good)\b/.test(text)) return false;
+    return true;
+  }
+  if (/\bwe'?re all set\b|\bwe are all set\b/.test(text)) return true;
+  return false;
+}
+
 export function channelReplyTriage(body: string, now = new Date()): ChannelReplyTriage {
   const t = body.toLowerCase().replace(/\s+/g, " ").trim();
-  if (/\b(stop|unsubscribe|remove me|don'?t (message|contact|text) me|leave me alone)\b/.test(t)) {
+  if (isOptOut(t)) {
     return { label: "unsubscribe", triage: "unsubscribe", checkBackAt: null };
   }
   if (/\b(auto(matic)?[ -]?reply|out of (the )?office|on (vacation|holiday|leave) until)\b/.test(t)) {
@@ -303,8 +508,79 @@ export function channelReplyTriage(body: string, now = new Date()): ChannelReply
       : null);
     return { label: "later", triage: "soft_no", checkBackAt: later };
   }
-  if (/\b(not interested|no thanks|no thank you|we'?re (all )?set|we'?re good|pass on this)\b/.test(t)) {
+  if (isHardNo(t)) {
     return { label: "not_interested", triage: "hard_no", checkBackAt: null };
   }
   return { label: "reply", triage: "reply", checkBackAt: null };
+}
+
+// ---------------------------------------------------------------------------
+// Manual sends. A double click inserts two queued rows and the lead gets the
+// same WhatsApp or LinkedIn message twice. The in-flight statuses are the
+// window: a clock cannot be a partial unique index (now() is not immutable),
+// and once the first action has left these statuses the same text may be
+// queued again. An idempotency key matches in any status, so a client retry
+// after the send still returns the original row.
+// ---------------------------------------------------------------------------
+
+export const IN_FLIGHT_SEND_STATUSES = ["queued", "claimed", "sending"] as const;
+export const MANUAL_SEND_SOURCES = ["manual", "inbox_reply"] as const;
+
+export type ManualSendRow = {
+  id: string;
+  status: string;
+  kind: string;
+  body_text: string | null;
+  source: string;
+  idempotency_key: string | null;
+};
+
+export function matchingManualSend(
+  rows: readonly ManualSendRow[],
+  incoming: { kind: string; body: string | null; idempotencyKey: string | null },
+): ManualSendRow | null {
+  if (incoming.idempotencyKey) {
+    const byKey = rows.find((row) => row.idempotency_key === incoming.idempotencyKey);
+    if (byKey) return byKey;
+  }
+  const body = incoming.body ?? "";
+  return rows.find((row) =>
+    (IN_FLIGHT_SEND_STATUSES as readonly string[]).includes(row.status)
+    && (MANUAL_SEND_SOURCES as readonly string[]).includes(row.source)
+    && row.kind === incoming.kind
+    && (row.body_text ?? "") === body
+  ) ?? null;
+}
+
+export function isUniqueViolation(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === "23505" || /23505|duplicate key/i.test(error.message ?? "");
+}
+
+// ---------------------------------------------------------------------------
+// A finished send. Marking the action `sent` and then ignoring a failed
+// channel_messages upsert lost the message: the gateway's retry saw `sent`
+// and returned duplicate before writing it. The message is written for a
+// fresh success and again when the action is already `sent`.
+// ---------------------------------------------------------------------------
+
+export type ActionResultPlan =
+  | { kind: "duplicate_terminal" }
+  | { kind: "repair_sent_message" }
+  | { kind: "fail" }
+  | { kind: "record_sent"; writeMessage: boolean };
+
+export function planActionResult(status: string, ok: boolean, kind: string): ActionResultPlan {
+  if (status === "sent") {
+    return kind === "linkedin_profile_view" ? { kind: "duplicate_terminal" } : { kind: "repair_sent_message" };
+  }
+  if (status === "failed" || status === "cancelled" || status === "skipped") return { kind: "duplicate_terminal" };
+  if (!ok) return { kind: "fail" };
+  return { kind: "record_sent", writeMessage: kind !== "linkedin_profile_view" };
+}
+
+/** The id the conversation row is stored under. A missing provider id still retries onto the same row. */
+export function sentMessageExternalId(actionId: string, externalMessageId: string | null | undefined): string {
+  const id = externalMessageId?.trim();
+  return id ? id : `action:${actionId}`;
 }

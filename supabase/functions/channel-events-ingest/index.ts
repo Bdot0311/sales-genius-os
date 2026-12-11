@@ -19,7 +19,19 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyGatewaySignature } from "../_shared/channel-gateway.ts";
 import { htmlToPlainText } from "../_shared/plain-text.ts";
-import { channelReplyTriage, parseIngestEvent, statusNeedsOwner, statusSentence, type IngestEvent } from "../_shared/channel-steps.ts";
+import {
+  applySessionStatus,
+  channelReplyTriage,
+  CHANNEL_REPLIED_FROM,
+  CONNECTION_STATUSES,
+  gatewayStatusFromDetail,
+  parseIngestEvent,
+  planActionResult,
+  sentMessageExternalId,
+  statusSentence,
+  type ConnectionStatus,
+  type IngestEvent,
+} from "../_shared/channel-steps.ts";
 import { resolveLeadForSender } from "../_shared/channel-identity.ts";
 import { notifyChannelAccountProblem, notifyChannelReply } from "../_shared/notify-events.ts";
 
@@ -28,14 +40,21 @@ const json = (body: unknown, status = 200) =>
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
-type Connection = { id: string; user_id: string; channel: "whatsapp" | "linkedin"; status: string; display_name: string | null };
+type Connection = {
+  id: string;
+  user_id: string;
+  channel: "whatsapp" | "linkedin";
+  status: string;
+  status_detail: string | null;
+  display_name: string | null;
+};
 
 const MAX_EVENTS = 100;
 
 async function loadConnection(admin: Admin, id: string, cache: Map<string, Connection | null>) {
   if (cache.has(id)) return cache.get(id)!;
   const { data } = await admin.from("channel_connections")
-    .select("id, user_id, channel, status, display_name").eq("id", id).maybeSingle();
+    .select("id, user_id, channel, status, status_detail, display_name").eq("id", id).maybeSingle();
   cache.set(id, (data as Connection | null) ?? null);
   return cache.get(id)!;
 }
@@ -52,7 +71,10 @@ async function handleMessage(admin: Admin, conn: Connection, e: Extract<IngestEv
   if (!resolved) return { ignored: "not a lead" };
 
   const isReply = inbound && e.message_kind === "message";
-  const triage = isReply ? channelReplyTriage(e.body_text ?? "") : null;
+  // Classify the plain text the row stores, so a tag in the gateway body
+  // cannot hide or invent an opt-out.
+  const plainBody = e.body_text == null ? "" : htmlToPlainText(e.body_text);
+  const triage = isReply ? channelReplyTriage(plainBody) : null;
   if (triage) {
     // Stop every channel before anything is stored, so a failure here is
     // retried with the event instead of leaving a stored reply that never
@@ -103,15 +125,45 @@ async function handleMessage(admin: Admin, conn: Connection, e: Extract<IngestEv
       .update({ pipeline_stage: "replied" })
       .eq("id", resolved.lead_id)
       .eq("user_id", conn.user_id)
-      .in("pipeline_stage", ["new", "contacted", "no_response"]);
+      .in("pipeline_stage", [...CHANNEL_REPLIED_FROM]);
     const { data: lead } = await admin.from("leads").select("contact_name").eq("id", resolved.lead_id).maybeSingle();
     await notifyChannelReply(conn.user_id, {
       channel: conn.channel,
       name: lead?.contact_name ?? e.sender.display_name,
-      preview: e.body_text,
+      preview: plainBody || null,
     });
   }
   return { lead_id: resolved.lead_id, created_lead: resolved.method === "auto_created" };
+}
+
+async function writeSentMessage(
+  admin: Admin,
+  conn: Connection,
+  action: { id: string; user_id: string; lead_id: string; kind: string; text: string | null },
+  e: Extract<IngestEvent, { type: "action_result" }>,
+) {
+  const { data: identity } = await admin.from("lead_channel_identities")
+    .select("id").eq("user_id", action.user_id).eq("lead_id", action.lead_id).eq("channel", conn.channel)
+    .limit(1).maybeSingle();
+  const { error } = await admin.from("channel_messages").upsert({
+    user_id: action.user_id,
+    lead_id: action.lead_id,
+    connection_id: conn.id,
+    identity_id: identity?.id ?? null,
+    channel: conn.channel,
+    direction: "outbound",
+    kind: action.kind === "linkedin_connect" ? "connection_request" : "message",
+    external_thread_id: e.external_thread_id,
+    external_message_id: sentMessageExternalId(action.id, e.external_message_id),
+    body_text: action.text == null ? null : htmlToPlainText(action.text),
+    action_id: action.id,
+    read: true,
+    occurred_at: e.occurred_at,
+  }, { onConflict: "connection_id,external_message_id", ignoreDuplicates: true });
+  // A failure here must fail the event. Returning success used to leave the
+  // action `sent` with no conversation row, and the retry took the duplicate
+  // path and never wrote it.
+  if (error) throw new Error(`channel_messages: ${error.message}`);
 }
 
 async function handleActionResult(admin: Admin, conn: Connection, e: Extract<IngestEvent, { type: "action_result" }>) {
@@ -119,67 +171,74 @@ async function handleActionResult(admin: Admin, conn: Connection, e: Extract<Ing
     .select("id, user_id, lead_id, kind, body_text, status, connection_id")
     .eq("id", e.action_id).eq("connection_id", conn.id).maybeSingle();
   if (!action) return { ignored: "unknown action" };
-  if (["sent", "failed", "cancelled", "skipped"].includes(action.status)) return { duplicate: true };
+
+  const plan = planActionResult(action.status, e.ok, action.kind);
+  // Already sent: still write the message. ignoreDuplicates makes a second
+  // write a no-op when the first one landed, and an insert when it did not.
+  if (plan.kind === "repair_sent_message") {
+    await writeSentMessage(admin, conn, { ...action, text: action.body_text }, e);
+    return { duplicate: true, repaired: true };
+  }
+  if (plan.kind === "duplicate_terminal") return { duplicate: true };
 
   const now = new Date().toISOString();
-  if (!e.ok) {
-    await admin.from("channel_actions")
+  if (plan.kind === "fail") {
+    const { error } = await admin.from("channel_actions")
       .update({ status: "failed", completed_at: now, error_message: e.error ?? "The send failed" })
       .eq("id", action.id).in("status", ["claimed", "sending"]);
+    if (error) throw new Error(`channel_actions: ${error.message}`);
     return { failed: true };
   }
-  const { data: updated } = await admin.from("channel_actions")
+
+  if (plan.writeMessage) await writeSentMessage(admin, conn, { ...action, text: action.body_text }, e);
+  const { data: updated, error: updateError } = await admin.from("channel_actions")
     .update({ status: "sent", completed_at: e.occurred_at, external_message_id: e.external_message_id, error_message: null })
     .eq("id", action.id).in("status", ["claimed", "sending"]).select("id");
+  if (updateError) throw new Error(`channel_actions: ${updateError.message}`);
   if (!updated?.length) return { duplicate: true };
   const { error: countError } = await admin.rpc("channel_record_action", { p_connection_id: conn.id, p_kind: action.kind });
   if (countError) console.error("[channel-events-ingest] counter failed:", countError.message);
 
-  // The sent message joins the conversation. A profile view leaves no message.
-  if (action.kind !== "linkedin_profile_view") {
-    const { data: identity } = await admin.from("lead_channel_identities")
-      .select("id").eq("user_id", action.user_id).eq("lead_id", action.lead_id).eq("channel", conn.channel)
-      .limit(1).maybeSingle();
-    await admin.from("channel_messages").upsert({
-      user_id: action.user_id,
-      lead_id: action.lead_id,
-      connection_id: conn.id,
-      identity_id: identity?.id ?? null,
-      channel: conn.channel,
-      direction: "outbound",
-      kind: action.kind === "linkedin_connect" ? "connection_request" : "message",
-      external_thread_id: e.external_thread_id,
-      external_message_id: e.external_message_id ?? `action:${action.id}`,
-      body_text: action.body_text == null ? null : htmlToPlainText(action.body_text),
-      action_id: action.id,
-      read: true,
-      occurred_at: e.occurred_at,
-    }, { onConflict: "connection_id,external_message_id", ignoreDuplicates: true });
-  }
   await admin.from("leads")
     .update({ last_contacted_at: e.occurred_at })
     .eq("id", action.lead_id).eq("user_id", action.user_id);
   return { sent: true };
 }
 
+function knownStatus(status: string): ConnectionStatus {
+  return CONNECTION_STATUSES.find((item) => item === status) ?? "error";
+}
+
+function sessionPatch(conn: Connection, incoming: ConnectionStatus, detail: string | null) {
+  return applySessionStatus({
+    current: knownStatus(conn.status),
+    incoming,
+    detail,
+    channel: conn.channel,
+    recordedGateway: gatewayStatusFromDetail(conn.status_detail),
+  });
+}
+
 async function handleSessionStatus(admin: Admin, conn: Connection, e: Extract<IngestEvent, { type: "session_status" }>) {
-  // The owner's choice wins: a paused or disconnected account is not revived by the gateway.
-  if (conn.status === "disconnected" || (conn.status === "paused" && e.status === "active")) {
-    return { ignored: `connection is ${conn.status}` };
-  }
+  const decision = sessionPatch(conn, e.status, e.detail);
+  // Disconnected is the owner's choice. A paused account stays paused for
+  // every gateway status, including active; the gateway state is recorded
+  // beside the pause so Resume can see a logout.
+  if (decision.ignore) return { ignored: `connection is ${conn.status}` };
+
   const patch: Record<string, unknown> = {
-    status: e.status,
-    status_detail: e.detail,
+    status: decision.status,
+    status_detail: decision.status_detail,
     last_heartbeat_at: new Date().toISOString(),
   };
-  if (e.status === "awaiting_qr") {
+  if (decision.qr === "set") {
     patch.qr_payload = e.qr_payload;
     patch.qr_expires_at = new Date(Date.now() + 60_000).toISOString();
   } else {
     patch.qr_payload = null;
     patch.qr_expires_at = null;
   }
-  if (e.status === "pending_verification") {
+  if (decision.verification === "set") {
     patch.verification_kind = e.verification_kind;
     patch.verification_expires_at = new Date(Date.now() + 10 * 60_000).toISOString();
   } else {
@@ -190,23 +249,38 @@ async function handleSessionStatus(admin: Admin, conn: Connection, e: Extract<In
   if (e.display_name) patch.display_name = e.display_name;
   const { error } = await admin.from("channel_connections").update(patch).eq("id", conn.id);
   if (error) {
-    // Same account connected twice in one workspace.
+    // Same account connected twice in one workspace. This must not lift an
+    // owner pause: status `error` would accept a later `active` event.
     if (/channel_connections_account_key/.test(error.message)) {
+      const duplicate = sessionPatch(conn, "error", "This account is already connected in this workspace");
       await admin.from("channel_connections")
-        .update({ status: "error", status_detail: "This account is already connected in this workspace", qr_payload: null })
+        .update({
+          status: duplicate.status,
+          status_detail: duplicate.status_detail,
+          qr_payload: null,
+          qr_expires_at: null,
+        })
         .eq("id", conn.id);
+      if (duplicate.alert && duplicate.alertStatus) {
+        await notifyChannelAccountProblem(conn.user_id, {
+          connectionId: conn.id,
+          title: statusSentence(conn.channel, duplicate.alertStatus),
+          detail: conn.display_name ? `Account: ${conn.display_name}` : "Open Settings to reconnect it.",
+        });
+      }
       return { duplicate_account: true };
     }
     throw new Error(`channel_connections: ${error.message}`);
   }
-  if (statusNeedsOwner(e.status) && conn.status !== e.status) {
+  if (decision.alert && decision.alertStatus) {
+    const who = conn.display_name ? `Account: ${conn.display_name}` : "Open Settings to reconnect it.";
     await notifyChannelAccountProblem(conn.user_id, {
       connectionId: conn.id,
-      title: statusSentence(conn.channel, e.status),
-      detail: conn.display_name ? `Account: ${conn.display_name}` : "Open Settings to reconnect it.",
+      title: statusSentence(conn.channel, decision.alertStatus),
+      detail: conn.status === "paused" ? `${who} It stays paused until you resume it.` : who,
     });
   }
-  return { status: e.status };
+  return { status: decision.status };
 }
 
 serve(async (req) => {

@@ -30,7 +30,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { corsHeaders, requireServiceRole } from "../_shared/internal-auth.ts";
-import { channelReplyTriage } from "../_shared/channel-steps.ts";
+import { channelReplyTriage, CHANNEL_NOT_INTERESTED_FROM } from "../_shared/channel-steps.ts";
 import {
   type AgentBuild,
   DISPATCH_BUDGET_MS,
@@ -347,9 +347,12 @@ async function handleChannelReply(admin: SupabaseClient, ev: AgentEvent) {
       .from("channel_messages").update({ classification: triage.label }).eq("id", msg.id).is("classification", null);
     dbOrThrow(labelError, "channel_messages label");
   }
+  // Only early stages move. A meeting, a qualified deal or a win stays where
+  // the owner put it; "not interested" used to overwrite those unconditionally.
   if (triage.label === "unsubscribe" || triage.label === "not_interested") {
     const { error: stageError } = await admin.from("leads").update({ pipeline_stage: "not_interested" })
-      .eq("id", msg.lead_id).eq("user_id", msg.user_id);
+      .eq("id", msg.lead_id).eq("user_id", msg.user_id)
+      .in("pipeline_stage", [...CHANNEL_NOT_INTERESTED_FROM]);
     dbOrThrow(stageError, "leads stage");
   }
   await finish(admin, [ev.id], "done", { channel: msg.channel, label: triage.label });
