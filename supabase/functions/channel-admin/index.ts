@@ -149,7 +149,8 @@ serve(async (req) => {
         if (error) return json({ error: `${table}: ${error.message}`, rewrapped }, 500);
         if (!rows?.length) break;
         let progressed = false;
-        for (const row of rows as Record<string, unknown>[]) {
+        // The select string is built from idColumn, so the typed client cannot parse it.
+        for (const row of rows as unknown as Record<string, unknown>[]) {
           const id = String(row[idColumn]);
           const sealed = rowToSealed(row as never);
           const next = await rewrap(sealed, kekFor(ring, sealed.key_version), ring.current.kek, ring.current.version, id);
