@@ -67,9 +67,30 @@ export type GatewayResult = { ok: true; data: Record<string, unknown> } | { ok: 
  * POST to a private gateway route. The body may hold a password or a cookie,
  * so nothing here logs it and an error never echoes it back.
  */
-export async function callGateway(path: string, payload: Record<string, unknown>, timeoutMs = 25_000): Promise<GatewayResult> {
-  const base = (Deno.env.get("CHANNEL_GATEWAY_URL") ?? "").replace(/\/+$/, "");
+/**
+ * The env var holding a pool's gateway address: CHANNEL_GATEWAY_URL for the
+ * shared pool, CHANNEL_GATEWAY_URL_<POOL> for any other (agency →
+ * CHANNEL_GATEWAY_URL_AGENCY). Only a replica of a connection's own pool can
+ * lease it, so connect, verification and stop must reach that pool's gateway.
+ */
+export function gatewayUrlVar(pool: string | null | undefined): string {
+  const p = String(pool ?? "shared").trim().toLowerCase();
+  if (!p || p === "shared") return "CHANNEL_GATEWAY_URL";
+  return `CHANNEL_GATEWAY_URL_${p.replace(/[^a-z0-9]+/g, "_").toUpperCase()}`;
+}
+
+export async function callGateway(
+  path: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 25_000,
+  pool: string | null = "shared",
+): Promise<GatewayResult> {
+  const urlVar = gatewayUrlVar(pool);
+  const base = (Deno.env.get(urlVar) ?? "").replace(/\/+$/, "");
   const secret = Deno.env.get("CHANNEL_GATEWAY_SECRET") ?? "";
+  if (!base && urlVar !== "CHANNEL_GATEWAY_URL") {
+    return { ok: false, status: 503, error: "The gateway for this workspace isn't running yet. Try again later." };
+  }
   if (!base || !secret) {
     return { ok: false, status: 503, error: "The channel gateway is not set up yet" };
   }

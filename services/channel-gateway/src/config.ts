@@ -18,6 +18,9 @@ export interface GatewayConfig {
   gatewaySecret: string;
   kekBase64: string;
   kekVersion: number;
+  /** During a KEK rotation: the key before it, to open rows not yet re-wrapped. */
+  kekPreviousBase64?: string;
+  kekPreviousVersion?: number;
   ingestUrl: string;
   dbUrl: string;
   workerId: string;
@@ -36,6 +39,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     gatewaySecret: required("CHANNEL_GATEWAY_SECRET"),
     kekBase64: required("CHANNEL_KEK"),
     kekVersion: num(env.CHANNEL_KEK_VERSION, 1),
+    kekPreviousBase64: env.CHANNEL_KEK_PREVIOUS || undefined,
+    kekPreviousVersion: env.CHANNEL_KEK_PREVIOUS_VERSION ? num(env.CHANNEL_KEK_PREVIOUS_VERSION, 0) : undefined,
     ingestUrl: env.CHANNEL_INGEST_URL || `${supabaseUrl}/functions/v1/channel-events-ingest`,
     // All database access goes through this signed function; no service role key here.
     dbUrl: env.CHANNEL_DB_URL || `${supabaseUrl}/functions/v1/channel-gateway-db`,

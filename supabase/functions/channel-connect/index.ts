@@ -145,7 +145,7 @@ serve(async (req) => {
     const ownConnection = async (id: string) => {
       const { data } = await admin
         .from("channel_connections")
-        .select("id, channel, status, status_detail, worker_id")
+        .select("id, channel, status, status_detail, worker_id, worker_pool")
         .eq("id", id)
         .eq("user_id", ownerId)
         .maybeSingle();
@@ -155,6 +155,7 @@ serve(async (req) => {
         status: string;
         status_detail: string | null;
         worker_id: string | null;
+        worker_pool: string | null;
       } | null;
     };
 
@@ -267,13 +268,17 @@ serve(async (req) => {
         }
       }
 
+      // The insert trigger put the row in its workspace's pool (agency for
+      // Agency, an admin's grant, else shared); only that pool can lease it.
+      const { data: pooled } = await admin.from("channel_connections").select("worker_pool").eq("id", connectionId).maybeSingle();
+      const pool = (pooled as { worker_pool?: string } | null)?.worker_pool ?? "shared";
       const gateway = await callGateway(`/connect/${b.channel}`, {
         connection_id: connectionId,
         sign_in_method: b.sign_in_method,
         phone_number: b.phone_number ?? null,
         email: b.sign_in_method === "credentials" ? b.email : null,
         password: b.sign_in_method === "credentials" ? b.password : null,
-      }, b.channel === "linkedin" ? 60_000 : 25_000);
+      }, b.channel === "linkedin" ? 60_000 : 25_000, pool);
       if (!gateway.ok) {
         await releaseFailedStart(connectionId, proxyId, gateway.error);
         return json({ error: gateway.error }, gateway.status);
@@ -287,7 +292,7 @@ serve(async (req) => {
       const conn = await ownConnection(b.connection_id);
       if (!conn) return json({ error: "Connection not found" }, 404);
       if (conn.status !== "pending_verification") return json({ error: "This account isn't waiting for a code" }, 409);
-      const gateway = await callGateway(`/connect/${conn.id}/verification`, { connection_id: conn.id, code: b.code }, 60_000);
+      const gateway = await callGateway(`/connect/${conn.id}/verification`, { connection_id: conn.id, code: b.code }, 60_000, conn.worker_pool);
       if (!gateway.ok) return json({ error: gateway.error }, gateway.status);
       return json({ ok: true });
     }
@@ -330,7 +335,7 @@ serve(async (req) => {
       // Sending is already held: claim and the last check both require active.
       // Disconnect still tells the worker to drop the session.
       if (b.action === "disconnect" && conn.worker_id) {
-        await callGateway(`/sessions/${conn.id}/stop`, { connection_id: conn.id, reason: b.action });
+        await callGateway(`/sessions/${conn.id}/stop`, { connection_id: conn.id, reason: b.action }, 25_000, conn.worker_pool);
       }
       return json({ ok: true, status });
     }
