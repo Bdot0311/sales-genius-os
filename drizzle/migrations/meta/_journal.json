@@ -1135,6 +1135,13 @@
       "when": 1797050396959,
       "tag": "0161_apply_whatsapp_cloud_api",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797050456959,
+      "tag": "0162_managed_proxies",
+      "breakpoints": true
     }
   ]
 }

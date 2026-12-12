@@ -2848,6 +2848,7 @@ export type Database = {
           ciphertext: string
           country_code: string
           created_at: string
+          expires_at: string | null
           healthy: boolean
           host_hint: string | null
           id: string
@@ -2857,6 +2858,8 @@ export type Database = {
           last_checked_at: string | null
           last_exit_ip: unknown
           protocol: string
+          provider: string | null
+          provider_order_id: string | null
           source: string
           sticky_session: string | null
           user_id: string | null
@@ -2869,6 +2872,7 @@ export type Database = {
           ciphertext: string
           country_code: string
           created_at?: string
+          expires_at?: string | null
           healthy?: boolean
           host_hint?: string | null
           id?: string
@@ -2878,6 +2882,8 @@ export type Database = {
           last_checked_at?: string | null
           last_exit_ip?: unknown
           protocol: string
+          provider?: string | null
+          provider_order_id?: string | null
           source: string
           sticky_session?: string | null
           user_id?: string | null
@@ -2889,6 +2895,7 @@ export type Database = {
           ciphertext?: string
           country_code?: string
           created_at?: string
+          expires_at?: string | null
           healthy?: boolean
           host_hint?: string | null
           id?: string
@@ -2898,6 +2905,8 @@ export type Database = {
           last_checked_at?: string | null
           last_exit_ip?: unknown
           protocol?: string
+          provider?: string | null
+          provider_order_id?: string | null
           source?: string
           sticky_session?: string | null
           user_id?: string | null

@@ -20,6 +20,7 @@ import { trackBusinessEvent } from "./heycatch.ts";
 import { captureServerEvent } from "./posthog.ts";
 import { DUNNING, dunningStage, shouldAlertForFailure, graceEndsAt, recoveryEndsAt } from "./dunning-policy.ts";
 import { isStripePaidStatus, stripePlanFor } from "./stripe-entitlement.ts";
+import { isManagedProxyOnlyInvoice, renewManagedProxiesForInvoice } from "./managed-proxy-service.ts";
 
 /**
  * The permanent end of a failed-payment run: cancel in Stripe so the card is
@@ -795,6 +796,14 @@ export async function processStripeEvent(
     const planDetails = stripePlanFor(sub.items.data, PRICE_TO_PLAN, PRODUCT_TO_PLAN);
     if (!planDetails) throw new Error('Unrecognized Stripe base plan');
 
+    // Adding or removing a managed proxy mid-cycle bills a prorated invoice
+    // with only proxy lines. It pays for the proxy, not a new plan period, so
+    // it must not grant or roll over a month of credits.
+    if (await isManagedProxyOnlyInvoice(stripe, invoice)) {
+      log("invoice.paid for managed proxies only, plan untouched", { invoiceId: invoice.id });
+      return;
+    }
+
     // Monthly growth, pro, and agency roll unused credits forward. That add
     // has to happen on the locked row. Reading the balance here and sending
     // an absolute number let a second invoice, a top-up, or a search debit
@@ -828,6 +837,23 @@ export async function processStripeEvent(
       return;
     }
     await resetDunningState(supabase, userId);
+
+    // Managed proxies: the period this invoice paid for renews the
+    // workspace's held addresses at ProxyWing. Reported, never thrown, so a
+    // proxy problem can't replay the plan side of this invoice.
+    try {
+      const renewal = await renewManagedProxiesForInvoice(supabase, sub, userId, invoice.id ?? event.id, period.endSec);
+      if (renewal.failed > 0) {
+        await logSystemAlert({
+          category: "managed_proxy_renewal", severity: "error",
+          message: `${renewal.failed} managed prox${renewal.failed === 1 ? "y" : "ies"} could not be renewed at ProxyWing (check the ProxyWing balance)`,
+          details: { user_id: userId, invoice_id: invoice.id, renewed: renewal.renewed, failed: renewal.failed },
+          related_entity: invoice.id,
+        });
+      }
+    } catch (e) {
+      log("managed proxy renewal failed", { error: e instanceof Error ? e.message : String(e) });
+    }
 
     // Policy: a paid invoice clears the grace period and restores access.
     const policy = await getBillingPolicy(supabase);

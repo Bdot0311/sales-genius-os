@@ -2,8 +2,9 @@
 // (MULTICHANNEL_SPEC.md §3.1, decisions D1-D4).
 //
 // start                 plan limit first (D4), LinkedIn risk acknowledgment
-//                       (D3), BYOP proxy sealed with AES-256-GCM (D2), the
-//                       row, then the gateway's /connect route.
+//                       (D3), BYOP proxy sealed with AES-256-GCM (D2) or a
+//                       managed proxy (the $9 add-on, charged before the
+//                       row exists), the row, then the gateway's /connect route.
 // submit_verification   the PIN LinkedIn asked for, passed straight on.
 // pause / resume        stop or restart sending on one account.
 // disconnect            stop the session and free the plan slot.
@@ -37,6 +38,14 @@ import {
   type CloudSession,
 } from "../_shared/whatsapp-cloud.ts";
 import { CONNECTION_PUBLIC_COLUMNS, callGateway, workspaceOwnerFor } from "../_shared/channel-gateway.ts";
+import { isManagedProxyCountry } from "../_shared/managed-proxy.ts";
+import {
+  acquireManagedProxy,
+  managedProxyConfigured,
+  releaseManagedProxiesFor,
+  releaseManagedProxy,
+  syncManagedProxyBilling,
+} from "../_shared/managed-proxy-service.ts";
 import {
   failedStartStatus,
   gatewayDetailHuman,
@@ -90,6 +99,7 @@ const Body = z.discriminatedUnion("action", [
     risk_accepted: z.boolean().optional(),
     risk_terms_version: z.string().max(40).optional(),
     proxy: Proxy.optional(),
+    managed_proxy: z.object({ country_code: z.string().regex(/^[A-Za-z]{2}$/) }).optional(),
     timezone: z.string().max(60).optional(),
     working_hours: Hours.optional(),
   }),
@@ -175,12 +185,20 @@ serve(async (req) => {
     // sealed li_at cookie, or the BYOP proxy it just saved. `error` still
     // counts toward the limit; removing the row (or leaving it disconnected)
     // does not. The caller's error text is what the UI shows.
-    const releaseFailedStart = async (connectionId: string, proxyId: string | null, detail: string) => {
+    const releaseFailedStart = async (
+      connectionId: string, proxyId: string | null, detail: string, proxySource: "byop" | "managed" | null = null,
+    ) => {
       await admin.from("channel_sessions").delete().eq("connection_id", connectionId);
       if (proxyId) {
         await admin.from("channel_connections").update({ proxy_id: null, proxy_source: null }).eq("id", connectionId);
-        await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("id", proxyId);
-        await admin.from("channel_proxies").delete().eq("id", proxyId);
+        if (proxySource === "managed") {
+          // The address goes back to the pool and the charge just made is credited.
+          await releaseManagedProxy(admin, proxyId);
+          await syncManagedProxyBilling(admin, ownerId, "credit");
+        } else {
+          await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("id", proxyId);
+          await admin.from("channel_proxies").delete().eq("id", proxyId);
+        }
       }
       const { error } = await admin.from("channel_connections").delete().eq("id", connectionId);
       if (!error) return;
@@ -264,7 +282,19 @@ serve(async (req) => {
 
       const kekB64 = Deno.env.get("CHANNEL_KEK") ?? "";
       const kekVersion = Number(Deno.env.get("CHANNEL_KEK_VERSION") ?? "1") || 1;
-      const needsKek = Boolean(b.proxy) || b.sign_in_method === "li_at" || b.sign_in_method === "cloud_api";
+      if (b.proxy && b.managed_proxy) {
+        return json({ error: "Pick either your own proxy or a managed one, not both" }, 400);
+      }
+      if (b.managed_proxy && b.sign_in_method === "cloud_api") {
+        return json({ error: "The Business API doesn't use a proxy" }, 400);
+      }
+      if (b.managed_proxy) {
+        if (!managedProxyConfigured()) return json({ error: "Managed proxies aren't available yet" }, 503);
+        if (!isManagedProxyCountry(b.managed_proxy.country_code)) {
+          return json({ error: "Managed proxies aren't sold in that country. Pick another one." }, 400);
+        }
+      }
+      const needsKek = Boolean(b.proxy) || Boolean(b.managed_proxy) || b.sign_in_method === "li_at" || b.sign_in_method === "cloud_api";
       if (needsKek && !kekB64) return json({ error: "Channel encryption is not set up yet" }, 503);
       const kek = kekB64 ? decodeKek(kekB64) : null;
 
@@ -334,6 +364,20 @@ serve(async (req) => {
 
       const connectionId = crypto.randomUUID();
       let proxyId: string | null = null;
+      let proxySource: "byop" | "managed" | null = null;
+      if (b.managed_proxy && kek) {
+        // Hold the address first, then charge for it: a charge that fails
+        // puts the address straight back in the pool, and nothing connects.
+        const held = await acquireManagedProxy(admin, ownerId, b.managed_proxy.country_code, kek, kekVersion);
+        if (!held.ok) return json({ error: held.error, code: held.code ?? "managed_proxy_unavailable" }, 409);
+        const billed = await syncManagedProxyBilling(admin, ownerId, "charge");
+        if (!billed.ok) {
+          await releaseManagedProxy(admin, held.proxyId);
+          return json({ error: billed.error, code: billed.code ?? "payment_failed" }, 402);
+        }
+        proxyId = held.proxyId;
+        proxySource = "managed";
+      }
       if (b.proxy && kek) {
         proxyId = crypto.randomUUID();
         const secret = JSON.stringify({
@@ -352,6 +396,7 @@ serve(async (req) => {
           ...sealedToRow(sealed),
         });
         if (error) return json({ error: "The proxy could not be saved" }, 500);
+        proxySource = "byop";
       }
 
       const { error: insertError } = await admin.from("channel_connections").insert({
@@ -367,12 +412,17 @@ serve(async (req) => {
         working_hours: b.working_hours ?? undefined,
         warmup_started_at: new Date().toISOString(),
         proxy_id: proxyId,
-        proxy_source: proxyId ? "byop" : null,
+        proxy_source: proxyId ? proxySource : null,
         risk_accepted_at: b.channel === "linkedin" ? new Date().toISOString() : null,
         risk_terms_version: b.channel === "linkedin" ? RISK_TERMS_VERSION : null,
       });
       if (insertError) {
-        if (proxyId) await admin.from("channel_proxies").delete().eq("id", proxyId);
+        if (proxyId && proxySource === "managed") {
+          await releaseManagedProxy(admin, proxyId);
+          await syncManagedProxyBilling(admin, ownerId, "credit");
+        } else if (proxyId) {
+          await admin.from("channel_proxies").delete().eq("id", proxyId);
+        }
         if (/channel_limit_reached/.test(insertError.message)) {
           return json({ error: "Your plan's account limit for this channel is in use", code: "channel_limit_reached" }, 403);
         }
@@ -384,7 +434,7 @@ serve(async (req) => {
         const sealed = await seal(JSON.stringify({ kind: "li_at", li_at: b.li_at }), kek, kekVersion, connectionId);
         const { error } = await admin.from("channel_sessions").upsert({ connection_id: connectionId, ...sealedToRow(sealed) });
         if (error) {
-          await releaseFailedStart(connectionId, proxyId, "The cookie could not be saved");
+          await releaseFailedStart(connectionId, proxyId, "The cookie could not be saved", proxySource);
           return json({ error: "The cookie could not be saved" }, 500);
         }
       }
@@ -401,7 +451,7 @@ serve(async (req) => {
         password: b.sign_in_method === "credentials" ? b.password : null,
       }, b.channel === "linkedin" ? 60_000 : 25_000, pool);
       if (!gateway.ok) {
-        await releaseFailedStart(connectionId, proxyId, gateway.error);
+        await releaseFailedStart(connectionId, proxyId, gateway.error, proxySource);
         return json({ error: gateway.error }, gateway.status);
       }
       const { data: row } = await admin
@@ -500,7 +550,15 @@ serve(async (req) => {
           .eq("connection_id", conn.id)
           .in("status", ["queued", "draft", "claimed"]);
         await admin.from("channel_sessions").delete().eq("connection_id", conn.id);
+        // A managed address goes back to the pool and stops billing at renewal;
+        // a BYOP one just comes off the account.
+        const released = await releaseManagedProxiesFor(admin, conn.id);
         await admin.from("channel_proxies").update({ assigned_connection_id: null }).eq("assigned_connection_id", conn.id);
+        if (released > 0) {
+          await admin.from("channel_connections").update({ proxy_id: null, proxy_source: null }).eq("id", conn.id);
+          const billed = await syncManagedProxyBilling(admin, ownerId, "none");
+          if (!billed.ok) console.error("[channel-connect] proxy billing after disconnect:", billed.error);
+        }
       }
       // Pause does not stop the session. Stopping it makes the gateway report
       // logged_out, which Resume would then have to treat as a real logout.
