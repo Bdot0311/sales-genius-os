@@ -24,6 +24,8 @@ describe("agent missions on every plan", () => {
 
   it("is in the drizzle journal after 0157", () => {
     const tags = JSON.parse(read("drizzle/migrations/meta/_journal.json")).entries.map((e: { tag: string }) => e.tag);
-    expect(tags.slice(-2)).toEqual(["0157_channel_worker_pools", "0158_agent_missions_all_plans"]);
+    const poolIndex = tags.indexOf("0157_channel_worker_pools");
+    expect(poolIndex).toBeGreaterThanOrEqual(0);
+    expect(tags.slice(poolIndex, poolIndex + 2)).toEqual(["0157_channel_worker_pools", "0158_agent_missions_all_plans"]);
   });
 });

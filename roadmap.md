@@ -1,3 +1,10 @@
+# Agency gateway secret and GitHub updates — December 12, 2026
+
+- [x] Saved CHANNEL_GATEWAY_URL_AGENCY securely and confirmed it is configured; existing gateway settings unchanged.
+- [x] Reviewed merges #544–#546 through de4f5d50. Applied committed 0157/0158 through managed checkpoint 0159; live hashes/timestamps match, pool RLS and service-only access verified, and mission availability helper updated.
+- [x] Redeployed 12 affected services: generate-email, process-scheduled-emails, send-email, agent-chat, channel-admin, channel-connect, channel-connections, channel-events-ingest, channel-gateway-db, channel-send, process-agent-jobs and workspace-action. All 12 Deno checks and 133 focused regressions passed; send-email and channel-admin refuse invalid credentials. Updated the journal test to allow later migrations while still enforcing adjacency. Preview build OK. No messages, missions, key rotations or channel connections triggered; real Agency sign-in remains unverified.
+- [ ] Deploy/verify the companion Railway gateway service update; blocked on Railway deployment access (no accessible Railway connection). Lovable Cloud changes are deployed, but Railway worker pool/configuration and matching credentials were not inspected or changed.
+
 # GitHub update deployment — December 11, 2026
 
 - [x] Reviewed merges #540–#543 through 7c5def04 since c1320ac3. No new migrations: live 0153–0156 hashes and timestamps match the journal.

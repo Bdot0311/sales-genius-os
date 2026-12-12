@@ -2944,6 +2944,31 @@ export type Database = {
           },
         ]
       }
+      channel_worker_pools: {
+        Row: {
+          note: string | null
+          pool: string
+          updated_at: string
+          updated_by: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          note?: string | null
+          pool: string
+          updated_at?: string
+          updated_by?: string | null
+          user_id: string
+        }
+        Update: {
+          note?: string | null
+          pool?: string
+          updated_at?: string
+          updated_by?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       coaching_conversations: {
         Row: {
           created_at: string
@@ -9942,6 +9967,7 @@ export type Database = {
         Returns: number
       }
       channel_connection_limit: { Args: { p_owner: string }; Returns: number }
+      channel_pool_for: { Args: { p_user_id: string }; Returns: string }
       channel_record_action: {
         Args: { p_connection_id: string; p_kind: string }
         Returns: undefined
@@ -10946,6 +10972,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      sync_channel_worker_pool: { Args: { p_user_id: string }; Returns: number }
       system_health_alert: {
         Args: Record<PropertyKey, never>
         Returns: undefined
