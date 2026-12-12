@@ -161,9 +161,9 @@ async function missionActor(admin: Admin, userId: string): Promise<MissionActor>
 }
 
 async function missionWritesAllowed(admin: Admin, userId: string): Promise<boolean> {
+  // Every plan has missions (0158): only the kill switch is checked here.
   const { data: flag } = await admin.from("feature_flags").select("is_enabled").eq("name", AGENT_MISSIONS_FLAG).maybeSingle();
-  const { data: grant } = await admin.from("agent_mission_grants").select("enabled").eq("user_id", userId).maybeSingle();
-  return featureEnabled(flag?.is_enabled === true, grant?.enabled === true);
+  return flag?.is_enabled === true;
 }
 
 /** Service-role writes skip RLS, so the flag and the grant are checked here. */

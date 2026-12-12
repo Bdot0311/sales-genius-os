@@ -1,10 +1,11 @@
--- Multichannel phase 3: dedicated gateway pools, granted per workspace by an admin (D4,
+-- Multichannel phase 3: dedicated gateway pools for Agency and admin grants (D4,
 -- MULTICHANNEL_SPEC.md §4.5) and KEK rotation support (§4.2).
 --
--- channel_worker_pools  an admin puts one workspace on a named pool. Every
---                       WhatsApp and LinkedIn account of that workspace, now
---                       and later, is leased only by gateway replicas started
---                       with WORKER_POOL=<pool>. No row = the shared pool.
+-- Agency workspaces   every WhatsApp and LinkedIn account runs in the
+--                     "agency" pool automatically, leased only by gateway
+--                     replicas started with WORKER_POOL=agency.
+-- channel_worker_pools an admin can also grant any workspace its own pool
+--                     (private access); the grant wins over the plan.
 -- lease renewal         now also requires the pool to match, so moving a
 --                       workspace makes the old replica let go of its accounts
 --                       and a replica of the new pool restore them.
@@ -25,6 +26,57 @@ ALTER TABLE public.channel_worker_pools ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.channel_worker_pools FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.channel_worker_pools TO service_role;
 
+-- The pool a workspace's accounts belong in: an admin's grant first, then
+-- every Agency workspace in the shared "agency" pool automatically, else the
+-- shared pool. Plan status follows effectivePlan (paid-access.ts): an ended or
+-- restricted subscription counts as no plan.
+CREATE OR REPLACE FUNCTION public.channel_pool_for(p_user_id uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT coalesce(
+    (SELECT p.pool FROM public.channel_worker_pools p WHERE p.user_id = p_user_id),
+    (SELECT 'agency' FROM public.subscriptions s
+      WHERE s.user_id = p_user_id
+        AND lower(coalesce(s.plan::text, '')) = 'agency'
+        AND coalesce(s.status::text, '') NOT IN ('cancelled', 'canceled', 'unpaid', 'incomplete_expired')
+        AND coalesce(s.account_status::text, '') NOT IN ('locked', 'paused', 'cancelled')
+      LIMIT 1),
+    'shared'
+  );
+$$;
+
+-- Move a workspace's existing accounts to the pool they now belong in. The
+-- replica holding each one stops renewing it and a replica of the new pool
+-- restores it from the saved session.
+CREATE OR REPLACE FUNCTION public.sync_channel_worker_pool(p_user_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_pool text := public.channel_pool_for(p_user_id);
+  v_count integer;
+BEGIN
+  UPDATE public.channel_connections
+     SET worker_pool = v_pool
+   WHERE user_id = p_user_id
+     AND NOT demo_seed
+     AND worker_pool IS DISTINCT FROM v_pool;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.channel_pool_for(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_channel_worker_pool(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.channel_pool_for(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.sync_channel_worker_pool(uuid) TO service_role;
+
 -- New accounts land in their workspace's pool whichever path inserts them.
 CREATE OR REPLACE FUNCTION public.channel_connection_default_pool()
 RETURNS trigger
@@ -34,10 +86,7 @@ SET search_path = public
 AS $$
 BEGIN
   IF NEW.worker_pool IS NULL OR NEW.worker_pool = 'shared' THEN
-    SELECT p.pool INTO NEW.worker_pool
-      FROM public.channel_worker_pools p
-     WHERE p.user_id = NEW.user_id;
-    NEW.worker_pool := coalesce(NEW.worker_pool, 'shared');
+    NEW.worker_pool := public.channel_pool_for(NEW.user_id);
   END IF;
   RETURN NEW;
 END;
@@ -49,6 +98,26 @@ DROP TRIGGER IF EXISTS channel_connections_default_pool ON public.channel_connec
 CREATE TRIGGER channel_connections_default_pool
   BEFORE INSERT ON public.channel_connections
   FOR EACH ROW EXECUTE FUNCTION public.channel_connection_default_pool();
+
+-- A workspace that moves onto or off Agency moves its accounts with it.
+CREATE OR REPLACE FUNCTION public.channel_pool_follow_plan()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.sync_channel_worker_pool(NEW.user_id);
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.channel_pool_follow_plan() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS subscriptions_channel_pool ON public.subscriptions;
+CREATE TRIGGER subscriptions_channel_pool
+  AFTER INSERT OR UPDATE OF plan, status, account_status ON public.subscriptions
+  FOR EACH ROW EXECUTE FUNCTION public.channel_pool_follow_plan();
 
 CREATE OR REPLACE FUNCTION public.lease_channel_connections(
   p_worker_id     text,

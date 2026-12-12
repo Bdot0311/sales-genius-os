@@ -22,7 +22,6 @@ import { DemoModeCard } from "@/components/admin/DemoModeCard";
 import { ChangelogTab } from "@/components/admin/ChangelogTab";
 import { LeadIntelligencePanel } from "@/components/admin/LeadIntelligencePanel";
 import { VisitorAccessCard } from "@/components/admin/VisitorAccessCard";
-import { AgentMissionAccessCard } from "@/components/admin/AgentMissionAccessCard";
 import { YouTubeCreatorAccessCard } from "@/components/admin/YouTubeCreatorAccessCard";
 import { ChannelKeyRotationCard, DedicatedGatewayAccessCard } from "@/components/admin/ChannelGatewayAdminCards";
 import { AgentBuildCard } from "@/components/admin/AgentBuildCard";
@@ -517,8 +516,6 @@ const AdminSettings = () => {
             <LeadIntelligencePanel />
 
             <VisitorAccessCard />
-
-            <AgentMissionAccessCard />
 
             <YouTubeCreatorAccessCard />
 

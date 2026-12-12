@@ -81,6 +81,9 @@ describe("dedicated gateway pools", () => {
   it("puts new accounts in their workspace's pool and stops renewing moved ones", () => {
     expect(MIGRATION).toMatch(/CREATE TABLE IF NOT EXISTS public\.channel_worker_pools/);
     expect(MIGRATION).toMatch(/BEFORE INSERT ON public\.channel_connections/);
+    // Agency workspaces get the agency pool with no grant, and follow plan changes.
+    expect(MIGRATION).toMatch(/SELECT 'agency' FROM public\.subscriptions/);
+    expect(MIGRATION).toMatch(/AFTER INSERT OR UPDATE OF plan, status, account_status ON public\.subscriptions/);
     expect(MIGRATION).toMatch(/REVOKE ALL ON public\.channel_worker_pools FROM PUBLIC, anon, authenticated/);
     // Renewal and the held count both require the pool to match.
     const renew = MIGRATION.slice(MIGRATION.indexOf("WITH renewed AS"), MIGRATION.indexOf("SELECT * FROM renewed"));
@@ -92,6 +95,16 @@ describe("dedicated gateway pools", () => {
 
   it("is in the drizzle journal", () => {
     const journal = JSON.parse(readFileSync("drizzle/migrations/meta/_journal.json", "utf8"));
-    expect(journal.entries.at(-1).tag).toBe("0157_channel_worker_pools");
+    expect(journal.entries.map((e: { tag: string }) => e.tag)).toContain("0157_channel_worker_pools");
+  });
+});
+
+describe("gateway address per pool", async () => {
+  const { gatewayUrlVar } = await import("../../supabase/functions/_shared/channel-gateway.ts");
+  it("sends shared accounts to CHANNEL_GATEWAY_URL and pooled ones to their own", () => {
+    expect(gatewayUrlVar("shared")).toBe("CHANNEL_GATEWAY_URL");
+    expect(gatewayUrlVar(null)).toBe("CHANNEL_GATEWAY_URL");
+    expect(gatewayUrlVar("agency")).toBe("CHANNEL_GATEWAY_URL_AGENCY");
+    expect(gatewayUrlVar("dedicated-ab12cd34")).toBe("CHANNEL_GATEWAY_URL_DEDICATED_AB12CD34");
   });
 });

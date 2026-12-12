@@ -3,7 +3,7 @@
  *
  * The queue claims the item. This function does one unit of work and either
  * asks to be released (so the next minute continues) or finishes the run.
- * It re-reads the flag, the grant, the plan and the pause state before it
+ * It re-reads the flag, the plan and the pause state before it
  * spends anything or schedules anything.
  */
 
@@ -136,7 +136,6 @@ export async function runMissionItem(deps: {
   }
 
   const { data: flag } = await admin.from("feature_flags").select("is_enabled").eq("name", AGENT_MISSIONS_FLAG).maybeSingle();
-  const { data: grant } = await admin.from("agent_mission_grants").select("enabled").eq("user_id", userId).maybeSingle();
   const { data: subscription, error: subscriptionError } = await admin.from("subscriptions").select("plan").eq("user_id", userId).maybeSingle();
   const plan = String(subscription?.plan ?? "free");
   const { data: autonomyProfile, error: autonomyError } = await admin.from("profiles").select("agent_autonomy").eq("id", userId).maybeSingle();
@@ -179,7 +178,9 @@ export async function runMissionItem(deps: {
     return { action: "done" as const };
   };
 
-  if (flag?.is_enabled !== true || grant?.enabled !== true) {
+  // Every plan has missions (0158); the flag is the kill switch and the
+  // plan's caps below decide how much a run may do.
+  if (flag?.is_enabled !== true) {
     return stop("skipped", "Agent missions are off for this workspace.");
   }
   if (mission.status !== "active") {

@@ -1,8 +1,9 @@
 // channel-admin: admin controls for the WhatsApp and LinkedIn gateway
 // (MULTICHANNEL_SPEC.md phase 3).
 //
-// pools_list   every workspace granted dedicated gateway access (private,
-//              per workspace, like Visitors and Missions), with its accounts.
+// pools_list   every workspace an admin granted its own gateway pool, with its
+//              accounts. Agency workspaces need no grant: 0157 puts them in the
+//              "agency" pool automatically.
 // pool_set     put a workspace (by owner email) on a pool, or back on shared.
 //              Its existing accounts move with it: the replica holding each one
 //              stops renewing it and a replica started with WORKER_POOL=<pool>
@@ -101,8 +102,8 @@ serve(async (req) => {
         const { error: deleteError } = await admin.from("channel_worker_pools").delete().eq("user_id", ownerId);
         if (deleteError) return json({ error: deleteError.message }, 500);
       }
-      const { error: moveError } = await admin
-        .from("channel_connections").update({ worker_pool: wanted.pool ?? "shared" }).eq("user_id", ownerId).eq("demo_seed", false);
+      // Back to whatever the plan gives (agency for Agency, else shared).
+      const { error: moveError } = await admin.rpc("sync_channel_worker_pool", { p_user_id: ownerId });
       if (moveError) return json({ error: `The pool was saved, but the accounts did not move: ${moveError.message}` }, 500);
       return await listPools();
     }

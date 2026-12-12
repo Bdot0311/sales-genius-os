@@ -81,7 +81,7 @@ export function DedicatedGatewayAccessCard() {
     setSaving(true);
     setMessage(null);
     if (apply(await call<{ pools: PoolRow[] }>({ action: "pool_set", email: target, pool: null }))) {
-      setMessage(`${target} is back on the shared gateway.`);
+      setMessage(`${target} is back on its plan's gateway: agency for Agency, shared for the rest.`);
     }
     setSaving(false);
   };
@@ -91,7 +91,7 @@ export function DedicatedGatewayAccessCard() {
       <PanelHeader>
         <PanelTitle>Dedicated gateway access</PanelTitle>
         <PanelDescription>
-          Off for every workspace until you grant one. A granted workspace's WhatsApp and LinkedIn accounts run on their own gateway, apart from everyone else's.
+          Agency workspaces run on the agency gateway automatically. Grant any other workspace here to give it a gateway of its own, apart from everyone else's.
         </PanelDescription>
       </PanelHeader>
       <PanelBody className="space-y-4">
@@ -107,7 +107,7 @@ export function DedicatedGatewayAccessCard() {
         </div>
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
         {!available ? null : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No workspace has been granted.</p>
+          <p className="text-sm text-muted-foreground">No workspace has its own gateway. Agency workspaces still use the agency gateway.</p>
         ) : (
           <ul className="divide-y divide-border">
             {rows.map((row) => (
