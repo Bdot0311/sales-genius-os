@@ -6,6 +6,7 @@ import { parseJsonBody } from "./body.ts";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verify } from "./signing.ts";
 import { HttpError, Supervisor } from "./supervisor.ts";
 import type { SignInInput } from "./adapters/types.ts";
+import { SignInFormMissing } from "./linkedin/playwright.ts";
 
 const cfg = loadConfig();
 const supervisor = new Supervisor(cfg);
@@ -32,6 +33,7 @@ const str = (v: unknown) => (typeof v === "string" && v.length ? v : null);
 
 function fail(c: { json: (b: unknown, s: number) => Response }, e: unknown) {
   if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+  if (e instanceof SignInFormMissing) return c.json({ error: e.message }, 502);
   log.error("request failed", { error: e });
   return c.json({ error: "The gateway could not do that" }, 500);
 }

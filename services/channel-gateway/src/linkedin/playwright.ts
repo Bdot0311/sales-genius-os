@@ -8,7 +8,19 @@ import { playwrightProxy } from "../proxy.ts";
 import { parseStored, verdictFromUrl } from "./verdict.ts";
 
 /** D6: memory-saving Chromium flags. The browser itself is launched by the supervisor. */
-export const CHROMIUM_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--disk-cache-size=10485760"];
+export const CHROMIUM_ARGS = [
+  "--disable-dev-shm-usage", "--disable-gpu", "--disk-cache-size=10485760",
+  "--disable-blink-features=AutomationControlled",
+];
+
+/** Headless Chromium says "HeadlessChrome" in its user agent, and LinkedIn serves that a page without the sign-in form. */
+export function desktopUserAgent(browserVersion: string): string {
+  const major = /^(\d+)/.exec(browserVersion)?.[1] ?? "131";
+  return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
+export const LOGIN_EMAIL = '#username, input[name="session_key"], input[autocomplete="username"]';
+export const LOGIN_PASSWORD = '#password, input[name="session_password"], input[type="password"]';
 
 const BASE = "https://www.linkedin.com";
 
@@ -51,6 +63,7 @@ export class PlaywrightAdapter implements ChannelAdapter {
       locale: "en-US",
       timezoneId: this.ctx.conn.timezone || "America/New_York",
       viewport: { width: 1280, height: 800 },
+      userAgent: desktopUserAgent(this.browser.version()),
     });
     this.context.setDefaultTimeout(30_000);
     if (stored?.kind === "li_at") {
@@ -80,9 +93,20 @@ export class PlaywrightAdapter implements ChannelAdapter {
   private async signInWithPassword(email: string, password: string) {
     const page = this.page!;
     await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
-    await page.fill("#username", email);
+    const emailBox = page.locator(LOGIN_EMAIL).first();
+    const found = await emailBox.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false);
+    if (!found) {
+      // Already signed in, or a check stands in front of the form: settle() reports it.
+      const v = verdictFromUrl(page.url());
+      if (v.status !== "unknown" && v.status !== "logged_out") return;
+      let path = "";
+      try { path = new URL(page.url()).pathname; } catch { /* ignore */ }
+      log.warn("linkedin sign-in form missing", { path, title: (await page.title().catch(() => "")).slice(0, 80) });
+      throw new SignInFormMissing();
+    }
+    await emailBox.fill(email);
     await sleep(randomBetween(400, 1200));
-    await page.fill("#password", password);
+    await page.locator(LOGIN_PASSWORD).first().fill(password);
     await sleep(randomBetween(300, 900));
     await Promise.all([
       page.waitForLoadState("domcontentloaded").catch(() => undefined),
@@ -339,5 +363,13 @@ export class PlaywrightAdapter implements ChannelAdapter {
     this.context = null;
     this.page = null;
     this.active = false;
+  }
+}
+
+/** LinkedIn didn't show its sign-in form, so the sign-in can't go on. */
+export class SignInFormMissing extends Error {
+  readonly status = 502;
+  constructor() {
+    super("LinkedIn didn't show its sign-in form to our server. Try the li_at cookie tab, or try again in a few minutes.");
   }
 }
