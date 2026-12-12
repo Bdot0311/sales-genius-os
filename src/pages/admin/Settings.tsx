@@ -24,6 +24,7 @@ import { LeadIntelligencePanel } from "@/components/admin/LeadIntelligencePanel"
 import { VisitorAccessCard } from "@/components/admin/VisitorAccessCard";
 import { AgentMissionAccessCard } from "@/components/admin/AgentMissionAccessCard";
 import { YouTubeCreatorAccessCard } from "@/components/admin/YouTubeCreatorAccessCard";
+import { ChannelKeyRotationCard, DedicatedGatewayAccessCard } from "@/components/admin/ChannelGatewayAdminCards";
 import { AgentBuildCard } from "@/components/admin/AgentBuildCard";
 
 
@@ -520,6 +521,10 @@ const AdminSettings = () => {
             <AgentMissionAccessCard />
 
             <YouTubeCreatorAccessCard />
+
+            <DedicatedGatewayAccessCard />
+
+            <ChannelKeyRotationCard />
 
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">

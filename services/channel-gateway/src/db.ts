@@ -1,4 +1,4 @@
-import { decodeKek, open, rowToSealed, seal, sealedToRow } from "./crypto.ts";
+import { type Keyring, keyringFrom, openWithRing, rowToSealed, seal, sealedToRow } from "./crypto.ts";
 import type { ActionTarget, Channel, ChannelActionRecord, ConnectionRecord, ProxySettings } from "./adapters/types.ts";
 import type { GatewayConfig } from "./config.ts";
 import { log } from "./log.ts";
@@ -14,13 +14,21 @@ type SealedRow = { key_version: number; wrapped_dek: string; ciphertext: string;
  *
  * Every call goes through the channel-gateway-db function, signed with the
  * gateway secret, so the gateway never holds the service role key. Session
- * and proxy rows travel sealed and are opened here with CHANNEL_KEK.
+ * and proxy rows travel sealed and are opened here with CHANNEL_KEK, or with
+ * CHANNEL_KEK_PREVIOUS for a row still wrapped by the key before a rotation.
  */
 export class Db {
-  private readonly kek: Uint8Array;
+  private readonly ring: Keyring;
 
   constructor(private readonly cfg: GatewayConfig) {
-    this.kek = decodeKek(cfg.kekBase64);
+    const ring = keyringFrom((name) => ({
+      CHANNEL_KEK: cfg.kekBase64,
+      CHANNEL_KEK_VERSION: String(cfg.kekVersion),
+      CHANNEL_KEK_PREVIOUS: cfg.kekPreviousBase64 ?? "",
+      CHANNEL_KEK_PREVIOUS_VERSION: cfg.kekPreviousVersion == null ? undefined : String(cfg.kekPreviousVersion),
+    } as Record<string, string | undefined>)[name]);
+    if (!ring) throw new Error("CHANNEL_KEK is not set");
+    this.ring = ring;
   }
 
   private async call<T>(op: string, args: Record<string, unknown>): Promise<T> {
@@ -117,11 +125,11 @@ export class Db {
       throw new Error(`session read: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!row) return null;
-    return await open(rowToSealed(row), this.kek, connectionId);
+    return await openWithRing(rowToSealed(row), this.ring, connectionId);
   }
 
   async saveSession(connectionId: string, plaintext: string): Promise<void> {
-    const sealed = await seal(plaintext, this.kek, this.cfg.kekVersion, connectionId);
+    const sealed = await seal(plaintext, this.ring.current.kek, this.ring.current.version, connectionId);
     try {
       // The function skips the write if the connection was disconnected.
       await this.call("save_session", { connection_id: connectionId, sealed: sealedToRow(sealed) });
@@ -139,7 +147,7 @@ export class Db {
       throw new Error(`proxy read: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!row) return null;
-    return JSON.parse(await open(rowToSealed(row), this.kek, proxyId)) as ProxySettings;
+    return JSON.parse(await openWithRing(rowToSealed(row), this.ring, proxyId)) as ProxySettings;
   }
 
   async connection(connectionId: string): Promise<ConnectionRecord | null> {

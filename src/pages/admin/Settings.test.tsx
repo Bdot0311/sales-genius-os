@@ -37,6 +37,7 @@ vi.mock("@/components/admin/LeadIntelligencePanel", () => ({ LeadIntelligencePan
 vi.mock("@/components/admin/VisitorAccessCard", () => ({ VisitorAccessCard: () => null }));
 vi.mock("@/components/admin/AgentMissionAccessCard", () => ({ AgentMissionAccessCard: () => null }));
 vi.mock("@/components/admin/YouTubeCreatorAccessCard", () => ({ YouTubeCreatorAccessCard: () => null }));
+vi.mock("@/components/admin/ChannelGatewayAdminCards", () => ({ DedicatedGatewayAccessCard: () => null, ChannelKeyRotationCard: () => null }));
 vi.mock("@/components/admin/AgentBuildCard", () => ({ AgentBuildCard: () => null }));
 
 import AdminSettings from "./Settings";

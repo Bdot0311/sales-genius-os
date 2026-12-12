@@ -121,6 +121,76 @@ export async function open(
   }
 }
 
+/**
+ * Rotation: open the data key with the KEK that wrapped it and wrap it again
+ * with the new KEK. The ciphertext, IV and tag stay exactly as they were, so
+ * the secret itself is never decrypted.
+ */
+export async function rewrap(
+  secret: SealedSecret,
+  oldKek: Uint8Array,
+  newKek: Uint8Array,
+  newVersion: number,
+  additionalData: string,
+): Promise<SealedSecret> {
+  const aad = new TextEncoder().encode(additionalData);
+  const dek = new Uint8Array(await subtle().decrypt(
+    { name: "AES-GCM", iv: secret.wrapped_dek.slice(0, 12), additionalData: aad, tagLength: 128 },
+    await aesKey(oldKek),
+    secret.wrapped_dek.slice(12),
+  ));
+  try {
+    const wrapIv = randomBytes(12);
+    const wrapped = new Uint8Array(await subtle().encrypt(
+      { name: "AES-GCM", iv: wrapIv, additionalData: aad, tagLength: 128 },
+      await aesKey(newKek),
+      dek,
+    ));
+    const wrapped_dek = new Uint8Array(wrapIv.length + wrapped.length);
+    wrapped_dek.set(wrapIv, 0);
+    wrapped_dek.set(wrapped, wrapIv.length);
+    return { ...secret, key_version: newVersion, wrapped_dek };
+  } finally {
+    dek.fill(0);
+  }
+}
+
+/**
+ * The KEKs this process can open: the current one (CHANNEL_KEK and
+ * CHANNEL_KEK_VERSION) and, during a rotation, the one before it
+ * (CHANNEL_KEK_PREVIOUS and CHANNEL_KEK_PREVIOUS_VERSION). New secrets are
+ * always sealed with the current one.
+ */
+export interface Keyring {
+  current: { version: number; kek: Uint8Array };
+  previous: { version: number; kek: Uint8Array } | null;
+}
+
+export function keyringFrom(get: (name: string) => string | undefined): Keyring | null {
+  const cur = (get("CHANNEL_KEK") ?? "").trim();
+  if (!cur) return null;
+  const version = Number(get("CHANNEL_KEK_VERSION") ?? "1") || 1;
+  const prevB64 = (get("CHANNEL_KEK_PREVIOUS") ?? "").trim();
+  const prevVersion = Number(get("CHANNEL_KEK_PREVIOUS_VERSION") ?? String(version - 1)) || version - 1;
+  if (prevB64 && prevVersion === version) throw new Error("CHANNEL_KEK_PREVIOUS_VERSION must differ from CHANNEL_KEK_VERSION");
+  return {
+    current: { version, kek: decodeKek(cur) },
+    previous: prevB64 ? { version: prevVersion, kek: decodeKek(prevB64) } : null,
+  };
+}
+
+/** The KEK for a row's key_version, or an error naming the missing version. */
+export function kekFor(ring: Keyring, keyVersion: number): Uint8Array {
+  if (keyVersion === ring.current.version) return ring.current.kek;
+  if (ring.previous && keyVersion === ring.previous.version) return ring.previous.kek;
+  throw new Error(`No channel KEK is set for key version ${keyVersion}`);
+}
+
+/** Open a sealed secret with whichever KEK of the ring wrapped it. */
+export async function openWithRing(secret: SealedSecret, ring: Keyring, additionalData: string): Promise<string> {
+  return await open(secret, kekFor(ring, secret.key_version), additionalData);
+}
+
 /** bytea for PostgREST: "\x" + hex. */
 export function toBytea(bytes: Uint8Array): string {
   return "\\x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
