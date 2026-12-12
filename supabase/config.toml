@@ -157,6 +157,11 @@ project_id = "ghgfjnepvxvxrncmskys"
     # The Channel Gateway signs every call with HMAC (CHANNEL_GATEWAY_SECRET),
     # not a JWT. The handler refuses anything unsigned or older than 5 minutes.
     verify_jwt = false
+  [functions.channel-whatsapp-cloud-webhook]
+    # Meta calls this for WhatsApp Cloud API accounts. Meta sends no JWT; the
+    # handler checks Meta's X-Hub-Signature-256 with that account's own app
+    # secret, and the subscribe check with that account's verify token.
+    verify_jwt = false
   [functions.channel-gateway-db]
     # The gateway's only way into the database, signed with HMAC
     # (CHANNEL_GATEWAY_SECRET) instead of a JWT, so the gateway never needs the

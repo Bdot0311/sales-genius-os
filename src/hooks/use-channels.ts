@@ -8,6 +8,7 @@ import {
   type ChannelMessage,
   type LeadChannelTimelineResponse,
   type ManualSendKind,
+  type CloudWebhookInfo,
   type SignInMethod,
 } from "@/lib/channels";
 
@@ -54,13 +55,21 @@ export interface StartConnectInput {
   risk_accepted?: boolean;
   risk_terms_version?: string;
   timezone?: string;
+  cloud?: {
+    phone_number_id: string;
+    access_token: string;
+    app_secret: string;
+    template_name?: string;
+    template_language?: string;
+    template_param?: "none" | "first_name";
+  };
 }
 
 export function useStartChannelConnect() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: StartConnectInput) =>
-      invoke<{ connection: { id: string }; pairing_code: string | null }>(
+      invoke<{ connection: { id: string }; pairing_code: string | null; webhook?: CloudWebhookInfo }>(
         "channel-connect",
         { action: "start", ...input },
         "Couldn't start the sign-in",
@@ -72,7 +81,16 @@ export function useStartChannelConnect() {
 type ConnectionAction =
   | { action: "submit_verification"; connection_id: string; code: string }
   | { action: "pause" | "resume" | "disconnect"; connection_id: string }
-  | { action: "set_limits"; connection_id: string; daily_limits?: Record<string, number>; timezone?: string };
+  | { action: "set_limits"; connection_id: string; daily_limits?: Record<string, number>; timezone?: string }
+  | {
+      action: "cloud_update";
+      connection_id: string;
+      access_token?: string;
+      app_secret?: string;
+      template_name?: string;
+      template_language?: string;
+      template_param?: "none" | "first_name";
+    };
 
 export function useChannelConnectionAction() {
   const qc = useQueryClient();
@@ -175,5 +193,17 @@ export function useMarkChannelMessagesRead() {
         .from("channel_messages").update({ read: true }).in("id", ids);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: CHANNEL_INBOX_KEY }),
+  });
+}
+
+/** The webhook URL and verify token of a WhatsApp Cloud API account, read on demand. */
+export function useCloudWebhook(connectionId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["channel-cloud-webhook", connectionId],
+    enabled: enabled && !!connectionId,
+    staleTime: Infinity,
+    queryFn: () =>
+      invoke<{ webhook: CloudWebhookInfo }>("channel-connect", { action: "cloud_webhook", connection_id: connectionId }, "Couldn't load the webhook details")
+        .then((r) => r.webhook),
   });
 }

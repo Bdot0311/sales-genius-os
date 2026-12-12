@@ -163,13 +163,13 @@ export class Db {
     const channel: Channel = action.kind === "whatsapp_message" ? "whatsapp" : "linkedin";
     const { identity, lead } = await this.call<{
       identity: { external_id: string | null; linkedin_slug: string | null } | null;
-      lead: { contact_phone: string | null; country: string | null; linkedin_url: string | null } | null;
+      lead: { contact_phone: string | null; country: string | null; linkedin_url: string | null; contact_name?: string | null } | null;
     }>("target", { user_id: action.user_id, lead_id: action.lead_id, channel });
     if (channel === "whatsapp") {
       const digits = identity?.external_id && /^\d{8,15}$/.test(identity.external_id)
         ? identity.external_id
         : normalizeDigits(lead?.contact_phone ?? null, lead?.country ?? null);
-      return digits ? { whatsapp_jid: `${digits}@s.whatsapp.net` } : {};
+      return digits ? { whatsapp_jid: `${digits}@s.whatsapp.net`, first_name: lead?.contact_name?.trim().split(/\s+/)[0] || null } : {};
     }
     const slug = identity?.linkedin_slug ?? slugFrom(lead?.linkedin_url ?? null);
     return slug ? { linkedin_url: `https://www.linkedin.com/in/${encodeURIComponent(slug)}/` } : {};

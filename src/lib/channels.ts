@@ -15,7 +15,7 @@ export type ConnectionStatus =
   | "pending" | "awaiting_qr" | "pending_verification" | "active" | "paused"
   | "restricted" | "logged_out" | "error" | "disconnected";
 
-export type SignInMethod = "qr" | "pairing_code" | "credentials" | "li_at";
+export type SignInMethod = "qr" | "pairing_code" | "credentials" | "li_at" | "cloud_api";
 
 export interface ChannelConnection {
   id: string;
@@ -248,3 +248,11 @@ export function matchesChannelFilter(filter: ChannelFilter, conversationChannel:
  * supabase/functions/_shared/channel-steps.ts); a test keeps the two equal.
  */
 export const LINKEDIN_RISK_TERMS_VERSION = "2026-12-10";
+
+/** A WhatsApp Cloud API account's webhook: what the owner pastes into their Meta app. */
+export interface CloudWebhookInfo {
+  url: string;
+  verify_token: string;
+}
+
+export const isCloudApi = (c: { provider?: string | null }) => c.provider === "whatsapp_cloud";
