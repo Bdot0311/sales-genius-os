@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Linkedin, MessageCircle, Pause, Play, Plus, Unplug } from "lucide-react";
+import { Linkedin, MessageCircle, Pause, Play, Plus, Settings2, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import {
   CHANNEL_LABEL,
+  isCloudApi,
   STATUS_LABEL,
   statusTone,
   usageToday,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/channels";
 import { useChannelConnectionAction, useChannelConnections } from "@/hooks/use-channels";
 import { ConnectChannelDialog } from "./ConnectChannelDialog";
+import { CloudApiSettingsDialog } from "./CloudApiSettingsDialog";
 
 const TONE_CLASS = {
   good: "border-green-500/40 text-green-500",
@@ -142,6 +144,7 @@ export function ChannelAccountList({
   onReconnect: (channel: Channel) => void;
 }) {
   const act = useChannelConnectionAction();
+  const [settingsFor, setSettingsFor] = useState<ChannelConnection | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const run = async (input: Parameters<typeof act.mutateAsync>[0], done: string) => {
     try {
@@ -154,6 +157,9 @@ export function ChannelAccountList({
   if (connections.length === 0) return null;
   return (
     <div className="mt-2 rounded-md border border-border/30">
+      {settingsFor ? (
+        <CloudApiSettingsDialog conn={settingsFor} open onOpenChange={(o) => { if (!o) setSettingsFor(null); }} />
+      ) : null}
       {connections.map((c) => (
         <AccountRow
           key={c.id}
@@ -166,7 +172,8 @@ export function ChannelAccountList({
             if (!window.confirm(`Disconnect ${c.display_name || CHANNEL_LABEL[c.channel]}? Its queued sends are cancelled.`)) return;
             run({ action: "disconnect", connection_id: c.id }, "Disconnected");
           }}
-          onReconnect={() => onReconnect(c.channel)}
+          onReconnect={() => (isCloudApi(c) ? setSettingsFor(c) : onReconnect(c.channel))}
+          onSettings={isCloudApi(c) ? () => setSettingsFor(c) : undefined}
         />
       ))}
     </div>
@@ -174,7 +181,7 @@ export function ChannelAccountList({
 }
 
 function AccountRow({
-  conn, today, busy, readOnly, onPause, onResume, onDisconnect, onReconnect,
+  conn, today, busy, readOnly, onPause, onResume, onDisconnect, onReconnect, onSettings,
 }: {
   conn: ChannelConnection;
   today: string;
@@ -184,6 +191,7 @@ function AccountRow({
   onResume: () => void;
   onDisconnect: () => void;
   onReconnect: () => void;
+  onSettings?: () => void;
 }) {
   const tone = statusTone(conn.status);
   const Icon = conn.channel === "linkedin" ? Linkedin : MessageCircle;
@@ -205,6 +213,7 @@ function AccountRow({
         </p>
         <p className="truncate text-[0.6875rem] text-muted-foreground">
           {usage ? `Today: ${usage}` : CHANNEL_LABEL[conn.channel]}
+          {isCloudApi(conn) ? " · Business API" : ""}
           {conn.warmup_started_at ? ` · Warming up since ${format(new Date(conn.warmup_started_at), "MMM d")}` : ""}
           {conn.status_detail && tone !== "good" ? ` · ${conn.status_detail}` : ""}
         </p>
@@ -224,6 +233,11 @@ function AccountRow({
         ) : ["logged_out", "error", "restricted"].includes(conn.status) ? (
           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={onReconnect}>
             <Plus className="mr-1 h-3.5 w-3.5" /> Reconnect
+          </Button>
+        ) : null}
+        {onSettings ? (
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-muted-foreground" onClick={onSettings} title="Business API settings">
+            <Settings2 className="h-3.5 w-3.5" />
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" className="h-7 px-2 text-muted-foreground" disabled={busy} onClick={onDisconnect} title="Disconnect">

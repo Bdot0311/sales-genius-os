@@ -9,6 +9,13 @@
 // disconnect            stop the session and free the plan slot.
 // set_limits            daily caps (clamped to the hard maximums) and hours.
 // set_consent           record WhatsApp consent for a lead (D1, manual_approval).
+// cloud_webhook         a WhatsApp Cloud API account's webhook URL and verify token.
+// cloud_update          a new access token, app secret or template for one.
+//
+// WhatsApp Cloud API (sign_in_method cloud_api, D5): the customer's own Meta
+// phone number ID, permanent access token and app secret. They are checked
+// against Meta once, sealed into channel_sessions, and the account is active
+// at once; the gateway sends with them and the webhook receives with them.
 //
 // A LinkedIn password exists only in this request and the gateway call. It is
 // never stored, never logged and never echoed in an error. A pasted li_at
@@ -19,7 +26,16 @@ import { z } from "npm:zod@3.23.8";
 import { effectivePlan } from "../_shared/paid-access.ts";
 import { channelConnectionLimit } from "../_shared/plan-limits.ts";
 import { clampDailyLimits } from "../_shared/channel-limits.ts";
-import { decodeKek, seal, sealedToRow } from "../_shared/channel-crypto.ts";
+import { decodeKek, keyringFrom, openWithRing, rowToSealed, seal, sealedToRow } from "../_shared/channel-crypto.ts";
+import {
+  GRAPH_BASE,
+  newVerifyToken,
+  normalizeTemplate,
+  parseCloudSession,
+  validPhoneNumberId,
+  webhookUrl,
+  type CloudSession,
+} from "../_shared/whatsapp-cloud.ts";
 import { CONNECTION_PUBLIC_COLUMNS, callGateway, workspaceOwnerFor } from "../_shared/channel-gateway.ts";
 import {
   failedStartStatus,
@@ -57,12 +73,20 @@ const Body = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("start"),
     channel: z.enum(["whatsapp", "linkedin"]),
-    sign_in_method: z.enum(["qr", "pairing_code", "credentials", "li_at"]),
+    sign_in_method: z.enum(["qr", "pairing_code", "credentials", "li_at", "cloud_api"]),
     display_name: z.string().max(120).optional(),
     phone_number: z.string().max(40).optional(),           // pairing code only
     email: z.string().email().max(320).optional(),         // LinkedIn credentials
     password: z.string().min(1).max(500).optional(),       // LinkedIn credentials, never stored
     li_at: z.string().min(20).max(4000).optional(),        // LinkedIn cookie fallback
+    cloud: z.object({                                      // WhatsApp Cloud API, sealed
+      phone_number_id: z.string().max(40),
+      access_token: z.string().min(20).max(2000),
+      app_secret: z.string().min(16).max(200),
+      template_name: z.string().max(512).optional(),
+      template_language: z.string().max(10).optional(),
+      template_param: z.enum(["none", "first_name"]).optional(),
+    }).optional(),
     risk_accepted: z.boolean().optional(),
     risk_terms_version: z.string().max(40).optional(),
     proxy: Proxy.optional(),
@@ -78,6 +102,16 @@ const Body = z.discriminatedUnion("action", [
     working_hours: Hours.optional(),
     timezone: z.string().max(60).optional(),
   }),
+  z.object({ action: z.literal("cloud_webhook"), connection_id: z.string().uuid() }),
+  z.object({
+    action: z.literal("cloud_update"),
+    connection_id: z.string().uuid(),
+    access_token: z.string().min(20).max(2000).optional(),
+    app_secret: z.string().min(16).max(200).optional(),
+    template_name: z.string().max(512).optional(),
+    template_language: z.string().max(10).optional(),
+    template_param: z.enum(["none", "first_name"]).optional(),
+  }),
   z.object({
     action: z.literal("set_consent"),
     lead_id: z.string().uuid(),
@@ -85,6 +119,26 @@ const Body = z.discriminatedUnion("action", [
     note: z.string().max(500).optional(),
   }),
 ]);
+
+/** Meta's own answer for this phone number ID and token: its number and verified name. */
+async function checkCloudNumber(phoneNumberId: string, accessToken: string):
+  Promise<{ ok: true; digits: string; name: string | null } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `${GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) },
+    );
+    const data = await res.json().catch(() => ({})) as { display_phone_number?: string; verified_name?: string };
+    if (!res.ok) {
+      return { ok: false, error: "Meta didn't accept that phone number ID and access token. Check both in WhatsApp Manager." };
+    }
+    const digits = (data.display_phone_number ?? "").replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) return { ok: false, error: "Meta didn't return a phone number for that ID" };
+    return { ok: true, digits, name: data.verified_name ?? null };
+  } catch {
+    return { ok: false, error: "Meta couldn't be reached. Try again in a minute." };
+  }
+}
 
 function validTimezone(tz: string | undefined): string | undefined {
   if (!tz) return undefined;
@@ -183,8 +237,11 @@ serve(async (req) => {
         }, 403);
       }
 
-      if (b.channel === "whatsapp" && !["qr", "pairing_code"].includes(b.sign_in_method)) {
-        return json({ error: "WhatsApp connects with a QR code or a pairing code" }, 400);
+      if (b.channel === "whatsapp" && !["qr", "pairing_code", "cloud_api"].includes(b.sign_in_method)) {
+        return json({ error: "WhatsApp connects with a QR code, a pairing code or the official Business API" }, 400);
+      }
+      if (b.sign_in_method === "cloud_api" && b.channel !== "whatsapp") {
+        return json({ error: "The Business API is for WhatsApp" }, 400);
       }
       if (b.channel === "whatsapp" && b.sign_in_method === "pairing_code" && !b.phone_number) {
         return json({ error: "A pairing code needs the phone number of the WhatsApp account" }, 400);
@@ -207,9 +264,73 @@ serve(async (req) => {
 
       const kekB64 = Deno.env.get("CHANNEL_KEK") ?? "";
       const kekVersion = Number(Deno.env.get("CHANNEL_KEK_VERSION") ?? "1") || 1;
-      const needsKek = Boolean(b.proxy) || b.sign_in_method === "li_at";
+      const needsKek = Boolean(b.proxy) || b.sign_in_method === "li_at" || b.sign_in_method === "cloud_api";
       if (needsKek && !kekB64) return json({ error: "Channel encryption is not set up yet" }, 503);
       const kek = kekB64 ? decodeKek(kekB64) : null;
+
+      if (b.sign_in_method === "cloud_api") {
+        if (!kek) return json({ error: "Channel encryption is not set up yet" }, 503);
+        const cloud = b.cloud;
+        if (!cloud || !validPhoneNumberId(cloud.phone_number_id)) {
+          return json({ error: "Enter the phone number ID from WhatsApp Manager (digits only)" }, 400);
+        }
+        const template = normalizeTemplate(cloud.template_name, cloud.template_language);
+        if (!template.ok) return json({ error: template.error }, 400);
+        const checked = await checkCloudNumber(cloud.phone_number_id.trim(), cloud.access_token.trim());
+        if (!checked.ok) return json({ error: checked.error }, 400);
+
+        const cloudId = crypto.randomUUID();
+        const verifyToken = newVerifyToken();
+        const session: CloudSession = {
+          kind: "whatsapp_cloud",
+          phone_number_id: cloud.phone_number_id.trim(),
+          access_token: cloud.access_token.trim(),
+          app_secret: cloud.app_secret.trim(),
+          verify_token: verifyToken,
+          template_name: template.name,
+          template_language: template.language,
+          template_param: cloud.template_param ?? "none",
+        };
+        const { error: cloudInsertError } = await admin.from("channel_connections").insert({
+          id: cloudId,
+          user_id: ownerId,
+          connected_by: user.id,
+          channel: "whatsapp",
+          provider: "whatsapp_cloud",
+          display_name: b.display_name ?? checked.name ?? `+${checked.digits}`,
+          external_account_id: checked.digits,
+          status: "pending",
+          sign_in_method: "cloud_api",
+          timezone: validTimezone(b.timezone) ?? "America/New_York",
+          working_hours: b.working_hours ?? undefined,
+          warmup_started_at: new Date().toISOString(),
+        });
+        if (cloudInsertError) {
+          if (/channel_limit_reached/.test(cloudInsertError.message)) {
+            return json({ error: "Your plan's account limit for this channel is in use", code: "channel_limit_reached" }, 403);
+          }
+          if (/channel_connections_account_key|duplicate key/.test(cloudInsertError.message)) {
+            return json({ error: "That WhatsApp number is already connected in this workspace" }, 409);
+          }
+          return json({ error: "The connection could not be created" }, 500);
+        }
+        const sealedCloud = await seal(JSON.stringify(session), kek, kekVersion, cloudId);
+        const { error: sessionError } = await admin.from("channel_sessions").upsert({ connection_id: cloudId, ...sealedToRow(sealedCloud) });
+        if (sessionError) {
+          await releaseFailedStart(cloudId, null, "The API details could not be saved");
+          return json({ error: "The API details could not be saved" }, 500);
+        }
+        // Active only once the sealed details exist, so the gateway never leases it empty.
+        await admin.from("channel_connections")
+          .update({ status: "active", status_detail: null }).eq("id", cloudId).eq("user_id", ownerId);
+        const { data: cloudRow } = await admin
+          .from("channel_connections").select(CONNECTION_PUBLIC_COLUMNS).eq("id", cloudId).single();
+        return json({
+          connection: cloudRow,
+          pairing_code: null,
+          webhook: { url: webhookUrl(Deno.env.get("SUPABASE_URL")!, cloudId), verify_token: verifyToken },
+        });
+      }
 
       const connectionId = crypto.randomUUID();
       let proxyId: string | null = null;
@@ -286,6 +407,57 @@ serve(async (req) => {
       const { data: row } = await admin
         .from("channel_connections").select(CONNECTION_PUBLIC_COLUMNS).eq("id", connectionId).single();
       return json({ connection: row, pairing_code: typeof gateway.data.pairing_code === "string" ? gateway.data.pairing_code : null });
+    }
+
+    if (b.action === "cloud_webhook" || b.action === "cloud_update") {
+      const { data: cloudConn } = await admin.from("channel_connections")
+        .select("id, provider, status").eq("id", b.connection_id).eq("user_id", ownerId).maybeSingle();
+      if (!cloudConn || cloudConn.provider !== "whatsapp_cloud") return json({ error: "Connection not found" }, 404);
+      let ring;
+      try {
+        ring = keyringFrom((name) => Deno.env.get(name));
+      } catch {
+        ring = null;
+      }
+      if (!ring) return json({ error: "Channel encryption is not set up yet" }, 503);
+      const { data: sealedRow } = await admin.from("channel_sessions")
+        .select("key_version, wrapped_dek, ciphertext, iv, auth_tag").eq("connection_id", cloudConn.id).maybeSingle();
+      const current = sealedRow
+        ? parseCloudSession(await openWithRing(rowToSealed(sealedRow), ring, cloudConn.id).catch(() => ""))
+        : null;
+      if (!current) return json({ error: "The API details are missing. Disconnect and connect the number again." }, 409);
+
+      if (b.action === "cloud_webhook") {
+        return json({ webhook: { url: webhookUrl(Deno.env.get("SUPABASE_URL")!, cloudConn.id), verify_token: current.verify_token } });
+      }
+
+      const next: CloudSession = { ...current };
+      if (b.access_token) {
+        const checked = await checkCloudNumber(current.phone_number_id, b.access_token.trim());
+        if (!checked.ok) return json({ error: checked.error }, 400);
+        next.access_token = b.access_token.trim();
+      }
+      if (b.app_secret) next.app_secret = b.app_secret.trim();
+      if (b.template_name !== undefined || b.template_language !== undefined) {
+        const template = normalizeTemplate(b.template_name ?? current.template_name, b.template_language ?? current.template_language);
+        if (!template.ok) return json({ error: template.error }, 400);
+        next.template_name = template.name;
+        next.template_language = template.language;
+      }
+      if (b.template_param) next.template_param = b.template_param;
+      const sealedNext = await seal(JSON.stringify(next), ring.current.kek, ring.current.version, cloudConn.id);
+      const { error: saveError } = await admin.from("channel_sessions")
+        .upsert({ connection_id: cloudConn.id, ...sealedToRow(sealedNext) });
+      if (saveError) return json({ error: "The API details could not be saved" }, 500);
+      // A new token brings a logged-out number back; the gateway re-reads the
+      // session when it next takes the account, so give the lease back now.
+      const patch: Record<string, unknown> = { worker_id: null, lease_expires_at: null };
+      if (b.access_token && ["logged_out", "error"].includes(String(cloudConn.status))) {
+        patch.status = "active";
+        patch.status_detail = null;
+      }
+      await admin.from("channel_connections").update(patch).eq("id", cloudConn.id).eq("user_id", ownerId);
+      return json({ ok: true, template: { name: next.template_name, language: next.template_language, param: next.template_param } });
     }
 
     if (b.action === "submit_verification") {

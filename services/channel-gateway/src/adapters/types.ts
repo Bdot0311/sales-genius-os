@@ -7,7 +7,7 @@ export interface ConnectionRecord {
   channel: Channel;
   provider: "baileys" | "playwright" | "whatsapp_cloud";
   status: string;
-  sign_in_method: "qr" | "pairing_code" | "credentials" | "li_at" | null;
+  sign_in_method: "qr" | "pairing_code" | "credentials" | "li_at" | "cloud_api" | null;
   external_account_id: string | null;
   display_name: string | null;
   proxy_id: string | null;
@@ -37,6 +37,8 @@ export interface ChannelActionRecord {
 export interface ActionTarget {
   whatsapp_jid?: string;   // 19175550100@s.whatsapp.net
   linkedin_url?: string;   // https://www.linkedin.com/in/slug/
+  /** The lead's first name, for a WhatsApp template that greets by name. */
+  first_name?: string | null;
 }
 
 export type ActionResult =

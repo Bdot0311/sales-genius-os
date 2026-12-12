@@ -6,6 +6,7 @@ import { log } from "./log.ts";
 import { claimFate, idleClaimConnectionIds, partitionClaims, pendingClaimIds } from "./claims.ts";
 import { nextSendAt, randomBetween, sleep } from "./timing.ts";
 import { BaileysAdapter } from "./whatsapp/baileys.ts";
+import { CloudApiAdapter } from "./whatsapp/cloud.ts";
 import { CHROMIUM_ARGS, PlaywrightAdapter } from "./linkedin/playwright.ts";
 import type {
   Channel, ChannelActionRecord, ChannelAdapter, ConnectionRecord, NormalizedChannelEvent, SignInInput,
@@ -84,6 +85,7 @@ export class Supervisor {
       saveSession: (plaintext: string) => this.db.saveSession(conn.id, plaintext),
       emit: this.emitFor(conn.id),
     };
+    if (conn.provider === "whatsapp_cloud") return new CloudApiAdapter(ctx);
     if (conn.channel === "whatsapp") return new BaileysAdapter(ctx, this.cfg.waFlushDebounceMs);
     return new PlaywrightAdapter(ctx, await this.getBrowser());
   }

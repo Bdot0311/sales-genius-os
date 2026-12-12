@@ -95,7 +95,7 @@ async function run(admin: Admin, req: GatewayDbRequest): Promise<unknown> {
         admin.from("lead_channel_identities").select("external_id, linkedin_slug")
           .eq("user_id", a.user_id).eq("lead_id", a.lead_id).eq("channel", a.channel)
           .order("created_at", { ascending: true }).limit(1).maybeSingle(),
-        admin.from("leads").select("contact_phone, country, linkedin_url")
+        admin.from("leads").select("contact_phone, country, linkedin_url, contact_name")
           .eq("id", a.lead_id).eq("user_id", a.user_id).maybeSingle(),
       ]);
       return { identity: identity ?? null, lead: lead ?? null };
