@@ -33,7 +33,7 @@ describe("the preview is written by the generator that sends", () => {
      * passed with the call changed to `payoffBank: []` -- it was matching the
      * key, not the value.
      */
-    expect(PREVIEW).toContain("touchCount: cadence.length, payoffBank,");
+    expect(PREVIEW).toContain("touchCount: emailCount, payoffBank,");
     expect(SEND).toContain("payoffBank,");
     expect(PREVIEW).not.toMatch(/payoffBank:\s*\[\]/);
     expect(SEND).not.toMatch(/payoffBank:\s*\[\]/);
@@ -79,8 +79,8 @@ describe("the preview is written by the generator that sends", () => {
   });
 
   it("runs the first touch alone so the rest read cached research", () => {
-    expect(PREVIEW).toContain("const firstTouch = await writeTouch(cadence[0], 1);");
-    expect(PREVIEW).toContain("await Promise.all(cadence.slice(1)");
+    expect(PREVIEW).toContain("const firstTouch = firstIndex >= 0 ? await writeTouch(planned[firstIndex]) : null;");
+    expect(PREVIEW).toContain("i === firstIndex ? Promise.resolve(firstTouch) : writeTouch(step)");
   });
 
   it("shows a refused touch as refused rather than filling it in", () => {
@@ -97,7 +97,7 @@ describe("a refused touch never becomes a step", () => {
      * would enrol people into something that sends nothing and blocks every
      * step behind it.
      */
-    expect(BUILDER).toContain("const emails = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());");
+    expect(BUILDER).toContain("const writable = savableTouches(touches);");
     expect(BUILDER).toContain("stepsFromTouches(writable)");
     expect(BUILDER).toContain("firstActionAt(writable)");
     expect(BUILDER).not.toContain("stepsFromTouches(touches)");

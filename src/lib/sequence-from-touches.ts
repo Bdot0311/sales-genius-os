@@ -16,8 +16,38 @@ export interface Touch {
   subject: string;
   body: string;
   purpose?: string;
-  /** Email when absent. LinkedIn touches here carry no text of their own. */
-  channel?: "email" | "linkedin_profile_view" | "linkedin_connect";
+  /**
+   * Email when absent. A profile visit has no text; an invite with no body
+   * goes without a note; an invite with a body, a LinkedIn message and a
+   * WhatsApp message are written per lead when they send.
+   */
+  channel?: TouchChannel;
+  /** introduction | follow_up | meeting | after_accept, for the per-lead writer. */
+  goal?: string | null;
+  /** This touch's place among the touches on its own channel, counted from 1. */
+  channelTouch?: number;
+  blocked?: boolean;
+}
+
+export type TouchChannel = "email" | "linkedin_profile_view" | "linkedin_connect" | "linkedin_dm" | "whatsapp";
+
+/** The touches that carry their own words (all but a profile visit and a note-less invite). */
+export function isWrittenTouch(touch: Touch): boolean {
+  const channel = touch.channel ?? "email";
+  if (channel === "linkedin_profile_view") return false;
+  if (channel === "email") return Boolean(touch.subject?.trim() && touch.body?.trim());
+  return Boolean(touch.body?.trim());
+}
+
+/** The touches worth saving: written ones, plus profile visits and note-less invites. */
+export function savableTouches(touches: Touch[]): Touch[] {
+  return touches.filter((t) => {
+    if (t.blocked) return false;
+    const channel = t.channel ?? "email";
+    if (channel === "linkedin_profile_view") return true;
+    if (channel === "linkedin_connect" && !t.body?.trim()) return true;
+    return isWrittenTouch(t);
+  });
 }
 
 /** Plain JSON flags for a channel step (a jsonb column), e.g. { send_without_note: true }. */
@@ -62,9 +92,24 @@ export function stepsFromTouches(touches: Touch[]): SequenceStepRow[] {
   return touches.map((touch, i) => {
     const next = touches[i + 1];
     const gap = next ? Math.max(0, Math.round(next.day - touch.day)) : 0;
-    // An invite from the builder goes without a note: the emails carry
-    // the message, and a note would need copy the preview never showed.
-    const channelConfig: ChannelConfig = touch.channel === "linkedin_connect" ? { send_without_note: true } : {};
+    /*
+     * The text written in the builder is for the preview lead. A LinkedIn
+     * note or message, or a WhatsApp message, is written again for each lead
+     * when it sends (ai_write), and never falls back to the preview text
+     * (ai_written). An invite with no text goes without a note.
+     */
+    const channel = touch.channel ?? "email";
+    let channelConfig: ChannelConfig = {};
+    if (channel === "linkedin_connect" && !touch.body?.trim()) {
+      channelConfig = { send_without_note: true };
+    } else if (channel === "linkedin_connect" || channel === "linkedin_dm" || channel === "whatsapp") {
+      channelConfig = {
+        ai_write: true,
+        ai_written: true,
+        goal: touch.goal || (channel === "linkedin_dm" ? "after_accept" : "introduction"),
+        ...(touch.channelTouch ? { touch_number: touch.channelTouch } : {}),
+      };
+    }
     return {
       step_number: i + 1,
       delay_days: gap,
