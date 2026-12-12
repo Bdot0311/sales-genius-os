@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/dashboard/PageHeader";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
 import { ChannelAccountList } from "@/components/channels/ChannelAccountsPanel";
 import { ConnectChannelDialog } from "@/components/channels/ConnectChannelDialog";
+import { BrandLogo, isBrandLogoId } from "@/components/integrations/BrandLogo";
 import { useChannelConnections } from "@/hooks/use-channels";
 import type { Channel } from "@/lib/channels";
 import { Button } from "@/components/ui/button";
@@ -694,11 +695,15 @@ const DashboardIntegrations = () => {
                       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
                         {/* The brand mark at the size a list item needs, and it
                             no longer grows when the cursor passes over it. */}
-                        <div
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white ${integration.color}`}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </div>
+                        {isBrandLogoId(integration.id) ? (
+                          <BrandLogo id={integration.id} />
+                        ) : (
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white ${integration.color}`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </div>
+                        )}
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BrandLogo } from "@/components/integrations/BrandLogo";
 import { Link } from "react-router-dom";
 import { EmptyState, Panel, PanelHeader } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
@@ -194,7 +195,6 @@ function AccountRow({
   onSettings?: () => void;
 }) {
   const tone = statusTone(conn.status);
-  const Icon = conn.channel === "linkedin" ? Linkedin : MessageCircle;
   const kinds = conn.channel === "linkedin"
     ? ["linkedin_connect", "linkedin_dm", "linkedin_profile_view"]
     : ["whatsapp_message"];
@@ -206,7 +206,7 @@ function AccountRow({
 
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-border/30 px-4 py-3 last:border-b-0 sm:px-5">
-      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <BrandLogo id={conn.channel} className="h-6 w-6" markClassName="h-3.5 w-3.5" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[0.8125rem] font-medium">
           {conn.display_name || conn.external_account_id || CHANNEL_LABEL[conn.channel]}
