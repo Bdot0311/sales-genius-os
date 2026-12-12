@@ -13,7 +13,9 @@ import { retryGroundedDraft, rewriteStatusFromProvider, settleGrounding, type Gr
 import { AI_CREDITS_USER_MESSAGE, isAiCreditError, reportAiCreditsExhausted } from "../_shared/ai-credits.ts";
 import { stripInstructionLines, unsupportedClaims } from "../_shared/evidence.ts";
 import { POLICY_VERSION, evaluateStoredSnapshots, subjectAllowed, subjectGrounded, type ApprovedFact } from "../_shared/evidence-contract.ts";
-import { fallbackSubjectFrom, repairDraftVoice, thinLeadDraft, usableFallbackFact, usableSubject, voiceSafeObservation } from "../_shared/first-touch-fallback.ts";
+import { FALLBACK_ASK, fallbackSubjectFrom, repairDraftVoice, thinLeadDraft, usableFallbackFact, usableSubject, voiceSafeObservation } from "../_shared/first-touch-fallback.ts";
+import { decodeEntities, junkSnippet, polishGeneratedEmail } from "../_shared/email-text-hygiene.ts";
+import { followUpFallbackDraft, isFollowUpGoal } from "../_shared/followup-fallback.ts";
 import { holdReason, researchStep, type RetrievalReceipt } from "../_shared/research-orchestration.ts";
 import { reviseUntilClear } from "../_shared/quality-gate.ts";
 import { sequenceContextPrompt, type PayoffEntry } from "../_shared/sequence-context.ts";
@@ -1104,6 +1106,7 @@ STRICT RULES:
     // ─── Website research brief (primary source of prospect facts) ─────────────
     // Stored on the lead and refreshed when stale, so one scrape serves every
     // email surface. Failure here never blocks generation.
+    const isFollowUp = isFollowUpGoal(goal);
     const isPrecisionEditPre = goal === 'custom' && typeof requestData.customInstruction === 'string' && requestData.customInstruction.length > 0;
 
     let researchBrief: LeadResearchBrief | null = null;
@@ -1259,16 +1262,26 @@ STRICT RULES:
           }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
         if (decision.status === "ready") {
-          approvedFacts = decision.facts;
+          /*
+           * Entities decoded ("&rsquo;" reached a prospect) and page furniture
+           * dropped (navigation, captions, list fragments were quoted as
+           * sentences) before any fact can be shown to the writer or quoted.
+           */
+          approvedFacts = decision.facts
+            .map((fact) => ({ ...fact, span: decodeEntities(fact.span) }))
+            .filter((fact) => !junkSnippet(fact.span));
           evidenceId = decision.evidenceId;
           // The model brief is not a source. The prompt may use only these sentences.
           websiteResearchBlock = [
-            decision.facts.map((fact) => fact.span).join("\n"),
+            approvedFacts.map((fact) => fact.span).join("\n"),
             "These are the only verified facts about this prospect. Write a real, personalized email using the copywriting skills and campaign shape above.",
             "These findings are REFERENCE for personalization, not body text. Read them to understand this business, then decide what idea or question would matter to them. Do not paste the findings into the email or summarize them. If you mention one, quote at most one exactly as written (you may change the company's name, We or Our team to You for has/is/does/goes/hires/builds/runs/ships with the rest copied); never paraphrase a finding into a statement, and add no other statement about the prospect as known.",
             "Describe the sender's offer only with what the sender's own description says. Never invent customers, metrics or case studies.",
             "Then connect the offer to what the research shows as a suggestion using could, might or one idea, never as something you know about them. No numbers, names, pains or results that the sender's description does not state.",
             "Hi {first name}, at most 90 words, exactly one low-friction question as the ask, then the sender's name. No links.",
+            ...(isFollowUp
+              ? ["This is a FOLLOW-UP to an email already sent. Do not quote any finding and do not open with \"Saw this on\". Build on the first email instead: a new angle on the same problem, in your own words."]
+              : []),
           ].join("\n");
         } else {
           websiteResearchBlock = briefToPromptBlock(researchBrief, researchSources);
@@ -1357,13 +1370,21 @@ STRICT RULES:
      */
     const lastResortDraft = (rule: string, evidence: string, fix: string): Response | null => {
       if (isPrecisionEditPre || goal === "subject_only" || !resolvedSenderName) return null;
-      const thin = thinLeadDraft({
-        firstName,
-        senderName: resolvedSenderName,
-        company: ownedLeadCompany(leadData) || sanitizedCompanyName,
-        role: sanitizedJobTitle,
-        industry: sanitizedIndustry,
-      });
+      const thin = isFollowUp
+        ? followUpFallbackDraft({
+            firstName,
+            senderName: resolvedSenderName,
+            company: ownedLeadCompany(leadData) || sanitizedCompanyName,
+            lastSubject: thread?.lastSubject,
+        lastBody: thread?.lastBody,
+          })
+        : thinLeadDraft({
+            firstName,
+            senderName: resolvedSenderName,
+            company: ownedLeadCompany(leadData) || sanitizedCompanyName,
+            role: sanitizedJobTitle,
+            industry: sanitizedIndustry,
+          });
       console.warn(`[generate-email] last-resort draft after ${rule}: ${evidence}`);
       return new Response(JSON.stringify({
         email: `Subject: ${thin.subject}\n\n${thin.body}`,
@@ -2484,12 +2505,27 @@ conversation that is already going, not as someone chasing silence.`}`;
     // Last resort when research is approved: the releasable first-touch shape
     // the evidence policy defines (greeting, one approved sentence verbatim,
     // one ask, sender). Built from stored facts only, then re-checked.
+    // A follow-up never falls back to quoting a page: it refers back to the
+    // email already sent, and states nothing about the prospect.
+    if (prospectClaims.length && isFollowUp && resolvedSenderName) {
+      const bump = followUpFallbackDraft({
+        firstName,
+        senderName: resolvedSenderName,
+        company: ownedLeadCompany(leadData) || sanitizedCompanyName,
+        lastSubject: thread?.lastSubject,
+        lastBody: thread?.lastBody,
+      });
+      console.warn("[generate-email] using follow-up fallback");
+      fallbackClaims = prospectClaims.map((hit) => hit.evidence);
+      email = `Subject: ${bump.subject}\n\n${bump.body}`;
+      prospectClaims = [];
+    }
     if (prospectClaims.length && approvedFacts.length && resolvedSenderName) {
       let rejected = 0;
       for (const fact of approvedFacts) {
         if (!usableFallbackFact(fact.span)) { rejected++; continue; }
         const voiced = voiceSafeObservation(fact, ownedLeadCompany(leadData) || sanitizedCompanyName);
-        const candidate = `Subject: ${fallbackSubjectFrom(fact.span, ownedLeadCompany(leadData) || sanitizedCompanyName)}\n\nHi ${firstName || "there"},\n\n${voiced}\n\nWorth a look?\n\n${resolvedSenderName}`;
+        const candidate = `Subject: ${fallbackSubjectFrom(fact.span, ownedLeadCompany(leadData) || sanitizedCompanyName)}\n\nHi ${firstName || "there"},\n\n${voiced}\n\n${FALLBACK_ASK}\n\n${resolvedSenderName}`;
         if (unsupportedClaims(candidate, prospectCorpus).length || hasPlaceholder(candidate)) { rejected++; continue; }
         console.warn("[generate-email] using releasable first-touch fallback");
         fallbackClaims = prospectClaims.map((hit) => hit.evidence);
@@ -2589,6 +2625,8 @@ conversation that is already going, not as someone chasing silence.`}`;
     // One guided rewrite before falling back: tell the writer exactly which
     // lines the research policy refused and the only shape it accepts.
     const policyRewrite = async (problems: string[]): Promise<GroundingAttempt> => {
+      // The rewrite opens on a quoted fact, which is a first-touch shape.
+      if (isFollowUp) return { status: "refused", reason: problems[0] ?? "follow-up" };
       if (!scoresAsEmail || !approvedFacts.length || !resolvedSenderName) {
         return { status: "refused", reason: problems[0] ?? "no approved fact" };
       }
@@ -2668,6 +2706,8 @@ conversation that is already going, not as someone chasing silence.`}`;
     };
     const outsideSource = approvedFacts.some((fact) => fact.provider === "parallel" || fact.provider === "context_dev" || fact.role === "external");
     const releaseSafeObservation = async (): Promise<boolean> => {
+      // Quote plus question is a first touch; a follow-up uses its own shape.
+      if (isFollowUp) return false;
       if (!scoresAsEmail || !approvedFacts.length || !resolvedSenderName) return false;
       const safe = await safeObservationRelease({
         firstName,
@@ -2694,7 +2734,13 @@ conversation that is already going, not as someone chasing silence.`}`;
     };
     const releaseThinLead = (): boolean => {
       if (!resolvedSenderName) return false;
-      const thin = thinLeadDraft({
+      const thin = isFollowUp ? followUpFallbackDraft({
+        firstName,
+        senderName: resolvedSenderName,
+        company: ownedLeadCompany(leadData) || sanitizedCompanyName,
+        lastSubject: thread?.lastSubject,
+        lastBody: thread?.lastBody,
+      }) : thinLeadDraft({
         firstName,
         senderName: resolvedSenderName,
         company: ownedLeadCompany(leadData) || sanitizedCompanyName,
@@ -2827,6 +2873,10 @@ conversation that is already going, not as someone chasing silence.`}`;
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
     }
+
+    // Entities decoded, sentence starts capitalised, and an empty
+    // "Worth a look?" closer replaced, on every draft that is released.
+    email = polishGeneratedEmail(email);
 
     // The score shown with a repaired draft must describe that draft.
     if (repairedRelease) {

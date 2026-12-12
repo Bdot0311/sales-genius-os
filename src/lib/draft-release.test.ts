@@ -129,7 +129,7 @@ Brandon Yakubov`;
     expect(seen[0]).toContain("hires freight brokers");
     expect(safe?.body).toContain("Hi Talha,");
     expect(safe?.body).toContain("hires freight brokers");
-    expect(safe?.body).toContain("Worth a look?");
+    expect(safe?.body).toContain("Is that something you're working on right now?");
     expect(safe?.body.trim().endsWith("Brandon Yakubov")).toBe(true);
     expect(safe?.availability).toBe("scored");
     expect(safe?.rubric?.overall).toBe(100);

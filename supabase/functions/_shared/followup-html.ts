@@ -42,8 +42,14 @@ export function plainBodyToHtml(text: string, signatureHtml?: string | null): st
   if (signature && blocks.length > 1) {
     const last = blocks[blocks.length - 1];
     const sigText = signatureText(signature);
-    if (last.length === 1 && last[0].length <= 60 && sigText.includes(last[0].toLowerCase())) {
+    const nameLine = (line: string) =>
+      line.length <= 60 && sigText.includes(line.replace(/\s+/g, " ").trim().toLowerCase());
+    if (last.length === 1 && nameLine(last[0])) {
       blocks.pop();
+    } else if (last.length > 1 && nameLine(last[last.length - 1])) {
+      // "Best,\nBrandon": keep the sign-off word, drop the name the
+      // signature already carries, so the name is not shown twice.
+      last.pop();
     }
   }
 
