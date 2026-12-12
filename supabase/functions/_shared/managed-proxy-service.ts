@@ -185,9 +185,9 @@ export async function isManagedProxyOnlyInvoice(stripe: Stripe, invoice: Stripe.
   const lines = invoice.lines?.data ?? [];
   if (lines.length === 0 || invoice.lines?.has_more) return false;
   const known = await stripe.prices.list({ lookup_keys: Object.values(MANAGED_PROXY_LOOKUP_KEY), limit: 10 });
-  const ids = new Set(known.data.map((p) => p.id));
+  const ids = new Set(known.data.map((p: Stripe.Price) => p.id));
   if (ids.size === 0) return false;
-  return lines.every((line) => {
+  return lines.every((line: Stripe.InvoiceLineItem) => {
     const l = line as unknown as {
       price?: { id?: string } | string | null;
       pricing?: { price_details?: { price?: string | { id?: string } } } | null;
@@ -249,7 +249,7 @@ async function findSubscription(stripe: Stripe, admin: SupabaseClient, ownerId: 
 }
 
 function baseInterval(sub: Stripe.Subscription): BillingInterval {
-  const base = sub.items.data.find((i) => !isProxyPrice(i.price)) ?? sub.items.data[0];
+  const base = sub.items.data.find((i: Stripe.SubscriptionItem) => !isProxyPrice(i.price)) ?? sub.items.data[0];
   return base?.price.recurring?.interval === "year" ? "year" : "month";
 }
 
@@ -272,7 +272,7 @@ export async function syncManagedProxyBilling(
         : { ok: false, error: "Managed proxies need an active paid plan.", code: "no_subscription" };
     }
     const priceId = await ensureManagedProxyPrice(stripe, baseInterval(sub));
-    const item = sub.items.data.find((i) => isProxyPrice(i.price));
+    const item = sub.items.data.find((i: Stripe.SubscriptionItem) => isProxyPrice(i.price));
     const proration = mode === "charge" ? "always_invoice" : mode === "credit" ? "create_prorations" : "none";
     if (item && (item.quantity ?? 0) === quantity && item.price.id === priceId) return { ok: true, quantity };
 
@@ -320,7 +320,7 @@ export async function renewManagedProxiesForInvoice(
   admin: SupabaseClient, sub: Stripe.Subscription, ownerId: string, invoiceId: string, periodEndSec: number,
 ): Promise<{ renewed: number; failed: number }> {
   if (!Deno.env.get("PROXYWING_API_KEY")) return { renewed: 0, failed: 0 };
-  if (!sub.items.data.some((i) => isProxyPrice(i.price))) return { renewed: 0, failed: 0 };
+  if (!sub.items.data.some((i: Stripe.SubscriptionItem) => isProxyPrice(i.price))) return { renewed: 0, failed: 0 };
   const { data } = await admin.from("channel_proxies").select("id, provider_order_id, expires_at")
     .eq("source", "managed").eq("user_id", ownerId).eq("provider", MANAGED_PROXY_PROVIDER)
     .not("provider_order_id", "is", null);
