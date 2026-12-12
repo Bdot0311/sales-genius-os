@@ -1,6 +1,8 @@
 import makeWASocket, {
+  Browsers,
   BufferJSON,
   DisconnectReason,
+  fetchLatestBaileysVersion,
   initAuthCreds,
   proto,
   type AuthenticationCreds,
@@ -38,6 +40,26 @@ export function deserializeState(raw: string | null): StoredState {
 }
 
 
+
+/**
+ * WhatsApp drops sockets that announce an old web client version (a close
+ * with 405 right after connecting, before any QR), and the version built into
+ * a Baileys release goes stale within weeks. Ask for the current one once an
+ * hour; fall back to the built-in one if that lookup fails.
+ */
+let waVersionCache: { at: number; version: [number, number, number] | undefined } | null = null;
+export async function waVersion(): Promise<[number, number, number] | undefined> {
+  if (waVersionCache && Date.now() - waVersionCache.at < 3_600_000) return waVersionCache.version;
+  let version: [number, number, number] | undefined;
+  try {
+    const latest = await fetchLatestBaileysVersion();
+    version = latest.version as [number, number, number];
+  } catch (e) {
+    log.warn("whatsapp version lookup failed", { error: e });
+  }
+  waVersionCache = { at: Date.now(), version };
+  return version;
+}
 
 export function messageText(m: proto.IMessage | null | undefined): string | null {
   if (!m) return null;
@@ -99,9 +121,16 @@ export class BaileysAdapter implements ChannelAdapter {
   }
 
   private connect(pairingPhone: string | null) {
+    void waVersion().then((version) => {
+      if (!this.stopped) this.connectWith(version, pairingPhone);
+    });
+  }
+
+  private connectWith(version: [number, number, number] | undefined, pairingPhone: string | null) {
     const agent = proxyAgent(this.ctx.proxy);
     const keys = this.state.keys;
     const sock = makeWASocket({
+      ...(version ? { version } : {}),
       auth: {
         creds: this.state.creds,
         keys: {
@@ -131,7 +160,9 @@ export class BaileysAdapter implements ChannelAdapter {
       },
       logger: quietBaileysLogger as never,
       printQRInTerminal: false,
-      browser: ["Outreign", "Chrome", "120.0"],
+      // WhatsApp checks the platform name when a phone links by code, and a
+      // made-up one ("Outreign") makes the phone answer "Couldn't link device".
+      browser: Browsers.macOS("Chrome"),
       markOnlineOnConnect: false,
       syncFullHistory: false,
       // 6.7.9 defaults this to true, and sendMessage then emits messages.upsert
@@ -150,6 +181,12 @@ export class BaileysAdapter implements ChannelAdapter {
 
     sock.ev.on("connection.update", (u) => {
       const id = this.ctx.conn.id;
+      if (u.qr && pairingPhone && !askedForCode) {
+        // The first QR means the socket is registered with WhatsApp's servers,
+        // which is when a pairing code can be requested.
+        askedForCode = true;
+        void askForCode();
+      }
       if (u.qr && !pairingPhone) {
         // The app shows this as an image, so it is drawn here as a small PNG
         // data URL. The raw string is the fallback if drawing ever fails.
@@ -186,8 +223,17 @@ export class BaileysAdapter implements ChannelAdapter {
           return;
         }
         if (this.stopped) return;
+        if (pairingPhone && !this.state.creds.registered && code !== DisconnectReason.restartRequired) {
+          // A new socket would need a new code, and the one on the person's
+          // screen would stop working without a word. Say so instead.
+          this.stopped = true;
+          this.pairing?.resolve(null);
+          this.pairing = null;
+          this.ctx.emit({ type: "session_status", connection_id: id, status: "error", detail: "The pairing code expired. Ask for a new one and enter it within a minute." });
+          return;
+        }
         const delay = reconnectDelayMs(this.reconnects++);
-        log.info("whatsapp reconnecting", { connection: id, attempt: this.reconnects });
+        log.info("whatsapp reconnecting", { connection: id, attempt: this.reconnects, close_code: code ?? null });
         setTimeout(() => { if (!this.stopped) this.connect(null); }, delay);
       }
     });
@@ -206,18 +252,20 @@ export class BaileysAdapter implements ChannelAdapter {
       }
     });
 
+    let askedForCode = false;
+    const askForCode = async () => {
+      try {
+        const code = await sock.requestPairingCode(pairingPhone!);
+        this.pairing?.resolve(code);
+      } catch (e) {
+        log.warn("pairing code failed", { error: e });
+        this.pairing?.resolve(null);
+      }
+      this.pairing = null;
+    };
     if (pairingPhone) {
-      // Baileys asks for the code once the socket is up.
-      setTimeout(async () => {
-        try {
-          const code = await sock.requestPairingCode(pairingPhone);
-          this.pairing?.resolve(code);
-        } catch (e) {
-          log.warn("pairing code failed", { error: e });
-          this.pairing?.resolve(null);
-        }
-        this.pairing = null;
-      }, 3000);
+      // Fallback if no QR event arrives: ask after a few seconds anyway.
+      setTimeout(() => { if (!askedForCode) { askedForCode = true; void askForCode(); } }, 6000);
     }
   }
 
