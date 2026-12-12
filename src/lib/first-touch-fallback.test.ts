@@ -4,7 +4,7 @@ import { alignGreeting, releasableFirstTouch, repairDraftVoice, thinLeadDraft, v
 describe("releasable first-touch fallback", () => {
   it("copies the approved sentence verbatim between greeting, one ask and sender", () => {
     expect(releasableFirstTouch({ firstName: "Brandon", fact: "BDOT builds outbound tools.", senderName: "Sam" }))
-      .toBe("Hi Brandon,\n\nBDOT builds outbound tools.\n\nWorth a look?\n\nSam");
+      .toBe("Hi Brandon,\n\nBDOT builds outbound tools.\n\nIs that something you're working on right now?\n\nSam");
   });
   it("terminates an unpunctuated fact instead of rewriting it", () => {
     expect(releasableFirstTouch({ firstName: "Ana", fact: "Acme ships weekly", senderName: "Sam" }))

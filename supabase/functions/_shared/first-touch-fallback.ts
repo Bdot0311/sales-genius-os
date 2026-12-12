@@ -4,7 +4,13 @@
  * Used only when every model draft added a claim the research does not say.
  */
 import { directoryChrome } from "./evidence-contract.ts";
-export const FALLBACK_ASK = "Worth a look?";
+import { junkSnippet } from "./email-text-hygiene.ts";
+/*
+ * Was "Worth a look?", which closed emails that offered nothing to look at
+ * (three of the Dec 11 follow-ups). A plain question about the quoted line
+ * is answerable without anything attached.
+ */
+export const FALLBACK_ASK = "Is that something you're working on right now?";
 
 /**
  * The email we can write when the pages did not yield a sentence.
@@ -180,6 +186,8 @@ export function usableFallbackFact(span: string): boolean {
    * corpus caught on the quote-only path.
    */
   if (directoryChrome(text)) return false;
+  // Site navigation, an image caption or a numbered-list fragment.
+  if (junkSnippet(text)) return false;
   /*
    * A currency figure opens a cold email as well as anything research finds,
    * and "$2.5M in seed funding went to..." was discarded for starting on a
