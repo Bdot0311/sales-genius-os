@@ -4,13 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHANNEL_LABEL,
   LINKEDIN_RISK_TERMS_VERSION,
+  PROXY_COUNTRY_LABEL,
   STATUS_LABEL,
+  proxyPriceLabel,
   qrImageSrc,
   type Channel,
   type ChannelConnection,
@@ -58,6 +61,8 @@ export function ConnectChannelDialog({
   const [liAt, setLiAt] = useState("");
   const [riskAccepted, setRiskAccepted] = useState(false);
   const [code, setCode] = useState("");
+  const [managedProxy, setManagedProxy] = useState(false);
+  const [proxyCountry, setProxyCountry] = useState("US");
 
   useEffect(() => {
     if (open) return;
@@ -65,7 +70,7 @@ export function ConnectChannelDialog({
     setConnectionId(null); setPairingCode(null); setPhone(""); setEmail("");
     setPassword(""); setLiAt(""); setRiskAccepted(false); setCode("");
     setPhoneNumberId(""); setAccessToken(""); setAppSecret(""); setTemplateName(""); setTemplateLang("");
-    setGreetByName(false); setWebhook(null);
+    setGreetByName(false); setWebhook(null); setManagedProxy(false); setProxyCountry("US");
   }, [open]);
 
   const conn: ChannelConnection | null = useMemo(
@@ -81,6 +86,10 @@ export function ConnectChannelDialog({
       onOpenChange(false);
     }
   }, [conn?.status, channel, onOpenChange, webhook]);
+
+  const proxyOffer = data?.managed_proxy?.available ? data.managed_proxy : null;
+  const usesProxy = !(channel === "whatsapp" && waMethod === "cloud_api");
+  const managed = proxyOffer && usesProxy && managedProxy ? { country_code: proxyCountry } : undefined;
 
   const limit = data?.limits?.[channel];
   const atLimit = !!limit && limit.used >= limit.limit;
@@ -104,6 +113,7 @@ export function ConnectChannelDialog({
         ? await start.mutateAsync({
             channel, sign_in_method: waMethod as "qr" | "pairing_code", timezone,
             phone_number: waMethod === "pairing_code" ? phone.trim() : undefined,
+            managed_proxy: managed,
           })
         : await start.mutateAsync({
             channel, sign_in_method: liMethod, timezone,
@@ -112,6 +122,7 @@ export function ConnectChannelDialog({
             li_at: liMethod === "li_at" ? liAt.trim() : undefined,
             risk_accepted: riskAccepted,
             risk_terms_version: LINKEDIN_RISK_TERMS_VERSION,
+            managed_proxy: managed,
           });
       setPassword("");
       setLiAt("");
@@ -247,6 +258,35 @@ export function ConnectChannelDialog({
             </label>
           </div>
         )}
+
+        {!conn && !webhook && !atLimit && proxyOffer && usesProxy ? (
+          <div className="space-y-2 rounded-md border border-border/60 p-3">
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={managedProxy} onCheckedChange={(v) => setManagedProxy(v === true)} className="mt-0.5" />
+              <span>
+                Add a managed proxy, {proxyPriceLabel(proxyOffer.monthly_cents)}
+                <span className="block text-xs text-muted-foreground">
+                  A dedicated address for this account, so {CHANNEL_LABEL[channel]} sees a normal sign-in instead of a
+                  server. It's added to your plan's bill now and at each renewal, and stops at the next renewal after
+                  you disconnect the account.
+                </span>
+              </span>
+            </label>
+            {managedProxy ? (
+              <div className="space-y-1 pl-6">
+                <Label htmlFor="proxy-country" className="text-xs">Proxy country (where you usually sign in)</Label>
+                <Select value={proxyCountry} onValueChange={setProxyCountry}>
+                  <SelectTrigger id="proxy-country" className="h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {proxyOffer.countries.map((cc) => (
+                      <SelectItem key={cc} value={cc}>{PROXY_COUNTRY_LABEL[cc] ?? cc}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {!conn && !webhook && !atLimit ? (
           <DialogFooter>

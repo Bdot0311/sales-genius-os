@@ -11,6 +11,7 @@ import { z } from "npm:zod@3.23.8";
 import { effectivePlan } from "../_shared/paid-access.ts";
 import { channelConnectionLimit } from "../_shared/plan-limits.ts";
 import { CONNECTION_PUBLIC_COLUMNS, workspaceOwnerFor } from "../_shared/channel-gateway.ts";
+import { MANAGED_PROXY_COUNTRIES, MANAGED_PROXY_PRICE_CENTS } from "../_shared/managed-proxy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -82,6 +83,13 @@ serve(async (req) => {
       },
       connections: list,
       gateway_configured: Boolean(Deno.env.get("CHANNEL_GATEWAY_URL")),
+      // The $9 add-on: offered once ProxyWing and Stripe are both set up.
+      managed_proxy: {
+        available: Boolean(Deno.env.get("PROXYWING_API_KEY") && Deno.env.get("STRIPE_SECRET_KEY")),
+        monthly_cents: MANAGED_PROXY_PRICE_CENTS.month,
+        yearly_cents: MANAGED_PROXY_PRICE_CENTS.year,
+        countries: MANAGED_PROXY_COUNTRIES,
+      },
     });
   } catch (e) {
     console.error("[channel-connections] failed:", e instanceof Error ? e.message : e);

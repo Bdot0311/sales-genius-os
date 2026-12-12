@@ -49,6 +49,25 @@ export interface ChannelConnectionsResponse {
   limits: Record<Channel, { limit: number; used: number }>;
   connections: ChannelConnection[];
   gateway_configured: boolean;
+  /** The managed proxy add-on; absent from older servers. */
+  managed_proxy?: {
+    available: boolean;
+    monthly_cents: number;
+    yearly_cents: number;
+    countries: string[];
+  };
+}
+
+/** Country names for the managed proxy picker. */
+export const PROXY_COUNTRY_LABEL: Record<string, string> = {
+  US: "United States", GB: "United Kingdom", CA: "Canada", DE: "Germany", FR: "France",
+  NL: "Netherlands", ES: "Spain", IT: "Italy", AU: "Australia",
+};
+
+/** "$9/month" from cents. */
+export function proxyPriceLabel(monthlyCents: number): string {
+  const dollars = monthlyCents / 100;
+  return `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)}/month`;
 }
 
 export interface ChannelMessage {

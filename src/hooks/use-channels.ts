@@ -55,6 +55,8 @@ export interface StartConnectInput {
   risk_accepted?: boolean;
   risk_terms_version?: string;
   timezone?: string;
+  /** The $9-a-month add-on: Outreign supplies a dedicated proxy in this country. */
+  managed_proxy?: { country_code: string };
   cloud?: {
     phone_number_id: string;
     access_token: string;
