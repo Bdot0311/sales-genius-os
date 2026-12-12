@@ -140,12 +140,42 @@ export const OUTBOUND_TOOL_DEFS = [
   fn("list_channel_messages", "Read a lead's WhatsApp and LinkedIn conversation, oldest first, with any message still waiting to send.", {
     lead_id: str, channel: { type: "string", enum: ["whatsapp", "linkedin"] }, limit: num,
   }, ["lead_id"]),
-  fn("send_channel_message", "Send one WhatsApp message, LinkedIn DM or LinkedIn invite (with an optional note of up to 300 characters) to a lead. Needs a connected account on that channel; a first WhatsApp message needs the lead's consent. Follows the account agent mode: a draft on Ask before acting, queued on Full autonomy.", {
+  fn("send_channel_message", "Send one WhatsApp message, LinkedIn DM or LinkedIn invite (with an optional note of up to 300 characters) to a lead. Leave body empty and the message is written for this lead from their research and conversation, with the same fact and banned-phrase checks as email; only pass body when the user dictated the exact words. Set no_note true for an invite without a note. Needs a connected account on that channel; a first WhatsApp message needs the lead's consent. Follows the account agent mode: a draft on Ask before acting, queued on Full autonomy. draft_only true always leaves it as a draft.", {
     lead_id: str, kind: { type: "string", enum: AGENT_CHANNEL_KINDS }, body: str,
+    goal: { type: "string", enum: ["introduction", "follow_up", "meeting", "after_accept"] },
+    instruction: str, no_note: { type: "boolean" }, draft_only: { type: "boolean" },
   }, ["lead_id", "kind"]),
 ];
 
 export const OUTBOUND_TOOL_NAMES = OUTBOUND_TOOL_DEFS.map((t) => t.function.name);
+
+/**
+ * One WhatsApp message or LinkedIn note/message from generate-channel-message,
+ * as the service role. Callers check the lead belongs to the account first.
+ * Only a message that passed every check comes back.
+ */
+export async function writeChannelCopy(
+  edge: { url: string; serviceKey: string } | undefined,
+  input: { lead_id: string; kind: string; goal?: string; instruction?: string; touch_number?: number },
+): Promise<{ message: string } | { error: string }> {
+  if (!edge?.url || !edge?.serviceKey) return { error: "Message writing is not configured" };
+  try {
+    const res = await fetch(`${edge.url}/functions/v1/generate-channel-message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${edge.serviceKey}` },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(90_000),
+    });
+    const out = await res.json().catch(() => null) as { message?: string; quality_status?: string; quality_findings?: string[]; error?: string } | null;
+    if (!res.ok) return { error: out?.error || `The message could not be written (${res.status})` };
+    if (out?.quality_status !== "clear" || !out.message) {
+      return { error: out?.quality_findings?.[0] ? `The message did not pass its checks: ${out.quality_findings[0]}` : "The message did not pass its checks" };
+    }
+    return { message: out.message };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 const pick = (args: Record<string, unknown>, fields: string[]) => {
   const out: Record<string, unknown> = {};
@@ -251,18 +281,37 @@ export async function runOutboundTool(
     case "send_channel_message": {
       const kind = String(args.kind ?? "") as AgentChannelKind;
       if (!AGENT_CHANNEL_KINDS.includes(kind)) return { error: "kind must be whatsapp_message, linkedin_dm or linkedin_connect" };
+      const leadId = String(args.lead_id ?? "");
+      let body = String(args.body ?? "").trim();
+      let written = false;
+      if (!body && !(kind === "linkedin_connect" && args.no_note === true)) {
+        // Owner check first: the writer is called with the service role.
+        const { data: owned } = await admin.from("leads").select("id").eq("id", leadId).eq("user_id", userId).maybeSingle();
+        if (!owned) return done("Write message", { message: "Lead not found in this account" });
+        const out = await writeChannelCopy(edge, {
+          lead_id: leadId,
+          kind,
+          goal: typeof args.goal === "string" ? args.goal : undefined,
+          instruction: typeof args.instruction === "string" ? args.instruction : undefined,
+        });
+        if ("error" in out) return done("Write message", { message: out.error });
+        body = out.message;
+        written = true;
+      }
       const res = await queueAgentChannelAction(admin, {
         userId,
-        leadId: String(args.lead_id ?? ""),
+        leadId,
         kind,
-        body: String(args.body ?? ""),
-        autonomous: ctx.autonomous === true,
+        body,
+        autonomous: ctx.autonomous === true && args.draft_only !== true,
       });
       const label = kind === "whatsapp_message" ? "WhatsApp message" : kind === "linkedin_dm" ? "LinkedIn DM" : "LinkedIn invite";
       if ("error" in res) return done(`Queue ${label}`, { message: res.error });
       return done(res.status === "draft" ? `Drafted ${label}` : `Queued ${label}`, null, res.duplicate ? "already queued" : "", {
         action_id: res.action_id,
         status: res.status,
+        body,
+        written_for_lead: written,
         note: res.status === "draft" ? "Waiting on the lead for the owner to send or cancel." : "The gateway sends it shortly; the owner can cancel it on the lead until then.",
       });
     }

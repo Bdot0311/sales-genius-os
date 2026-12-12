@@ -385,8 +385,8 @@ export const TOOL_CATALOG: Record<string, string> = {
   delete_deal: "Permanently delete a pipeline deal (destructive).",
   delete_leads: "Permanently delete leads (destructive).",
   draft_outreach:
-    "Write email drafts for leads — first touch AND follow-ups. Required for any agent that writes email.",
-  draft_sequence: "Build a multi-step email sequence.",
+    "Write drafts for leads on email, LinkedIn or WhatsApp — first touch AND follow-ups. Required for any agent that writes outreach.",
+  draft_sequence: "Build a multi-step sequence on email, LinkedIn, WhatsApp or a mix.",
   start_bulk_run: "Set up a background research + drafting run for every lead matching a filter, any size; the owner approves the estimate before it starts.",
   list_bulk_runs: "See bulk runs and their real progress counts.",
   control_bulk_run: "Pause, resume or cancel a bulk run.",

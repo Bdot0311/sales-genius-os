@@ -158,3 +158,54 @@ describe("wiring", () => {
     expect(builder).toContain("savableTouches(touches)");
   });
 });
+
+describe("Outreach Studio and the agents", () => {
+  const read = (p: string) => readFileSync(p, "utf8");
+
+  it("Outreach Studio's compose switches between email, LinkedIn and WhatsApp", () => {
+    const page = read("src/pages/Outreach.tsx");
+    expect(page).toContain("multiple={false}");
+    expect(page).toContain('composeChannel !== "email" ? (');
+    const composer = read("src/components/outreach/ChannelComposer.tsx");
+    expect(composer).toContain("useGenerateChannelMessage");
+    expect(composer).toContain("useSendChannelMessage");
+    expect(read("src/hooks/use-channels.ts")).toContain('"generate-channel-message"');
+  });
+
+  it("send_channel_message writes the message for the lead when no body is given, after an owner check", () => {
+    const tools = read("supabase/functions/_shared/agent-outbound-tools.ts");
+    const branch = tools.slice(tools.indexOf('case "send_channel_message"'));
+    expect(branch.indexOf('.eq("user_id", userId)')).toBeLessThan(branch.indexOf("writeChannelCopy(edge"));
+    expect(tools).toContain('if (out?.quality_status !== "clear" || !out.message)');
+    expect(tools).toContain('autonomous: ctx.autonomous === true && args.draft_only !== true');
+  });
+
+  it("draft_outreach drafts LinkedIn and WhatsApp without sending, and draft_sequence takes channels", () => {
+    const chat = read("supabase/functions/agent-chat/index.ts");
+    expect(chat).toContain('if (args.channel === "linkedin" || args.channel === "whatsapp") {');
+    expect(chat).toContain("draft_only: true,");
+    expect(chat).toContain("autonomous: false,");
+    expect(chat).toMatch(/invokeFn\("generate-sequence", \{[\s\S]{0,300}channels,/);
+  });
+});
+
+describe("compose helpers", async () => {
+  const { canSendDraft, composeKind, composeLimit, inBatches } = await import("@/lib/channel-compose");
+  it("picks the kind and its limit", () => {
+    expect(composeKind("whatsapp", "linkedin_dm")).toBe("whatsapp_message");
+    expect(composeKind("linkedin", "linkedin_connect")).toBe("linkedin_connect");
+    expect(composeLimit("linkedin_connect")).toBe(300);
+  });
+  it("sends only written drafts within the limit, and an empty invite note", () => {
+    expect(canSendDraft({ text: "", state: "ready" }, "linkedin_connect")).toBe(true);
+    expect(canSendDraft({ text: "", state: "ready" }, "whatsapp_message")).toBe(false);
+    expect(canSendDraft({ text: "x".repeat(301), state: "ready" }, "linkedin_connect")).toBe(false);
+    expect(canSendDraft({ text: "hi", state: "queued" }, "whatsapp_message")).toBe(false);
+    expect(canSendDraft(undefined, "whatsapp_message")).toBe(false);
+  });
+  it("runs every item with a limit", async () => {
+    const seen: number[] = [];
+    await inBatches([1, 2, 3, 4, 5], 2, async (n) => { seen.push(n); });
+    expect(seen.sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});

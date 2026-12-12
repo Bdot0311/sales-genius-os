@@ -207,3 +207,20 @@ export function useCloudWebhook(connectionId: string | null, enabled: boolean) {
         .then((r) => r.webhook),
   });
 }
+
+export interface GeneratedChannelMessage {
+  message: string;
+  kind: ManualSendKind;
+  goal: string;
+  characters: number;
+  quality_status: "clear" | "held";
+  quality_findings: string[];
+}
+
+/** Write one WhatsApp message or LinkedIn note/message for a lead (generate-channel-message). */
+export function useGenerateChannelMessage() {
+  return useMutation({
+    mutationFn: (input: { lead_id: string; kind: ManualSendKind; goal?: string; instruction?: string; touch_number?: number }) =>
+      invoke<GeneratedChannelMessage>("generate-channel-message", input, "Couldn't write that message"),
+  });
+}

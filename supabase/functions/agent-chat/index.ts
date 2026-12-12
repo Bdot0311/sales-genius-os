@@ -442,6 +442,9 @@ const PARALLEL_SAFE_TOOLS = new Set([
   "search_companies",
 ]);
 
+/** Leads drafted on LinkedIn or WhatsApp in one draft_outreach call (each is a model call). */
+const CHANNEL_DRAFT_LIMIT = 25;
+
 const TOOLS = [
   {
     type: "function",
@@ -600,7 +603,7 @@ const TOOLS = [
     function: {
       name: "draft_outreach",
       description:
-        "Draft first-touch cold emails following the OutReign cold email playbook. This also implements the lead's AI Intelligence email strategy: read it with get_lead_intelligence, then use this tool for the same lead; saved confident recommendations guide generation, with research and quality checks preserved. Sequence length and timing remain recommendations, not an instruction to send or schedule. Pass EVERY lead id in ONE call, however many there are — the overflow is queued and drafted in the background, and splitting the list yourself is what stops that happening. Does not send anything. THIS IS ALSO HOW YOU REDRAFT: to revise an email the user is unhappy with, call this again for the same lead with `feedback` describing what to change. It replaces that lead's draft. Never rewrite email copy yourself in the chat — copy you write by hand is not checked against the playbook, the banned-phrase list, or the proof rules, and it will read like generic marketing.",
+        "Draft first-touch outreach: cold emails by default, or LinkedIn / WhatsApp messages with `channel`. Emails follow the OutReign cold email playbook. This also implements the lead's AI Intelligence email strategy: read it with get_lead_intelligence, then use this tool for the same lead; saved confident recommendations guide generation, with research and quality checks preserved. Sequence length and timing remain recommendations, not an instruction to send or schedule. Pass EVERY lead id in ONE call, however many there are — the overflow is queued and drafted in the background, and splitting the list yourself is what stops that happening. Does not send anything. THIS IS ALSO HOW YOU REDRAFT: to revise an email the user is unhappy with, call this again for the same lead with `feedback` describing what to change. It replaces that lead's draft. Never rewrite email copy yourself in the chat — copy you write by hand is not checked against the playbook, the banned-phrase list, or the proof rules, and it will read like generic marketing.",
       parameters: {
         type: "object",
         properties: {
@@ -632,6 +635,17 @@ const TOOLS = [
             description:
               "Optional email template, the same ones Outreach Studio offers. qualifying_question: the subject is one yes/no question about the problem the sender's offer solves and the two-sentence body says 'don't respond if it's fine, but if not, let me know and I can show you how'. three_ideas: three researched use cases plus one question. one_sentence: one researched idea and a question in a single sentence. Research is still run and used as reference for personalization. Omit for the normal playbook.",
           },
+          channel: {
+            type: "string",
+            enum: ["email", "linkedin", "whatsapp"],
+            description:
+              "Which channel to draft on. Email (default) saves email drafts. linkedin or whatsapp writes a message for each lead from their research and leaves it as a draft on the lead for the user to send (nothing is sent). Use the channel the user asked for; for more than one channel, call once per channel.",
+          },
+          linkedin_kind: {
+            type: "string",
+            enum: ["linkedin_connect", "linkedin_dm"],
+            description: "With channel linkedin: an invite with a note (default) or a message to someone already connected.",
+          },
           redraft: {
             type: "boolean",
             description:
@@ -647,10 +661,17 @@ const TOOLS = [
     function: {
       name: "draft_sequence",
       description:
-        "Draft a full 4-touch cold email sequence (day 0, 3, 7, 14) for a lead. Does not send anything.",
+        "Draft a full sequence for a lead on email, LinkedIn, WhatsApp, any mix or one alone (channels; email when omitted). Email follows the 4-touch cadence; LinkedIn visits the profile, sends an invite with a note, then messages after they accept; WhatsApp sends an opener and follow-ups. Does not send or save anything.",
       parameters: {
         type: "object",
-        properties: { lead_id: { type: "string" } },
+        properties: {
+          lead_id: { type: "string" },
+          channels: {
+            type: "array",
+            items: { type: "string", enum: ["email", "linkedin", "whatsapp"] },
+            description: "Channels the user asked for. Omit for email only.",
+          },
+        },
         required: ["lead_id"],
       },
     },
@@ -3758,6 +3779,55 @@ serve(async (req) => {
           const rawGoal = String(args.goal ?? "").trim().toLowerCase();
           const goal = VALID_GOALS.includes(rawGoal) ? rawGoal : "introduction";
 
+          /*
+           * LinkedIn or WhatsApp: one message per lead, written from that
+           * lead's research by the channel writer, left as a draft on the
+           * lead (never sent from here, whatever the agent mode).
+           */
+          if (args.channel === "linkedin" || args.channel === "whatsapp") {
+            const allIds: string[] = [
+              ...new Set(
+                (args.all_matching === true && listedMatchIds.length > 0
+                  ? listedMatchIds
+                  : Array.isArray(args.lead_ids) && args.lead_ids.length ? args.lead_ids : [args.lead_id]
+                ).filter(Boolean).map((x: any) => String(x)),
+              ),
+            ];
+            const ids = allIds.slice(0, CHANNEL_DRAFT_LIMIT);
+            if (ids.length === 0) return { error: "lead_id or lead_ids is required" };
+            const kind = args.channel === "whatsapp"
+              ? "whatsapp_message"
+              : args.linkedin_kind === "linkedin_dm" ? "linkedin_dm" : "linkedin_connect";
+            const channelGoal = goal === "follow-up" ? "follow_up" : goal === "meeting" || goal === "demo" ? "meeting" : "introduction";
+            const results: Record<string, unknown>[] = [];
+            for (let i = 0; i < ids.length; i += 3) {
+              const batch = await Promise.all(ids.slice(i, i + 3).map(async (leadId) => {
+                const r = await runOutboundTool("send_channel_message", {
+                  lead_id: leadId,
+                  kind,
+                  goal: channelGoal,
+                  instruction: typeof args.feedback === "string" ? args.feedback : undefined,
+                  draft_only: true,
+                }, {
+                  admin, userId, toolEvents: toolEvents as any, autonomous: false,
+                  edge: { url: Deno.env.get("SUPABASE_URL") ?? "", serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "" },
+                });
+                return { lead_id: leadId, ...(r ?? {}) };
+              }));
+              results.push(...batch);
+            }
+            const drafted = results.filter((r) => !r.error).length;
+            return {
+              channel: args.channel,
+              kind,
+              drafted,
+              failed: results.length - drafted,
+              not_drafted_over_limit: allIds.length - ids.length,
+              results,
+              note: "These are drafts on each lead. Nothing was sent; the user sends or cancels them from the lead, or asks you to send them.",
+            };
+          }
+
           const requested: string[] = [
             ...new Set(
               (args.all_matching === true && listedMatchIds.length > 0
@@ -4276,15 +4346,17 @@ serve(async (req) => {
         case "draft_sequence": {
           const lead = await loadLead(String(args.lead_id ?? ""));
           if (!lead) return { error: "Lead not found" };
+          const channels = Array.isArray(args.channels) ? args.channels.map(String) : ["email"];
           const r = await invokeFn("generate-sequence", {
             lead,
             senderName: profile?.full_name ?? "",
             senderCompany: profile?.company_name ?? config?.company_context ?? "",
             offer: (config?.value_props ?? []).join("; "),
+            channels,
           });
           toolEvents.push({
             name,
-            label: "Drafted 4-touch sequence",
+            label: channels.length === 1 && channels[0] === "email" ? "Drafted 4-touch sequence" : `Drafted ${channels.join(" + ")} sequence`,
             status: r?.touches ? "ok" : "error",
             detail: lead.company_name ?? lead.contact_email ?? "lead",
           });
