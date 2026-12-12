@@ -130,7 +130,8 @@ export class CloudApiAdapter implements ChannelAdapter {
     if (!text) return { ok: false, error: "The message is empty" };
 
     let r = await this.post(textPayload(to, text));
-    if (!r.ok && classifyCloudError(r.code) === "reengagement") {
+    // Compare ok to a literal: the app builds without strictNullChecks, where !r.ok does not narrow the union.
+    if (r.ok === false && classifyCloudError(r.code) === "reengagement") {
       if (!this.creds.template_name) {
         return {
           ok: false,
@@ -139,7 +140,7 @@ export class CloudApiAdapter implements ChannelAdapter {
       }
       r = await this.post(templatePayload(to, this.creds, target.first_name ?? null));
     }
-    if (r.ok) return { ok: true, external_message_id: r.id, external_thread_id: `${to}@s.whatsapp.net` };
+    if (r.ok === true) return { ok: true, external_message_id: r.id, external_thread_id: `${to}@s.whatsapp.net` };
 
     const kind = classifyCloudError(r.code);
     log.warn("cloud api send failed", { connection: this.ctx.conn.id, code: r.code, kind });
