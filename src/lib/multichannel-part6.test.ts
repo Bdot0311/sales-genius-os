@@ -35,10 +35,11 @@ describe("LinkedIn touches from the AI sequence builder", () => {
     expect(withLinkedInTouches([])).toEqual([]);
   });
 
-  it("is only offered with an active LinkedIn account", () => {
+  it("is picked with the channel picker, which says when no account is connected", () => {
     const builder = readFileSync("src/components/sequences/AiSequenceBuilder.tsx", "utf8");
-    expect(builder).toContain('c.channel === "linkedin" && c.status === "active"');
-    expect(builder).toContain("addLinkedIn && linkedInReady ? withLinkedInTouches(emails) : emails");
+    expect(builder).toContain("<OutreachChannelPicker value={channels} onChange={setChannels} />");
+    const picker = readFileSync("src/components/channels/OutreachChannelPicker.tsx", "utf8");
+    expect(picker).toContain("channelsMissingAccount(value");
   });
 });
 

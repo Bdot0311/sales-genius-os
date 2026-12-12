@@ -50,6 +50,9 @@ import { repairShouting, shoutingTokens } from "../../supabase/functions/_shared
 import { LeadResearchPanel, type LeadResearch } from "@/components/outreach/LeadResearchPanel";
 import { SequencesList, MessageBlocksList } from "@/components/sequences";
 import { AiSequenceBuilder } from "@/components/sequences/AiSequenceBuilder";
+import { ChannelComposer } from "@/components/outreach/ChannelComposer";
+import { OutreachChannelPicker } from "@/components/channels/OutreachChannelPicker";
+import type { OutreachChannel } from "@/lib/outreach-channels";
 import { generateComplianceFooter, validateSenderDomain, checkSendTimeCompliance, parseSpintax } from "@/lib/compliance";
 import { AlertCircle, Ban, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -370,6 +373,8 @@ const Outreach = () => {
   const activeLeadRef = useRef(selectedLead);
   activeLeadRef.current = selectedLead;
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  /* Compose on email, LinkedIn or WhatsApp. The leads picked carry across. */
+  const [composeChannel, setComposeChannel] = useState<OutreachChannel>("email");
   // Opened by Send when the selection is more than one person, never by a
   // button of its own. See the mount at the end of this component.
   const [bulkSendOpen, setBulkSendOpen] = useState(false);
@@ -2570,6 +2575,22 @@ For logos, use HTML:
           </div>
 
           <TabsContent value="compose" className="mt-6">
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <span className="text-[0.8125rem] font-medium text-foreground">Channel</span>
+              <OutreachChannelPicker
+                multiple={false}
+                value={[composeChannel]}
+                onChange={(next) => setComposeChannel(next[0] ?? "email")}
+              />
+            </div>
+            {composeChannel !== "email" ? (
+              <ChannelComposer
+                channel={composeChannel}
+                leads={leads}
+                selectedLeadIds={selectedLeadIds}
+                onChangeSelected={chooseLeads}
+              />
+            ) : (<>
             <div className="mb-4">
               <EmailUsagePanel variant="compact" />
             </div>
@@ -3527,6 +3548,7 @@ For logos, use HTML:
                 </PanelBody>
               </Panel>
             </div>
+            </>)}
           </TabsContent>
 
           <TabsContent value="sent" className="mt-6">

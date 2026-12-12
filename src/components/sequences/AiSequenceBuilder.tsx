@@ -14,9 +14,9 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, Copy, Sparkles, Wand2, Users } from "lucide-react";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { UNDEFINED_COLUMN, activeSequenceLimitCopy, activeSequenceLimitFromError, activeSlotsUsed } from "@/lib/active-sequence-limit";
-import { ENROLMENT_START_STEP, firstActionAt, stepsFromTouches, withLinkedInTouches } from "@/lib/sequence-from-touches";
-import { useChannelConnections } from "@/hooks/use-channels";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ENROLMENT_START_STEP, firstActionAt, savableTouches, stepsFromTouches, type TouchChannel } from "@/lib/sequence-from-touches";
+import { OutreachChannelPicker } from "@/components/channels/OutreachChannelPicker";
+import { OUTREACH_CHANNEL_LABEL, type OutreachChannel } from "@/lib/outreach-channels";
 
 interface Touch {
   day: number;
@@ -33,7 +33,19 @@ interface Touch {
    */
   blocked?: boolean;
   reason?: string;
+  /** Email when absent. */
+  channel?: TouchChannel;
+  goal?: string | null;
+  channelTouch?: number;
 }
+
+const TOUCH_LABEL: Record<TouchChannel, string> = {
+  email: "Email",
+  linkedin_profile_view: "LinkedIn profile visit",
+  linkedin_connect: "LinkedIn invite",
+  linkedin_dm: "LinkedIn message",
+  whatsapp: "WhatsApp",
+};
 
 interface LeadOption {
   id: string;
@@ -70,9 +82,8 @@ export const AiSequenceBuilder = () => {
   const [loading, setLoading] = useState(false);
   const [touches, setTouches] = useState<Touch[]>([]);
   const [enrolling, setEnrolling] = useState(false);
-  const [addLinkedIn, setAddLinkedIn] = useState(false);
-  const channelAccounts = useChannelConnections();
-  const linkedInReady = (channelAccounts.data?.connections ?? []).some((c) => c.channel === "linkedin" && c.status === "active");
+  /* Email, LinkedIn, WhatsApp: any mix, or one alone. */
+  const [channels, setChannels] = useState<OutreachChannel[]>(["email"]);
   const [sequenceName, setSequenceName] = useState("");
   const [lowPersonalization, setLowPersonalization] = useState(false);
   const [briefs, setBriefs] = useState<{ id: string; name: string }[]>([]);
@@ -108,7 +119,7 @@ export const AiSequenceBuilder = () => {
 
   const selectedLead = leads.find((l) => l.id === leadId);
   /* What would actually be saved — a refused touch is not a step. */
-  const writableTouches = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());
+  const writableTouches = savableTouches(touches);
 
   // Surface the selected account's why-now claims (they feed the why_now token).
   useEffect(() => {
@@ -141,6 +152,7 @@ export const AiSequenceBuilder = () => {
           proof,
           signal: signal || (selectedLead?.signals?.[0] ?? ""),
           briefId: briefId || undefined,
+          channels,
         },
       });
       if (error) throw error;
@@ -189,9 +201,8 @@ export const AiSequenceBuilder = () => {
      * touch has an empty subject and body, and saving it would enrol people
      * into a step that sends nothing and blocks the ones behind it.
      */
-    const emails = touches.filter((t) => !t.blocked && t.subject.trim() && t.body.trim());
-    if (emails.length === 0 || leadIds.length === 0) return;
-    const writable = addLinkedIn && linkedInReady ? withLinkedInTouches(emails) : emails;
+    const writable = savableTouches(touches);
+    if (writable.length === 0 || leadIds.length === 0) return;
     setEnrolling(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -254,7 +265,7 @@ export const AiSequenceBuilder = () => {
         const lead = leads.find((l) => l.id === leadId);
         const who = lead?.company_name || lead?.contact_name || "Prospect";
         const base = sequenceName.trim();
-        return (base ? `${base} — ${who}` : `${who} — ${emails.length} touches`).slice(0, 120);
+        return (base ? `${base} — ${who}` : `${who} — ${writable.length} touches`).slice(0, 120);
       };
 
       const rowsFor = (withBuild: boolean) => leadIds.map((leadId) => ({
@@ -343,7 +354,7 @@ export const AiSequenceBuilder = () => {
       toast({
         title: `${count} ${count === 1 ? "sequence" : "sequences"} created`,
         description: `One per prospect, each active. The first touch goes out ${
-          emails[0]?.day ? `in ${emails[0].day} days` : "shortly"
+          writable[0]?.day ? `in ${writable[0].day} days` : "shortly"
         }, and the rest follow on their own.`,
       });
       navigate(count === 1 ? `/dashboard/sequences/${sequenceIds[0]}` : "/dashboard/sequences");
@@ -360,7 +371,7 @@ export const AiSequenceBuilder = () => {
   };
 
   const copyTouch = (t: Touch) => {
-    const text = `Subject: ${t.subject}\n\n${t.body}`;
+    const text = t.subject ? `Subject: ${t.subject}\n\n${t.body}` : t.body;
     navigator.clipboard.writeText(text);
     toast({ title: "Copied", description: `Touch (day ${t.day}) copied to clipboard.` });
   };
@@ -477,9 +488,20 @@ export const AiSequenceBuilder = () => {
             </div>
           )}
 
+          <div className="space-y-2 md:col-span-2">
+            <Label>Channels</Label>
+            <OutreachChannelPicker value={channels} onChange={setChannels} />
+            <p className="text-[0.6875rem] leading-relaxed text-muted-foreground">
+              Pick one or mix them. LinkedIn visits their profile, sends an invite with a short note,
+              then a message once they accept. Each LinkedIn and WhatsApp message is written again
+              for every prospect when it sends. A prospect with no LinkedIn profile or WhatsApp
+              number skips those steps.
+            </p>
+          </div>
+
           <div className="md:col-span-2">
             <Button onClick={handleGenerate} disabled={loading} className="w-full">
-              {loading ? (<><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Generating 4 touches…</>) : (<><Sparkles className="w-4 h-4 mr-2" /> Generate sequence</>)}
+              {loading ? (<><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Writing {channels.map((c) => OUTREACH_CHANNEL_LABEL[c]).join(", ")} touches…</>) : (<><Sparkles className="w-4 h-4 mr-2" /> Generate sequence</>)}
             </Button>
           </div>
         </PanelBody>
@@ -511,16 +533,6 @@ export const AiSequenceBuilder = () => {
                   ? "Save and enrol 1 prospect"
                   : `Create ${leadIds.length} sequences, one per prospect`}
               </Button>
-              {linkedInReady ? (
-                <label className="flex w-full items-start gap-2 text-xs text-muted-foreground">
-                  <Checkbox checked={addLinkedIn} onCheckedChange={(v) => setAddLinkedIn(v === true)} className="mt-0.5" />
-                  <span>
-                    Also visit their LinkedIn profile on the day of the first email and send an invite
-                    without a note the day after, from your connected LinkedIn account. Prospects with no
-                    LinkedIn profile just get the emails.
-                  </span>
-                </label>
-              ) : null}
               <p className="w-full text-[0.6875rem] leading-relaxed text-muted-foreground">
                 Same cadence, a sequence of their own each — written at send by the same
                 generator that wrote the preview above, from that prospect's research. The first
@@ -540,6 +552,7 @@ export const AiSequenceBuilder = () => {
               <PanelHeader className="pb-3">
                 <PanelTitle className="flex items-center gap-2">
                   <Badge variant="outline" className="text-[10px]">Day {t.day}</Badge>
+                  <Badge variant="secondary" className="text-[10px]">{TOUCH_LABEL[t.channel ?? "email"]}</Badge>
                   <span className="text-muted-foreground font-normal capitalize">{t.purpose}</span>
                 </PanelTitle>
               </PanelHeader>
@@ -556,14 +569,26 @@ export const AiSequenceBuilder = () => {
                   </div>
                 ) : (
                   <>
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-1">Subject</div>
-                      <div className="text-sm font-medium">{t.subject || "—"}</div>
-                      {t.hook_used && <div className="text-[11px] text-muted-foreground mt-1">hook: {t.hook_used}</div>}
-                    </div>
-                    <div className="rounded-md border border-border/60 bg-muted/30 p-3 whitespace-pre-wrap text-sm leading-relaxed">
-                      {t.body}
-                    </div>
+                    {(t.channel ?? "email") === "email" ? (
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">Subject</div>
+                        <div className="text-sm font-medium">{t.subject || "—"}</div>
+                        {t.hook_used && <div className="text-[11px] text-muted-foreground mt-1">hook: {t.hook_used}</div>}
+                      </div>
+                    ) : null}
+                    {t.channel === "linkedin_profile_view" ? (
+                      <p className="text-xs text-muted-foreground">Visits their LinkedIn profile. Nothing is sent.</p>
+                    ) : (
+                      <div className="rounded-md border border-border/60 bg-muted/30 p-3 whitespace-pre-wrap text-sm leading-relaxed">
+                        {t.body}
+                      </div>
+                    )}
+                    {t.channel && t.channel !== "email" && t.channel !== "linkedin_profile_view" ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        Preview for this prospect. Written again for each prospect when it sends
+                        {t.channel === "linkedin_dm" ? ", once they accept the invite" : ""}.
+                      </p>
+                    ) : null}
                   </>
                 )}
                 {rubric?.[i]?.dimensions && (

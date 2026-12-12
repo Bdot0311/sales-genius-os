@@ -7,6 +7,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { personalizedOutreach } from "../_shared/personalized-outreach.ts";
 import { CADENCE } from "../_shared/sequence-context.ts";
+import { needsCopy, normalizeChannels, planTouches, type PlannedTouch } from "../_shared/multichannel-cadence.ts";
+import { copyKindForStepChannel, type ChannelCopyGoal, type ChannelCopyKind } from "../_shared/channel-copy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -75,6 +77,37 @@ async function touchFromSender(input: {
     payoffBank: input.payoffBank,
     forbiddenClaims: input.forbiddenClaims,
   });
+}
+
+/** One LinkedIn note or message, or WhatsApp message, from the channel writer. */
+async function channelTouch(input: {
+  authHeader: string;
+  leadId: string;
+  kind: ChannelCopyKind;
+  goal: ChannelCopyGoal;
+  touchNumber: number;
+  touchCount: number;
+  senderName: string;
+}): Promise<string> {
+  const response = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/generate-channel-message`, {
+    method: "POST",
+    headers: { Authorization: input.authHeader, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      lead_id: input.leadId,
+      kind: input.kind,
+      goal: input.goal,
+      touch_number: input.touchNumber,
+      touch_count: input.touchCount,
+      sender_name: input.senderName,
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const data = await response.json().catch(() => ({})) as { message?: string; quality_status?: string; quality_findings?: string[]; error?: string };
+  if (!response.ok) throw new Error(data.error ?? "This message could not be written.");
+  if (data.quality_status !== "clear" || !data.message) {
+    throw new Error(data.quality_findings?.[0] ?? "This message did not pass its checks.");
+  }
+  return data.message;
 }
 
 serve(async (req) => {
@@ -174,15 +207,46 @@ serve(async (req) => {
     const businessDescription = String(profile?.business_description ?? "").slice(0, 2000);
     const forbiddenClaims: string[] = Array.isArray(brief?.forbidden_claims)
       ? brief.forbidden_claims.map(String) : [];
-    const cadence = growthPlus ? CADENCE : CADENCE.slice(0, 1);
+    /*
+     * Channels: email, LinkedIn, WhatsApp, any mix or one alone. Email touches
+     * are written by generate-email as before; LinkedIn notes and messages
+     * and WhatsApp messages by generate-channel-message. A profile visit has
+     * no text. Below Growth, each channel gets its opener only.
+     */
+    const channels = normalizeChannels(body.channels);
+    const planned = planTouches(channels, CADENCE).filter((t) =>
+      growthPlus || t.channel === "linkedin_profile_view" || (t.emailTouch ?? t.channelTouch ?? 1) === 1
+    );
+    const emailCount = planned.filter((t) => t.channel === "email").length;
+    const channelCounts: Record<string, number> = {};
+    for (const t of planned) {
+      if (t.channel !== "email" && t.channel !== "linkedin_profile_view") {
+        const key = t.channel === "whatsapp" ? "whatsapp" : "linkedin";
+        channelCounts[key] = (channelCounts[key] ?? 0) + 1;
+      }
+    }
 
-    const writeTouch = async (step: { day: number; purpose: string }, touchNumber: number) => {
+    const writeTouch = async (step: PlannedTouch) => {
+      const base = { day: step.day, purpose: step.purpose, channel: step.channel, goal: step.goal ?? null };
+      if (!needsCopy(step)) return { ...base, subject: "", body: "" };
       try {
-        const written = await touchFromSender({
-          authHeader, leadId: String(lead.id), senderName, senderCompany,
-          businessDescription, touchNumber, touchCount: cadence.length, payoffBank, forbiddenClaims,
+        if (step.channel === "email") {
+          const written = await touchFromSender({
+            authHeader, leadId: String(lead.id), senderName, senderCompany,
+            businessDescription, touchNumber: step.emailTouch ?? 1, touchCount: emailCount, payoffBank, forbiddenClaims,
+          });
+          return { ...base, subject: written.subject, body: written.body };
+        }
+        const written = await channelTouch({
+          authHeader,
+          leadId: String(lead.id),
+          kind: copyKindForStepChannel(step.channel)!,
+          goal: step.goal ?? "introduction",
+          touchNumber: step.channelTouch ?? 1,
+          touchCount: channelCounts[step.channel === "whatsapp" ? "whatsapp" : "linkedin"] ?? 1,
+          senderName,
         });
-        return { day: step.day, purpose: step.purpose, subject: written.subject, body: written.body };
+        return { ...base, subject: "", body: written };
       } catch (error) {
         /*
          * A touch the sender would refuse is shown as refused, with its
@@ -190,19 +254,19 @@ serve(async (req) => {
          * screen back to showing what will not be sent.
          */
         return {
-          day: step.day, purpose: step.purpose, subject: "", body: "", blocked: true,
+          ...base, subject: "", body: "", blocked: true,
           reason: error instanceof Error ? error.message : "This touch could not be written.",
         };
       }
     };
 
-    const firstTouch = await writeTouch(cadence[0], 1);
-    const laterTouches = cadence.length > 1
-      ? await Promise.all(cadence.slice(1).map((step, i) => writeTouch(step, i + 2)))
-      : [];
-    const touches: any[] = [firstTouch, ...laterTouches];
+    // The first written touch does the research the others read; run it alone.
+    const firstIndex = planned.findIndex(needsCopy);
+    const firstTouch = firstIndex >= 0 ? await writeTouch(planned[firstIndex]) : null;
+    const rest = await Promise.all(planned.map((step, i) => (i === firstIndex ? Promise.resolve(firstTouch) : writeTouch(step))));
+    const touches: any[] = rest;
 
-    if (touches.every((t) => t.blocked)) {
+    if (touches.filter((t) => t.channel !== "linkedin_profile_view").every((t) => t.blocked)) {
       return json({
         error: String(touches[0]?.reason ?? "The sequence could not be written for this lead."),
         error_code: "sequence_blocked",
@@ -221,6 +285,7 @@ serve(async (req) => {
     if (growthPlus && touches.length) {
       rubric = [];
       for (const t of touches) {
+        if (t.channel !== "email") { rubric.push(null); continue; }
         try {
           const { data } = await supabase.functions.invoke("check-email-rubric", { body: { subject: t.subject, body: t.body } });
           rubric.push(data?.dimensions ? { day: t.day, dimensions: data.dimensions, weakest: data.weakest } : null);
@@ -230,6 +295,7 @@ serve(async (req) => {
 
     return json({
       touches,
+      channels,
       hook: hook.hook,
       hook_kind: hook.kind,
       low_personalization: hook.low,

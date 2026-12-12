@@ -15,6 +15,7 @@ import {
 } from "../_shared/sequence-step-guards.ts";
 import { createClient } from "npm:@supabase/supabase-js@^2.76.1";
 import { emailTouchPosition, linkedinDmGate, planChannelStep } from "../_shared/channel-steps.ts";
+import { aiStepSettings } from "../_shared/channel-copy.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -458,6 +459,35 @@ serve(async (req) => {
         if (gate.action === 'skip') skipReason = gate.reason;
       }
 
+      /*
+       * A step written by AI is written again for this lead at send, the way
+       * an email step is. A step whose saved text was written for the preview
+       * lead never goes out as it is: if this lead's version can't be
+       * written, the step is skipped (or falls back to email), and a writer
+       * outage waits and tries again.
+       */
+      let channelBody: string | null = channelPlan.kind === 'action' ? channelPlan.body : null;
+      const aiStep = channelPlan.kind === 'action' ? aiStepSettings(nextStep) : null;
+      if (!skipReason && connectionId && aiStep) {
+        const written = await writeChannelStep(supabaseUrl, supabaseKey, {
+          lead_id: enrollment.lead_id,
+          kind: aiStep.kind,
+          goal: aiStep.goal,
+          ...(aiStep.touchNumber ? { touch_number: aiStep.touchNumber } : {}),
+          ...(channelBody ? { template: channelBody } : {}),
+        });
+        if (written.ok) {
+          channelBody = written.text;
+        } else if (written.retry) {
+          const retryAt = new Date(Date.now() + READ_FAILURE_RETRY_MS).toISOString();
+          await supabase.from('sequence_enrollments').update({ next_action_at: retryAt })
+            .eq('id', enrollmentId).eq('user_id', enrollment.user_id);
+          return respond({ action: 'skipped', reason: 'channel_writer_unavailable', retryAt });
+        } else if (aiStep.required) {
+          skipReason = 'The message for this lead could not be written';
+        }
+      }
+
       if (skipReason) {
         // Recorded where the owner can see it, once per step.
         if (connectionId && channelPlan.kind === 'action') {
@@ -469,7 +499,7 @@ serve(async (req) => {
             sequence_id: enrollment.sequence_id,
             sequence_step: nextStepNumber,
             kind: channelPlan.actionKind,
-            body_text: channelPlan.body == null ? null : htmlToPlainText(channelPlan.body),
+            body_text: channelBody == null ? null : htmlToPlainText(channelBody),
             source: 'sequence',
             status: 'skipped',
             error_message: skipReason,
@@ -493,7 +523,7 @@ serve(async (req) => {
             sequence_id: enrollment.sequence_id,
             sequence_step: nextStepNumber,
             kind: channelPlan.actionKind,
-            body_text: channelPlan.body == null ? null : htmlToPlainText(channelPlan.body),
+            body_text: channelBody == null ? null : htmlToPlainText(channelBody),
             source: 'sequence',
             status: 'queued',
             run_after: new Date().toISOString(),
@@ -867,3 +897,31 @@ serve(async (req) => {
     });
   }
 });
+
+/**
+ * One WhatsApp or LinkedIn message for one lead, from generate-channel-message.
+ * `retry` is true when the writer could not be reached (try later), false
+ * when it answered but the draft did not clear its checks.
+ */
+async function writeChannelStep(
+  supabaseUrl: string,
+  serviceKey: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; text: string } | { ok: false; retry: boolean }> {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/generate-channel-message`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!res.ok) return { ok: false, retry: res.status >= 500 || res.status === 402 };
+    const data = await res.json() as { message?: string; quality_status?: string };
+    if (data.quality_status === "clear" && typeof data.message === "string" && data.message.trim()) {
+      return { ok: true, text: data.message.trim() };
+    }
+    return { ok: false, retry: false };
+  } catch {
+    return { ok: false, retry: true };
+  }
+}
